@@ -1,28 +1,50 @@
 class_name TitleView
 extends StationView
-## Title card with the controls.
+## Field-station briefing, with mouse-driven entry.
 
 
 func _build() -> void:
-	var label := make_panel(Vector2(860.0, 600.0), STEEL, AMBER, 18)
-	label.text = "\n".join(PackedStringArray([
-		"TALK-ON",
-		"forward air controller -- field-station prototype",
-		"",
-		"You are alone in Tower 9. Find the target, fix its position,",
-		"and talk the aircraft onto it. Nothing is done for you.",
-		"",
-		"  1  Teleprinter   read your orders and the air frequency",
-		"  2  Scope         find the target, note bearing and range",
-		"  3  Map table     plot them, pencil the grid on the card",
-		"  4  Radio         start it, tune it, read the card, check",
-		"                   the readback, then clear the aircraft hot",
-		"",
-		"  W A S D   move            Mouse   look",
-		"  E         use / leave     Right mouse or B   binoculars",
-		"  Esc       pause",
-		"",
-		"Every transmission helps the enemy find you. Keep it short.",
-		"",
-		"Press ENTER to start, then click to capture the mouse." if OS.has_feature("web") else "Press ENTER to start.        Esc quits.",
-	]))
+	design_size = Vector2(1000, 650)
+	var start := make_button("TAKE YOUR POST", Rect2(624, 539, 320, 66), func() -> void: action_requested.emit("start"), Color("725933"))
+	start.name = "StartButton"
+	make_button("EXIT", Rect2(42, 560, 130, 40), func() -> void: action_requested.emit("quit"), STEEL, true)
+
+
+func _draw() -> void:
+	if frame == null:
+		return
+	begin_panel()
+	plate(Rect2(Vector2.ZERO, design_size), Color("253128"), 8)
+	draw_string(display_font(), Vector2(39, 95), "TALK-ON", HORIZONTAL_ALIGNMENT_LEFT, -1, 77, PAPER)
+	legend("TOWER NINE  /  FORWARD AIR CONTROL", Vector2(45, 120), 14, BRASS.lightened(0.45))
+	plate(Rect2(707, 31, 239, 82), Color("172219"), 3)
+	centered("POST 09", Vector2(717, 67), 219, 27, AMBER)
+	centered("RIVER SECTOR", Vector2(717, 90), 219, 12, PAPER.darkened(0.1))
+	draw_line(Vector2(39, 143), Vector2(947, 143), BRASS, 3)
+	paper(Rect2(41, 166, 904, 337))
+	legend("OPERATOR'S BRIEF", Vector2(66, 205), 25, INK)
+	legend("Alone above the valley. Every call carries a consequence.", Vector2(67, 232), 15, INK)
+	draw_line(Vector2(68, 249), Vector2(916, 249), Color("8f815f"), 1)
+	var work := [
+		"01  Read the orders on the wall.",
+		"02  Read your compass. Measure the range.",
+		"03  Plot by hand; print and carry the card.",
+		"04  Clip it to the radio. Tune. Call the flight.",
+		"05  Check the readback; clear the run-in.",
+	]
+	for i in work.size():
+		legend(work[i], Vector2(67, 286 + i * 36), 16, INK)
+	var controls := [
+		"W A S D   walk       MOUSE   look",
+		"Click an object to work at it.",
+		"Drag wheels, rulers and plot pins.",
+		"Keep notes on your handboard.",
+		"STEP AWAY returns to the room.",
+		"Esc pauses. Take your time.",
+	]
+	for i in controls.size():
+		legend(controls[i], Vector2(552, 280 + i * 30), 13, INK)
+	legend("KEEP TRANSMISSIONS SHORT.", Vector2(69, 478), 16, RED)
+	legend("THE SET WARMS UP. THE AIRCRAFT TAKES TIME. THE ENEMY LISTENS.", Vector2(226, 630), 11, BRASS.lightened(0.45))
+	for p: Vector2 in [Vector2(16, 16), Vector2(984, 16), Vector2(16, 634), Vector2(984, 634)]:
+		screw(p)

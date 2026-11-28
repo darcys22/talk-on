@@ -3,36 +3,92 @@ extends Control
 ## The little that is always on screen: a dot, the interaction prompt, and
 ## radio chatter as text (standing in for voices until there is audio).
 
-const LINE_LIFE := 22.0
-const MAX_LINES := 7
+signal tool_requested(which: String)
+signal mute_requested
+
+const LINE_LIFE := 12.0
+const MAX_LINES := 2
 
 var prompt := ""
 var show_crosshair := true
 var show_log := true
 var binoculars := false
+var show_tools := false
+var interaction_hot := false
+var card_in_hand := false
+var audio_muted := false
 
 var _prompt_label: Label
 var _log_label: Label
 var _lines: Array = []
+var _tools: HBoxContainer
+var _audio_button: Button
+var _card_label: Label
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt_label = _make_label(20)
+	_prompt_label = _make_label(16)
 	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt_label.anchor_top = 0.62
-	_prompt_label.anchor_bottom = 0.62
+	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt_label.offset_left = 24.0
+	_prompt_label.offset_right = -24.0
+	_prompt_label.anchor_top = 0.83
+	_prompt_label.anchor_bottom = 0.83
 	_prompt_label.offset_bottom = 40.0
-	_log_label = _make_label(17)
+	_log_label = _make_label(15)
 	_log_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_log_label.anchor_top = 0.55
 	_log_label.offset_left = 24.0
-	_log_label.offset_bottom = -20.0
+	_log_label.offset_bottom = -90.0
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_log_label.anchor_right = 0.6
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(func(_i: int) -> void: _lines.clear())
+	_tools = HBoxContainer.new()
+	_tools.add_theme_constant_override("separation", 8)
+	add_child(_tools)
+	for item: String in ["handboard", "compass"]:
+		var button := Button.new()
+		button.text = item.to_upper()
+		button.custom_minimum_size = Vector2(136, 38)
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_override("font", StationView.mono_font())
+		button.add_theme_font_size_override("font_size", 13)
+		_style_tool(button)
+		button.pressed.connect(func() -> void: tool_requested.emit(item))
+		_tools.add_child(button)
+	_audio_button = Button.new()
+	_audio_button.custom_minimum_size = Vector2(104, 38)
+	_audio_button.focus_mode = Control.FOCUS_NONE
+	_audio_button.add_theme_font_override("font", StationView.mono_font())
+	_audio_button.add_theme_font_size_override("font_size", 13)
+	_style_tool(_audio_button)
+	_audio_button.pressed.connect(func() -> void: mute_requested.emit())
+	add_child(_audio_button)
+	_card_label = _make_label(14)
+	_card_label.text = "STRIKE CARD IN HAND"
+	_card_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_card_label.offset_left = 24
+	_card_label.offset_bottom = -68
+
+
+func _style_tool(button: Button) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.08, 0.10, 0.08, 0.94)
+	normal.border_color = Color("79623f")
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(2)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	var hover: StyleBoxFlat = normal.duplicate()
+	hover.bg_color = Color("343a2e")
+	hover.border_color = Color("c5a76c")
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	button.add_theme_color_override("font_color", Color("d7c694"))
 
 
 func _make_label(font_size: int) -> Label:
@@ -56,6 +112,13 @@ func _on_log_line(who: String, text: String) -> void:
 
 func _process(delta: float) -> void:
 	_prompt_label.text = prompt
+	_tools.visible = show_tools
+	_tools.position = Vector2(24, size.y - 56)
+	_audio_button.visible = show_tools
+	_audio_button.position = Vector2(size.x - 130, size.y - 56)
+	_audio_button.size = Vector2(106, 38)
+	_audio_button.text = "SOUND OFF" if audio_muted else "SOUND ON"
+	_card_label.visible = show_tools and card_in_hand
 	var shown: PackedStringArray = []
 	for line: Dictionary in _lines:
 		if not Game.paused:
@@ -71,7 +134,10 @@ func _draw() -> void:
 	if binoculars:
 		_draw_mask(centre, minf(size.x, size.y) * 0.46)
 	elif show_crosshair:
-		draw_circle(centre, 2.5, Color(1, 1, 1, 0.75))
+		if interaction_hot:
+			draw_arc(centre, 7, 0, TAU, 24, Color(0.94, 0.77, 0.42), 1.5)
+		else:
+			draw_circle(centre, 2.0, Color(1, 1, 1, 0.55))
 
 
 ## Blacks out everything outside a circle, for binoculars.

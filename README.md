@@ -6,18 +6,20 @@ You find the target, fix its position, and talk an aircraft onto it over a
 heavy analog radio. Every strike is a manual procedure and the game never
 does a step for you.
 
-This repository is the **grey-box prototype**: one room, one valley, three
-missions and the full strike loop, with original procedural low-poly props
-and no audio yet. It exists to answer one question: is a single strike fun?
+This is a playable **prototype**: one room, one valley, three missions and
+the full strike loop. It now includes original textured Blender models,
+ambient wind, generator and radio noise, aircraft, bomb and machinery sounds.
+Pilot conversations are still text; there are no recorded voices yet.
 
-Built with **Godot 4.7** (GDScript, no plugins, no external assets).
+Built with **Godot 4.7** (GDScript, Compatibility renderer). All shipped art
+and sound are original; Blender is only needed to rebuild the model sources.
 
 ## Play it
 
 Play in your browser at **<https://darcys22.github.io/talk-on/>**.
-Use a desktop keyboard and mouse: click the game, press **Enter** to start,
-then click to capture the mouse. **Esc** releases it; click to capture it again.
-Reload the page after quitting the browser build.
+Use a desktop keyboard and mouse: click **TAKE YOUR POST**, then click the room to
+look around. Click an object to use it. **Esc** steps away or pauses the game.
+The **SOUND** button mutes or restores the soundscape.
 
 To run it in the Godot editor:
 
@@ -31,15 +33,20 @@ Or download a ready-made build from the **Actions** tab of this repository
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1 | Teleprinter | Read the orders, the air frequency and the flights on call |
-| 2 | Scope | Find the target. Turn the range drum until the red half-line meets the black one. Press Space to note bearing and range |
-| 3 | Map table | Swing the protractor to that bearing and range. Press Enter to pencil the grid on the strike card |
-| 4 | Wind dials | Look at the west wall. Wind moves smoke and heavy bombs |
-| 5 | Smoke launcher | Optional: fire red smoke at the card grid. A pilot told to use the mark bombs the smoke, wherever it has drifted |
-| 6 | Radio | Start the generator, wait for the valves, tune to the frequency, choose flight, heading and mark |
-| 7 | Radio | Key the handset. The pilot reads the card back, sometimes wrongly. Confirm it or make him say again |
-| 8 | Radio | When he runs in, throw CLEARED HOT, or abort |
-| 9 | Scope | Watch the strike land and judge the result |
+| 1 | Orders printer, rear left | Read its wall-mounted paper directly. Click the AIR frequency line to copy frequency, set and mode to your handboard. |
+| 2 | Rangefinder, front slit | Drag the view to find the target. Turn the range drum with the wheel or drag its knob until the split lines meet. Click **NOTE RANGE**. |
+| 3 | Compass | Click **COMPASS**, read the bearing at the fixed red index and click **WRITE BEARING**. The magnetic card rotates with north. From the scope, the compass keeps the sightline you were using. |
+| 4 | Handboard | Review your separate readings and write your own observations. Missing readings stay blank. |
+| 5 | Map table | Drag the red pin, turn the brass protractor rim and adjust range with the wheel. Click **PENCIL DRAFT GRID**. |
+| 6 | Orders printer | Click the output tray to print an AIR card, then click again to take it. Changed notes or a changed plot require a fresh card. |
+| 7 | Radio rack | Clip the carried card, choose its set and mode, start the generator, wait for the valves and manually tune the large dial. Select flight, attack heading and smoke mark. |
+| 8 | Radio | Click the handset to transmit. Compare the pilot's readback with the clipped card; click **CORRECT** or **SAY AGAIN**. |
+| 9 | Radio | Wait for run-in, then **CLEARED HOT** or **ABORT**. Return to the AIR set if you have switched nets. |
+| 10 | Rangefinder | Watch the strike and assess the result. The second wall printer keeps the radio conversation below the procedure board. |
+
+The wind instruments are on the west wall. Smoke is optional: the east-wall
+projector fires at the plotted grid, and the mark drifts with the wind. A
+pilot told to use smoke attacks the mark, wherever it has moved.
 
 Every transmission helps the enemy locate the tower. Too many and the
 mortars find you. Friendly troops show yellow ground panels.
@@ -49,16 +56,30 @@ mortars find you. Friendly troops show yellow ground panels.
 | Key | Action |
 | --- | --- |
 | W A S D, mouse | Move and look |
-| E | Use a station, or leave it |
+| Left click | Use the pointed object; click switches, cards and buttons |
 | Right mouse or B | Binoculars |
-| Esc | Pause (R restarts, Q quits) |
-| Scope: A/D, W/S | Crank (hold Shift for slow) |
-| Scope: mouse | Fine aim |
-| Scope: wheel or Z/X | Range drum |
-| Scope: Space | Note bearing and range |
-| Map: A/D, W/S, Shift, Enter | Swing, slide, fine, pencil the grid |
-| Radio: G, A/D, F, H, M | Generator, tune, flight, heading, mark |
-| Radio: Space, Y, N, C, X | Transmit, confirm, say again, cleared hot, abort |
+| Esc / STEP AWAY | Lower a tool, leave a station or pause |
+| C / COMPASS | Raise compass (also available at the rangefinder) |
+| Tab / HANDBOARD | Read measurements and write notes |
+| Rangefinder: left drag | Traverse and elevate; Shift gives finer movement |
+| Rangefinder: wheel / knob drag | Turn range drum; Shift gives finer movement |
+| Map: left drag / wheel | Move pin, turn protractor, slide range |
+| Radio: knob drag / wheel | Tune selected set; Shift wheel moves one channel |
+
+There are five independent sets, inspired by the radio complement documented
+in the [official DCS AH-64D manual](https://www.digitalcombatsimulator.com/upload/iblock/c22/hyhtbs5kqjyjauapanut3az7bbs3p3b1/DCS_AH-64D_Quick_Start_Manual_EN.pdf).
+They are fictional analog counterparts, with simplified operation:
+
+| Set | Type | Band (MHz) |
+| --- | --- | --- |
+| VHF | ARC-186 / AM | 108.000–151.975 (transmission from 116.000) |
+| UHF | ARC-164 / AM | 225.000–399.975 |
+| FM1, FM2 | Two ARC-201 / FM sets | 30.000–87.975 |
+| HF | ARC-220 / USB, LSB, AM | 2.000–29.999 |
+
+Each set keeps its own frequency, power, mode, volume and squelch. The printed
+AIR order identifies the set for that mission; other bands are available
+to tune, but this prototype does not simulate a complete traffic network.
 
 ## Project layout
 
@@ -73,12 +94,17 @@ scripts/main.gd          Builds the world, routes input between views
 scripts/player.gd        First-person body and binoculars
 scripts/tower.gd         The tower room and its stations
 scripts/valley.gd        Ground, landmarks, units, strike effects
-scripts/art/            Reusable tower equipment and valley asset builders
+scripts/art/            Imported-model placement, materials and effects
+assets/models/          Committed Godot-ready Blender/glTF models
+assets/textures/        Original PBR atlas, instrument and paper textures
+assets/audio/           Original generated WAV effects and loops
+art_source/             Editable Blender gallery (excluded from game exports)
+scripts/audio/          Soundscape and spatial effects
 scripts/ui/              Scope, map, radio, teleprinter and menu views
 data/missions.json       Missions: orders, targets, friendlies, wind, flights
 data/aircraft.json       Flights: arrival time, weapon, blast, accuracy
 data/valley.json         Landmarks, roads and the river
-tests/smoke_test.*       Headless end-to-end test run by CI
+tests/                  End-to-end strike and procedure regression tests
 tools/                   CI helper scripts
 github-pages/           Pages deployment files and local web preview instructions
 docs/DESIGN.md           Design summary and roadmap
@@ -89,12 +115,18 @@ All tuning numbers are game placeholders, not real-world figures.
 
 ## Art and objects
 
-The first art pass uses a restrained 1950s field-station palette: olive enamel,
-bakelite, machined brass, walnut, parchment, and weathered concrete. Equipment
-and landmark builders live in `scripts/art/`; `tower.gd` and `valley.gd` place
-them and connect their moving parts to the game. Materials and meshes are
-shared where possible. Everything is original geometry and runs with Godot's
-Compatibility renderer, including the browser build.
+The art uses an industrial field-station palette: chipped olive enamel,
+bakelite, brass, timber, aged paper and concrete. The objects include beveled
+casings, rivets, hand wheels, recessed instruments, cabling and mechanical
+assemblies. The room, equipment, handheld tools, landmarks, vehicles and
+aircraft are authored in Blender and imported as GLB scenes. Live paper,
+radio displays and moving needles are connected to the game in Godot.
+
+Rebuild original art with `uv run tools/build_assets.py`; it writes the GLBs,
+textures and editable `art_source/talk_on_workshop.blend` gallery. Rebuild the
+ten sound files with `uv run tools/build_audio.py`. Neither tool is required
+to play or export the committed project.
+The bundled Cousine fonts use the [SIL Open Font License](assets/ui/fonts/OFL.txt).
 
 To render repeatable views of the real scene for art review:
 
@@ -105,14 +137,15 @@ godot --path . --rendering-method gl_compatibility --resolution 1440x900 \
 
 This saves tower, equipment, landscape, landmark, and vehicle PNGs and prints
 render statistics. Review tools and tests are excluded from exported games.
+`res://tools/capture_stations.tscn` provides matching station-interface views.
 
 ## Continuous integration
 
 `.github/workflows/build.yml` runs on every push and pull request:
 
 1. **Test**: downloads Godot, imports the project and runs the headless
-   smoke test, which loads the real scene, opens every view and flies one
-   complete strike through the radio.
+   tests, which load the real scene, exercise compass/range/map/printer/card
+   interactions, check independent radios and fly one complete strike.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
    preset generates `build/html/<commit>/index.html` and the supporting engine
@@ -162,5 +195,5 @@ and a CI step that uploads builds with `steamcmd`. See `docs/DESIGN.md`.
 
 ## Status
 
-Prototype. No licence has been chosen yet, so all rights are reserved until
-one is added.
+Prototype. No licence has been chosen for the original code, models and
+sounds, so their rights are reserved. The bundled fonts retain their own licence.

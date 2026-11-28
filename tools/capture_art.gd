@@ -6,7 +6,8 @@ extends Node
 const VIEWS := {
 	"tower": [Vector3(1.95, 31.85, 2.25), Vector3(-0.25, 31.0, -1.3), 72.0],
 	"radio": [Vector3(1.35, 31.65, 0.55), Vector3(-0.55, 31.1, 2.65), 65.0],
-	"teleprinter": [Vector3(-1.2, 31.65, 1.5), Vector3(-2.2, 31.05, 2.65), 48.0],
+	"teleprinter": [Vector3(-1.15, 32.05, 1.20), Vector3(-2.15, 31.70, 2.65), 63.0],
+	"radio_log": [Vector3(0.85, 32.0, 1.2), Vector3(2.02, 31.85, 2.65), 55.0],
 	"scope": [Vector3(0.95, 31.8, -0.7), Vector3(0, 31.25, -2.45), 52.0],
 	"map": [Vector3(0.95, 31.95, 0.9), Vector3(0, 30.95, -0.3), 61.0],
 	"wind": [Vector3(-1.15, 31.5, 0.45), Vector3(-2.95, 30.95, -0.8), 65.0],
@@ -43,6 +44,7 @@ func _capture() -> void:
 	main.set_mode("walk")
 	Game.paused = true
 	main.player.active = false
+	main.player.hide()
 	main.valley.set_process(false)
 	main.hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -85,4 +87,5 @@ func _capture() -> void:
 			int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		])
 	print("ART REVIEW COMPLETE")
+	await Sound.shutdown()
 	tree.quit(0)

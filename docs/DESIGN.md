@@ -6,8 +6,9 @@ Short version of the design doc, kept next to the code.
 
 1. **The procedure is the game.** One strike takes eight to ten manual
    steps. Nothing is automated, and skipping a step has a visible cost.
-2. **Everything is a physical object.** No HUD and no menus during play.
-   Numbers live on dials, cards, maps and the radio's own lamps.
+2. **Everything has a physical source.** Measurements live on instruments,
+   handwritten notes, printed cards and radio displays. Small tool buttons
+   and station overlays currently make those objects usable with a mouse.
 3. **You never leave the room.** The tower is the only set. The war is
    something you see through glass and hear through a headset.
 4. **Slow machines create planning.** The radio warms up, aircraft take
@@ -23,11 +24,11 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 1. Take the request (teleprinter or ground unit).
 2. Find the target (binoculars, then the tripod scope).
-3. Fix its position (bearing ring, rangefinder, paper map).
+3. Copy the compass bearing and rangefinder distance to the handboard.
 4. Read the air (wind vane, anemometer, light).
 5. Choose aircraft and weapon (tasking board).
-6. Fill in the strike card.
-7. Raise the pilot and read the card.
+6. Plot the grid, print a strike card, take it and clip it to the radio.
+7. Select the AIR set and mode, manually tune it, raise the pilot and read the card.
 8. Check the readback.
 9. Mark and clear, or abort.
 10. Assess and correct.
@@ -42,23 +43,25 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 | Design element | In the prototype | Still to build |
 | --- | --- | --- |
-| Tower room | Stylized low-poly room, detailed equipment, practical lighting | Further wear, texture and animation passes |
+| Tower room | Imported textured Blender room/equipment, practical lighting, live wall papers | Mechanical control animations and more environmental detail |
 | Binoculars | Hold right mouse | Sway, focus |
-| Scope and rangefinder | Bearing ring, split-line range drum | Physical crank and wheel, true split image |
-| Map table | Protractor, grid, pencil to card | Grease pencil marks, ruler, wipe |
+| Scope and rangefinder | Mouse traversal/range drum, split-line indicator, distance notes | True split-image optics and animated physical cranks |
+| Compass and handboard | Imported compass/needle, separately copied readings, editable field notes | Pencil animation and richer handwritten presentation |
+| Map table | Mouse pin/protractor/range, draft grid, physical printer output | Grease pencil marks, ruler, wipe |
 | Wind | Wall dials with needle wobble | Gusts, cloud base, daylight |
-| Radio | Generator, warm-up, tuning, readback, clearance, abort | Antenna crank, valve and fuse faults, jamming, audio |
-| Strike card | Grid, flight, heading, mark | Target description, friendly positions, danger-close line |
+| Radio | Five independent AM/FM/HF sets, manual tuning, generator/warm-up, volume/squelch, readback, clearance/abort | Ground-net conversations, antenna crank, valve/fuse faults, jamming |
+| Strike card | Immutable printed grid/measurements/frequency, take/clip flow; flight, heading and mark controls | Target description, friendly positions, danger-close line |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Smoke | Red smoke that drifts with wind | Colours, flares at dusk |
 | Exposure | Mortar near-misses, tower knocked out | Cracked glass, cut phone line, antenna knocked off line |
 | Missions | Three, data-driven | Twelve-mission campaign, tool unlocks, endless mode |
-| Feedback | Text log standing in for voices | Recorded voice fragments, static, generator and valve sound |
+| Feedback | Wind/generator/static loops, spatial aircraft and bombs, printer/switch effects, live wall radio log | Recorded pilot voice fragments |
 
 ## Build order
 
-1. **Grey-box prototype** (this repository). Gate: is one strike fun with
-   no art at all?
+1. **Playable prototype** (this repository). The full loop now includes a
+   textured art pass and procedural sound. Gate: can new players complete
+   the manual workflow without outside help?
 2. **Vertical slice.** One finished mission with final art, sound and
    voice. Gate: do testers finish it and ask for more?
 3. **Store page and demo.** Gate: are wishlists and demo playtime growing?
@@ -69,8 +72,9 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 ## Suggested next steps in code
 
-- Replace the flat station panels with in-world, grabbable controls.
-- Add audio: generator, valve hum, static tied to tuning, pilot voices.
+- Animate the imported controls to follow their mouse-operated station panels.
+- Add a guided first strike and test the workflow with new players.
+- Add pilot voice fragments over the existing radio/static soundscape.
 - Let the player give corrections from the smoke mark.
 - Add the field telephone, signal lamp and tasking board as stations.
 - Move key bindings into the Input Map so they can be rebound.

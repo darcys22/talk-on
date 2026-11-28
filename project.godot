@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Game="*res://scripts/game.gd"
+Sound="*res://scripts/audio/sound.gd"
 
 [display]
 

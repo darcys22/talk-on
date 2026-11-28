@@ -9,6 +9,7 @@ var _failures: PackedStringArray = []
 
 func _ready() -> void:
 	await _run()
+	await Sound.shutdown()
 	if _failures.is_empty():
 		print("SMOKE TEST PASSED")
 		get_tree().quit(0)
@@ -54,10 +55,17 @@ func _run() -> void:
 	await _frames(2)
 	_check(Game.running, "mission is running")
 	_check(Game.targets.size() == 4, "mission one has four targets")
-	for mode: String in ["scope", "map", "radio", "teleprinter", "pause", "walk"]:
+	for mode: String in ["scope", "map", "radio", "handboard", "compass", "pause", "walk"]:
 		main.set_mode(mode)
 		await _frames(3)
 		_check(main.mode == mode, "view opens: " + mode)
+	_check(main.player.camera.get_node_or_null("CompassInHand") != null, "authored compass is loaded in the player's hand")
+	_check(main.player.camera.get_node_or_null("HandboardInHand") != null, "authored handboard is loaded in the player's hand")
+	_check(Sound.session_started and Sound.streams.size() >= 10, "starting the game enables the soundscape")
+	var was_muted: bool = Sound.is_muted()
+	Sound.set_muted(not was_muted)
+	_check(Sound.is_muted() != was_muted, "sound can be muted")
+	Sound.set_muted(was_muted)
 
 	# --- Scope and map ---
 	var scope: ScopeView = main.views.scope
@@ -68,13 +76,35 @@ func _run() -> void:
 	await _frames(2)
 	_check(not is_inf(scope.true_range()), "scope pointing at the ground has a range")
 	scope.jot()
-	_check(is_equal_approx(float(Game.notepad.bearing), 26.5), "notepad takes the bearing")
+	_check(not Game.notepad.has("bearing"), "rangefinder does not give away the compass bearing")
+	_check(is_equal_approx(float(Game.notepad.range), 1140.0), "rangefinder records its range on the handboard")
+	main._open_tool("compass")
+	_check(main.mode == "compass", "compass opens from the rangefinder")
+	main.player._process(1.0)
+	var compass_card: Node3D = main.player.get("_compass_card")
+	var compass_needle: Node3D = main.player.get("_compass_needle")
+	_check(compass_card != null and compass_needle != null, "compass has an independent numbered card and magnetic needle")
+	if compass_card != null and compass_needle != null:
+		_check(is_equal_approx(compass_card.rotation.y, deg_to_rad(26.5)) and is_equal_approx(compass_card.rotation.y, compass_needle.rotation.y), "magnetic card follows north so its fixed index reads the sighted bearing")
+	main._on_station_action("write_bearing")
+	_check(is_equal_approx(float(Game.notepad.bearing), 26.5), "compass bearing can be copied to the handboard")
+	main._leave_station()
+	_check(main.mode == "scope", "lowering compass returns to the rangefinder")
+	main._use_station({"id": "frequency_note"})
+	_check(is_equal_approx(float(Game.notepad.frequency), float(Game.mission.frequency)), "printed orders supply the AIR frequency")
 	var map: MapView = main.views.map
-	map.bearing = 26.5
-	map.range_m = 1140.0
 	main.set_mode("map")
 	await _frames(2)
-	map.handle_key(KEY_ENTER, null)
+	var plotted := Game.en_from_polar(26.5, 1140.0)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = map.point_for_en(plotted)
+	map.handle_mouse(press)
+	press.pressed = false
+	map.handle_mouse(press)
+	_check(map._plot().distance_to(plotted) < 0.1, "map pin plots from a mouse click")
+	map.plot_button.pressed.emit()
 	_check(str(Game.card.grid) != "", "map pencils a grid onto the card")
 
 	# --- One full strike ---
@@ -85,6 +115,16 @@ func _run() -> void:
 		centre += unit.en
 	centre /= Game.targets.size()
 	Game.set_card_grid(Game.grid_of(centre))
+	main._use_station({"id": "card_printer"})
+	_check(Game.has_current_printed_card() and not Game.card_carried, "wall printer produces a physical AIR card")
+	await _frames(18)
+	var tray_card: Node3D = main.tower.get("_printed_card")
+	_check(tray_card != null and tray_card.visible, "printed AIR card is visible in the output tray")
+	main._use_station({"id": "card_printer"})
+	_check(Game.card_carried, "clicking printer tray takes the card")
+	main.set_mode("radio")
+	(main.views.radio as RadioView).clip_button.pressed.emit()
+	_check(Game.card_inserted and not Game.card_carried, "radio card clip accepts the carried card")
 	while str(Game.card.flight) != "dive_bomber":
 		Game.cycle_flight()
 	Game.cycle_heading(2)
@@ -96,7 +136,9 @@ func _run() -> void:
 	Game.tick(Radio.WARM_TIME + 0.5)
 	_check(radio.is_ready(), "valves warm up")
 	_check(radio.transmit_problem() != "", "untuned radio has no contact")
-	radio.freq = radio.target_freq
+	radio.select_set(radio.target_set)
+	radio.set_mode(radio.target_mode)
+	radio.set_frequency(radio.target_freq)
 	_check(radio.transmit_card(), "tuned radio transmits")
 	_check(Game.transmissions == 1, "transmission is counted")
 	Game.tick(Radio.SEND_TIME + 0.1)

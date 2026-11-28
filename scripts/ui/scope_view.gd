@@ -1,36 +1,48 @@
 class_name ScopeView
 extends StationView
-## The tripod scope and its rangefinder.
-## Bearing comes off the mount ring. Range comes from turning the drum until
-## the two halves of the split line meet.
+## Brass split-image rangefinder. Bearings are read on the handheld compass.
 
 const FOV := 4.0
-const FAST_YAW := 12.0
-const FAST_PITCH := 4.0
-const FINE := 0.004
+const FINE := 0.035
 const YAW_LIMIT := 90.0
 const PITCH_MIN := -35.0
 const PITCH_MAX := 4.0
 const DRUM_MIN := 100.0
 const DRUM_MAX := 4000.0
 const SPLIT_GAIN := 250000.0
+const LENS_CENTRE := Vector2(640, 303)
+const LENS_RADIUS := 277.0
+const RANGE_KNOB := Vector2(500, 654)
 
 var camera: Camera3D
-## Degrees clockwise from north.
 var yaw := 0.0
 var pitch := -1.5
 var drum := 1000.0
+var note_button: Button
+var _dragging := false
+var _range_drag := false
+
+
+func _build() -> void:
+	design_size = Vector2(1280, 720)
+	make_button("COMPASS", Rect2(151, 633, 129, 43), func() -> void: action_requested.emit("compass"), STEEL, true)
+	make_button("HAND BOARD", Rect2(295, 633, 138, 43), func() -> void: action_requested.emit("handboard"), STEEL, true)
+	note_button = make_button("NOTE RANGE", Rect2(704, 633, 163, 43), jot, Color("655439"), true)
+	note_button.name = "ScopeNoteButton"
+	leave_button(Rect2(887, 633, 178, 43))
 
 
 func opened() -> void:
+	_dragging = false
+	_range_drag = false
 	_apply()
+	queue_redraw()
 
 
 func bearing() -> float:
 	return fposmod(yaw, 360.0)
 
 
-## Ground distance from the tower to where the scope is pointing.
 func true_range() -> float:
 	if camera == null:
 		return INF
@@ -42,18 +54,18 @@ func true_range() -> float:
 	return Vector2(hit.x, hit.z).length()
 
 
-## Sideways gap between the two halves of the split line, in pixels.
 func split_offset() -> float:
 	var true_r := true_range()
 	var inv_true := 0.0 if is_inf(true_r) else 1.0 / true_r
-	return clampf(SPLIT_GAIN * (1.0 / drum - inv_true), -300.0, 300.0)
+	return clampf(SPLIT_GAIN * (1.0 / drum - inv_true), -250, 250)
 
 
 func jot() -> void:
-	var b := snappedf(bearing(), 0.5)
-	var r := snappedf(drum, 10.0)
-	Game.set_notepad(b, r)
-	Game.say("NOTEPAD", "Bearing %05.1f, range %d m." % [b, int(r)])
+	Game.note_range(snappedf(drum, 10.0))
+	Game.say("HANDBOARD", "Range reading written down. Read the bearing on your compass.")
+	var sound := get_node_or_null("/root/Sound")
+	if sound != null and sound.has_method("paper"):
+		sound.call("paper")
 
 
 func handle_key(key: int, _event: InputEventKey) -> void:
@@ -62,37 +74,37 @@ func handle_key(key: int, _event: InputEventKey) -> void:
 
 
 func handle_mouse(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		var p := panel_point(button.position)
+		if button.button_index == MOUSE_BUTTON_LEFT:
+			_dragging = button.pressed and p.distance_to(LENS_CENTRE) <= LENS_RADIUS
+			_range_drag = button.pressed and p.distance_to(RANGE_KNOB) <= 48
+		elif button.pressed:
+			var step := 10.0 if button.shift_pressed else 50.0
+			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+				drum += step
+			elif button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				drum -= step
+	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
-		yaw += motion.relative.x * FINE
-		pitch -= motion.relative.y * FINE
-	elif event is InputEventMouseButton and event.pressed:
-		var step := 100.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 10.0
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			drum += step
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			drum -= step
-	_apply()
-
-
-func _process(delta: float) -> void:
-	if not visible:
-		return
-	var rate := 0.1 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0
-	if Input.is_physical_key_pressed(KEY_A):
-		yaw -= FAST_YAW * rate * delta
-	if Input.is_physical_key_pressed(KEY_D):
-		yaw += FAST_YAW * rate * delta
-	if Input.is_physical_key_pressed(KEY_W):
-		pitch += FAST_PITCH * rate * delta
-	if Input.is_physical_key_pressed(KEY_S):
-		pitch -= FAST_PITCH * rate * delta
-	if Input.is_physical_key_pressed(KEY_Z):
-		drum -= 500.0 * rate * delta
-	if Input.is_physical_key_pressed(KEY_X):
-		drum += 500.0 * rate * delta
+		var fine := 0.2 if motion.shift_pressed else 1.0
+		if _dragging:
+			yaw += motion.relative.x * FINE * fine / frame.scale.x
+			pitch -= motion.relative.y * FINE * fine / frame.scale.y
+		elif _range_drag:
+			drum += (motion.relative.x - motion.relative.y) * 2.0 * fine / frame.scale.x
 	_apply()
 	queue_redraw()
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_dragging = false
+			_range_drag = false
+		_apply()
+		queue_redraw()
 
 
 func _apply() -> void:
@@ -100,31 +112,50 @@ func _apply() -> void:
 	pitch = clampf(pitch, PITCH_MIN, PITCH_MAX)
 	drum = clampf(drum, DRUM_MIN, DRUM_MAX)
 	if camera != null:
-		camera.rotation_degrees = Vector3(pitch, -yaw, 0.0)
+		camera.rotation_degrees = Vector3(pitch, -yaw, 0)
 		camera.fov = FOV
 
 
 func _draw() -> void:
-	var centre := size * 0.5
-	var radius := minf(size.x, size.y) * 0.46
-	var black := Color.BLACK
-	draw_rect(Rect2(0, 0, centre.x - radius, size.y), black)
-	draw_rect(Rect2(centre.x + radius, 0, size.x - centre.x - radius, size.y), black)
-	draw_rect(Rect2(0, 0, size.x, centre.y - radius), black)
-	draw_rect(Rect2(0, centre.y + radius, size.x, size.y - centre.y - radius), black)
-	var ring := radius * 0.45
-	draw_arc(centre, radius + ring * 0.5, 0.0, TAU, 96, black, ring + 2.0)
+	if frame == null:
+		return
+	var centre := frame.position + LENS_CENTRE * frame.scale
+	var radius := LENS_RADIUS * frame.scale.x
+	var black := Color("080b09")
+	draw_rect(Rect2(0, 0, maxf(centre.x - radius, 0), size.y), black)
+	draw_rect(Rect2(centre.x + radius, 0, maxf(size.x - centre.x - radius, 0), size.y), black)
+	draw_rect(Rect2(centre.x - radius, 0, radius * 2, maxf(centre.y - radius, 0)), black)
+	draw_rect(Rect2(centre.x - radius, centre.y + radius, radius * 2, maxf(size.y - centre.y - radius, 0)), black)
+	draw_arc(centre, radius * 1.25, 0, TAU, 128, black, radius * 0.5 + 3, true)
+	begin_panel(false)
+	# Layered, scuffed eyepiece surround and lens engravings.
+	draw_arc(LENS_CENTRE, LENS_RADIUS + 15, 0, TAU, 128, Color("252b24"), 27, true)
+	draw_arc(LENS_CENTRE, LENS_RADIUS + 27, 0, TAU, 128, BRASS.darkened(0.35), 4, true)
+	draw_arc(LENS_CENTRE, LENS_RADIUS + 2, 0, TAU, 128, Color("b49a61"), 2, true)
+	for i in 12:
+		var a := TAU * i / 12.0
+		screw(LENS_CENTRE + Vector2(cos(a), sin(a)) * (LENS_RADIUS + 16), 3)
+	centered("TOWER NINE  /  OPTICAL RANGEFINDER", Vector2(358, 20), 564, 13, BRASS.lightened(0.5))
+	_draw_reticle()
+	plate(Rect2(128, 603, 960, 105), Color("202a23"), 5)
+	for x in [140.0, 1076.0]:
+		screw(Vector2(x, 616), 4)
+		screw(Vector2(x, 695), 4)
+	knob(RANGE_KNOB, 37, (drum - DRUM_MIN) / (DRUM_MAX - DRUM_MIN))
+	legend("RANGE DRUM", Vector2(550, 640), 12, PAPER)
+	legend("%04d m" % int(snappedf(drum, 10.0)), Vector2(550, 668), 23, AMBER)
+	centered("HOLD TO TRAVERSE  /  WHEEL TURNS RANGE DRUM  /  MATCH THE TWO HALF-LINES", Vector2(168, 696), 875, 11, PAPER.darkened(0.2))
 
-	# Reticle and the rangefinder's split line.
-	var line := Color(0.05, 0.05, 0.05, 0.85)
-	draw_line(centre - Vector2(radius, 0), centre - Vector2(24, 0), line, 1.5)
-	draw_line(centre + Vector2(24, 0), centre + Vector2(radius, 0), line, 1.5)
+
+func _draw_reticle() -> void:
+	var line := Color(0.07, 0.08, 0.065, 0.8)
+	draw_line(LENS_CENTRE - Vector2(LENS_RADIUS, 0), LENS_CENTRE - Vector2(23, 0), line, 1.2)
+	draw_line(LENS_CENTRE + Vector2(23, 0), LENS_CENTRE + Vector2(LENS_RADIUS, 0), line, 1.2)
+	for i in range(-4, 5):
+		if i == 0:
+			continue
+		var x := LENS_CENTRE.x + i * 50
+		draw_line(Vector2(x, LENS_CENTRE.y - 4), Vector2(x, LENS_CENTRE.y + 4), line, 1)
 	var gap := split_offset()
-	draw_line(centre - Vector2(0, radius * 0.5), centre - Vector2(0, 3), line, 2.0)
-	draw_line(centre + Vector2(gap, 3), centre + Vector2(gap, radius * 0.5), Color(0.75, 0.1, 0.05, 0.9), 2.0)
-
-	var font := mono_font()
-	var readout := "RING  %05.1f deg        DRUM  %4d m" % [snappedf(bearing(), 0.5), int(snappedf(drum, 10.0))]
-	draw_string(font, Vector2(0, 40), readout, HORIZONTAL_ALIGNMENT_CENTER, size.x, 24, AMBER)
-	var help := "A/D W/S crank (Shift = slow)   Mouse = fine   Wheel or Z/X = range drum   Space = note it down   E = leave"
-	draw_string(font, Vector2(0, 66), help, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(0.8, 0.8, 0.75))
+	draw_line(LENS_CENTRE - Vector2(0, LENS_RADIUS * 0.48), LENS_CENTRE - Vector2(0, 3), line, 2)
+	draw_line(LENS_CENTRE + Vector2(gap, 3), LENS_CENTRE + Vector2(gap, LENS_RADIUS * 0.48), Color(0.6, 0.16, 0.1, 0.9), 2)

@@ -7,6 +7,7 @@ var _label: Label
 
 func _build() -> void:
 	_label = make_panel(Vector2(820.0, 640.0), PAPER, INK, 17)
+	leave_button(Rect2(624, 586, 164, 36))
 
 
 func _process(_delta: float) -> void:
@@ -22,7 +23,7 @@ func _process(_delta: float) -> void:
 	lines.append_array([
 		"",
 		"CODE CARD",
-		"  AIR FREQUENCY  %.1f MC/S" % float(m.get("frequency", 0.0)),
+		"  AIR FREQUENCY  %.3f MC/S" % float(m.get("frequency", 0.0)),
 		"",
 		"FLIGHTS ON CALL",
 	])
@@ -38,6 +39,6 @@ func _process(_delta: float) -> void:
 		"SMOKE ROUNDS  %d" % Game.smoke_rounds,
 		"OWN TROOPS SHOW YELLOW GROUND PANELS.",
 		"",
-		"[E] leave",
+		"Read the wall paper directly in the room.",
 	])
 	_label.text = "\n".join(lines)
