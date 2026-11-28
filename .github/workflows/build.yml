@@ -78,16 +78,24 @@ jobs:
 
       - name: Export ${{ matrix.preset }}
         run: |
-          mkdir -p "build/${{ matrix.name }}"
+          export_dir="build/${{ matrix.name }}"
+          if [ "${{ matrix.name }}" = "html" ]; then
+            # Engine files keep their matching names inside a versioned URL.
+            # Browsers must not reuse an older index.pck after a deployment.
+            export_dir="$export_dir/$GITHUB_SHA"
+          fi
+          mkdir -p "$export_dir"
           "$HOME/godot/godot" --headless --path . --import
           "$HOME/godot/godot" --headless --path . \
-            --export-release "${{ matrix.preset }}" "build/${{ matrix.name }}/${{ matrix.file }}"
-          test -s "build/${{ matrix.name }}/${{ matrix.file }}"
-          test -s "build/${{ matrix.name }}/${{ matrix.pack }}"
+            --export-release "${{ matrix.preset }}" "$export_dir/${{ matrix.file }}"
+          test -s "$export_dir/${{ matrix.file }}"
+          test -s "$export_dir/${{ matrix.pack }}"
           if [ "${{ matrix.name }}" = "html" ]; then
-            test -s build/html/index.js
-            test -s build/html/index.wasm
+            test -s "$export_dir/index.js"
+            test -s "$export_dir/index.wasm"
             cp github-pages/.nojekyll build/html/.nojekyll
+            printf '<!doctype html>\n<html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./%s/"><title>TALK-ON</title><body><a href="./%s/">Play TALK-ON</a></body></html>\n' \
+              "$GITHUB_SHA" "$GITHUB_SHA" > build/html/index.html
           fi
           ls -la "build/${{ matrix.name }}"
 

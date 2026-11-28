@@ -115,7 +115,9 @@ render statistics. Review tools and tests are excluded from exported games.
    complete strike through the radio.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
-   preset generates `build/html/index.html` and the supporting engine files.
+   preset generates `build/html/<commit>/index.html` and the supporting engine
+   files. `build/html/index.html` redirects to that version so browser caches
+   cannot mix game files from different deployments.
 3. **Pages**: on `main`, deploys the HTML build to GitHub Pages. Pull requests
    and tags build the HTML artifact without replacing the live site.
 4. **Release**: when you push a tag such as `v0.1.0`, zips all three builds and

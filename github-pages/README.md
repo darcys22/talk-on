@@ -1,8 +1,11 @@
 # GitHub Pages
 
-The Actions build exports the Godot **Web** preset into `build/html/`:
+The Actions build exports the Godot **Web** preset into `build/html/<commit>/`:
 `index.html`, `index.js`, `index.wasm`, `index.pck` and the generated images.
 The `.nojekyll` marker in this directory is copied into that output.
+The top-level `build/html/index.html` redirects to the current commit directory.
+Versioned asset URLs prevent browsers from loading an older cached game pack
+after a deployment. Each exported engine file keeps its original name.
 Generated game files are build artifacts and are not committed to the repository.
 
 On pushes to `main` (or a manual build of `main`), the workflow uploads this
