@@ -160,26 +160,36 @@ func _after_debrief() -> void:
 
 
 func _build_environment() -> void:
-	var haze := Color(0.72, 0.74, 0.73)
+	var haze := Color(0.72, 0.76, 0.73)
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.42, 0.5, 0.6)
+	sky_material.sky_top_color = Color(0.29, 0.43, 0.53)
 	sky_material.sky_horizon_color = haze
 	sky_material.ground_horizon_color = haze
-	sky_material.ground_bottom_color = Color(0.3, 0.33, 0.28)
+	sky_material.ground_bottom_color = Color(0.24, 0.28, 0.22)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 0.65
+	env.ambient_light_color = Color(0.58, 0.66, 0.72)
+	env.ambient_light_sky_contribution = 0.65
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_light_color = haze
-	env.fog_density = 0.00022
+	env.fog_density = 0.00016
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
-	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-32.0, -48.0, 0.0)
+	sun.light_color = Color(1.0, 0.88, 0.69)
+	sun.light_energy = 1.0
+	sun.shadow_enabled = true
+	# Keep the shadow budget on the tower's small instruments and furniture.
+	sun.directional_shadow_max_distance = 160.0
+	sun.shadow_bias = 0.035
 	add_child(sun)

@@ -42,7 +42,7 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 | Design element | In the prototype | Still to build |
 | --- | --- | --- |
-| Tower room | Grey-box room with observation slit | Final art, lighting, wear |
+| Tower room | Stylized low-poly room, detailed equipment, practical lighting | Further wear, texture and animation passes |
 | Binoculars | Hold right mouse | Sway, focus |
 | Scope and rangefinder | Bearing ring, split-line range drum | Physical crank and wheel, true split image |
 | Map table | Protractor, grid, pencil to card | Grease pencil marks, ruler, wipe |

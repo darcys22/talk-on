@@ -7,8 +7,8 @@ heavy analog radio. Every strike is a manual procedure and the game never
 does a step for you.
 
 This repository is the **grey-box prototype**: one room, one valley, three
-missions and the full strike loop, built from primitive shapes with no art
-or audio yet. It exists to answer one question: is a single strike fun?
+missions and the full strike loop, with original procedural low-poly props
+and no audio yet. It exists to answer one question: is a single strike fun?
 
 Built with **Godot 4.7** (GDScript, no plugins, no external assets).
 
@@ -73,6 +73,7 @@ scripts/main.gd          Builds the world, routes input between views
 scripts/player.gd        First-person body and binoculars
 scripts/tower.gd         The tower room and its stations
 scripts/valley.gd        Ground, landmarks, units, strike effects
+scripts/art/            Reusable tower equipment and valley asset builders
 scripts/ui/              Scope, map, radio, teleprinter and menu views
 data/missions.json       Missions: orders, targets, friendlies, wind, flights
 data/aircraft.json       Flights: arrival time, weapon, blast, accuracy
@@ -85,6 +86,25 @@ docs/DESIGN.md           Design summary and roadmap
 
 New missions and aircraft are data only: edit the JSON files, no code needed.
 All tuning numbers are game placeholders, not real-world figures.
+
+## Art and objects
+
+The first art pass uses a restrained 1950s field-station palette: olive enamel,
+bakelite, machined brass, walnut, parchment, and weathered concrete. Equipment
+and landmark builders live in `scripts/art/`; `tower.gd` and `valley.gd` place
+them and connect their moving parts to the game. Materials and meshes are
+shared where possible. Everything is original geometry and runs with Godot's
+Compatibility renderer, including the browser build.
+
+To render repeatable views of the real scene for art review:
+
+```sh
+godot --path . --rendering-method gl_compatibility --resolution 1440x900 \
+  res://tools/capture_art.tscn -- --output-dir=/tmp/talk-on-art
+```
+
+This saves tower, equipment, landscape, landmark, and vehicle PNGs and prints
+render statistics. Review tools and tests are excluded from exported games.
 
 ## Continuous integration
 

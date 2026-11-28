@@ -7,7 +7,7 @@ func _build() -> void:
 	var label := make_panel(Vector2(860.0, 600.0), STEEL, AMBER, 18)
 	label.text = "\n".join(PackedStringArray([
 		"TALK-ON",
-		"forward air controller -- grey-box prototype",
+		"forward air controller -- field-station prototype",
 		"",
 		"You are alone in Tower 9. Find the target, fix its position,",
 		"and talk the aircraft onto it. Nothing is done for you.",

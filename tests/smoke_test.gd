@@ -30,6 +30,7 @@ func _frames(count: int) -> void:
 
 
 func _run() -> void:
+	_test_static_batch()
 	# --- Data and coordinate maths ---
 	_check(Game.missions.size() >= 3, "three missions load")
 	_check(Game.aircraft.has("dive_bomber"), "aircraft data loads")
@@ -141,3 +142,40 @@ func _run() -> void:
 		main.start_mission(i)
 		await _frames(3)
 		_check(Game.running and not Game.targets.is_empty(), "mission %d starts" % (i + 1))
+
+
+func _test_static_batch() -> void:
+	# Batching must keep local placement, live materials and animated pivots.
+	var asset := Node3D.new()
+	asset.position = Vector3(100, 20, 10)
+	var pivot := Node3D.new()
+	pivot.position = Vector3(2, 0, -3)
+	pivot.rotation.y = PI * 0.5
+	asset.add_child(pivot)
+	var material := StandardMaterial3D.new()
+	var bounds := AABB()
+	for i in 2:
+		var part := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(2, 1, 3)
+		part.mesh = box
+		part.position = Vector3(i * 4, 1, 0)
+		part.material_override = material
+		pivot.add_child(part)
+		var part_bounds: AABB = (pivot.transform * part.transform) * box.get_aabb()
+		bounds = part_bounds if i == 0 else bounds.merge(part_bounds)
+	var moving := Node3D.new()
+	asset.add_child(moving)
+	var needle := MeshInstance3D.new()
+	needle.mesh = BoxMesh.new()
+	moving.add_child(needle)
+	StaticBatch.merge(asset, [moving])
+	var batch: Node = asset.get_node("StaticGeometry")
+	_check(batch.get_child_count() == 1, "static parts sharing a material batch together")
+	var mesh: MeshInstance3D = batch.get_child(0)
+	_check(mesh.mesh.get_aabb().is_equal_approx(bounds), "batched geometry preserves nested local transforms")
+	material.albedo_color = Color.RED
+	_check(mesh.material_override == material, "batch keeps live material references")
+	moving.rotation.z = 0.5
+	_check(is_instance_valid(needle) and needle.get_parent() == moving, "moving needle stays independent of static geometry")
+	asset.free()

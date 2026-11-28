@@ -1,7 +1,7 @@
 class_name Valley
 extends Node3D
 ## Everything outside the glass: ground, river, landmarks, units and the
-## effects of strikes. Grey-box primitives only.
+## effects of strikes. Scenery is assembled from reusable low-poly assets.
 
 const GROUND := Color(0.36, 0.42, 0.28)
 const ENEMY := Color(0.2, 0.2, 0.17)
@@ -23,6 +23,8 @@ func _ready() -> void:
 	_scenery_rng.seed = 9
 	_build_ground()
 	_build_landmarks()
+	# Scenery never moves; units, aircraft and strike effects stay separate.
+	StaticBatch.merge(self)
 	_units = Node3D.new()
 	add_child(_units)
 	_effects = Node3D.new()
@@ -50,61 +52,85 @@ func _process(delta: float) -> void:
 
 func _build_ground() -> void:
 	var ground := MeshInstance3D.new()
+	ground.name = "ValleyFloor"
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(12000.0, 12000.0)
 	ground.mesh = plane
-	ground.material_override = _mat(GROUND)
+	ground.material_override = ValleyAssets.material(GROUND)
 	add_child(ground)
 
+	var fields := Node3D.new()
+	fields.name = "FieldParcels"
+	add_child(fields)
+	var palette := [Color(0.40, 0.44, 0.29), Color(0.46, 0.46, 0.31), Color(0.36, 0.41, 0.28), Color(0.49, 0.45, 0.31), Color(0.33, 0.39, 0.27)]
+	# Flat parcels add distance cues without hiding any mission targets.
+	for row in 5:
+		for col in 7:
+			var centre := Vector2(-1800.0 + col * 590.0, 350.0 + row * 530.0)
+			var color: Color = palette[(row * 3 + col) % palette.size()]
+			ValleyAssets.box(fields, Vector3(565, 0.03, 490), Game.world_of(centre, 0.025), color)
+			for stripe in 3:
+				var at := centre + Vector2(0, -170.0 + stripe * 165.0)
+				ValleyAssets.box(fields, Vector3(555, 0.025, 1.5), Game.world_of(at, 0.055), color.darkened(0.07))
+
 	var river_n := float(Game.valley.get("river_n", 1200.0))
-	_box(Vector3(7000.0, 0.2, 40.0), Game.world_of(Vector2(0, river_n), 0.1), Color(0.25, 0.38, 0.5))
+	var river := Node3D.new()
+	river.name = "RiverAndBanks"
+	add_child(river)
+	for side: float in [-1, 1]:
+		ValleyAssets.box(river, Vector3(7000, 0.16, 10), Game.world_of(Vector2(0, river_n + side * 25), 0.06), Color(0.43, 0.42, 0.31))
+		ValleyAssets.box(river, Vector3(7000, 0.14, 3), Game.world_of(Vector2(0, river_n + side * 19), 0.12), Color(0.28, 0.34, 0.28))
+	ValleyAssets.box(river, Vector3(7000, 0.06, 38), Game.world_of(Vector2(0, river_n), 0.15), Color(0.24, 0.38, 0.42))
+	for i in 5:
+		ValleyAssets.box(river, Vector3(7000, 0.025, 0.5), Game.world_of(Vector2(0, river_n - 15 + i * 7), 0.20), Color(0.35, 0.46, 0.47))
+
+	var roads := Node3D.new()
+	roads.name = "RoadNetwork"
+	add_child(roads)
 	for road: Dictionary in Game.valley.get("roads", []):
 		var a := Vector2(float(road.from[0]), float(road.from[1]))
 		var b := Vector2(float(road.to[0]), float(road.to[1]))
 		var mid := (a + b) * 0.5
-		var size := Vector3(absf(b.x - a.x) + 8.0, 0.3, absf(b.y - a.y) + 8.0)
-		_box(size, Game.world_of(mid, 0.2), Color(0.55, 0.52, 0.45))
-	# Far hills close off the north end of the valley.
-	for i in 7:
-		var hill := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 1.0
-		sphere.height = 2.0
-		hill.mesh = sphere
-		hill.material_override = _mat(GROUND.darkened(0.25))
-		hill.scale = Vector3(
-			_scenery_rng.randf_range(600.0, 1000.0),
-			_scenery_rng.randf_range(120.0, 260.0),
-			_scenery_rng.randf_range(400.0, 700.0))
-		hill.position = Game.world_of(Vector2(-3000.0 + i * 1000.0, _scenery_rng.randf_range(3300.0, 3900.0)))
-		add_child(hill)
+		var direction := Game.world_of(b - a)
+		var verge := ValleyAssets.box(roads, Vector3(12, 0.09, a.distance_to(b)), Game.world_of(mid, 0.16), Color(0.42, 0.41, 0.31))
+		verge.rotation.y = atan2(direction.x, direction.z)
+		var surface := ValleyAssets.box(roads, Vector3(8, 0.12, a.distance_to(b)), Game.world_of(mid, 0.24), Color(0.58, 0.55, 0.44))
+		surface.rotation.y = verge.rotation.y
+		for side: float in [-1, 1]:
+			var offset := Vector3(side * 2.15, 0, 0).rotated(Vector3.UP, surface.rotation.y)
+			var rut := ValleyAssets.box(roads, Vector3(0.45, 0.025, a.distance_to(b)), surface.position + offset + Vector3.UP * 0.075, Color(0.47, 0.45, 0.35))
+			rut.rotation.y = surface.rotation.y
+	# Faceted overlapping ridges close the valley, well beyond all targets.
+	for layer in 2:
+		for i in 9:
+			var hill := MeshInstance3D.new()
+			hill.name = "Ridge_%d_%d" % [layer, i]
+			var sphere := SphereMesh.new()
+			sphere.radius = 1.0
+			sphere.height = 2.0
+			sphere.radial_segments = 12
+			sphere.rings = 5
+			hill.mesh = sphere
+			var tint := Color(0.31, 0.37, 0.31) if layer == 0 else Color(0.36, 0.42, 0.39)
+			hill.material_override = ValleyAssets.material(tint)
+			hill.scale = Vector3(_scenery_rng.randf_range(600, 1050), _scenery_rng.randf_range(100, 250) + layer * 90, _scenery_rng.randf_range(420, 720))
+			hill.position = Game.world_of(Vector2(-3900.0 + i * 950.0, 3650.0 + layer * 850.0 + _scenery_rng.randf_range(-150, 150)), -40)
+			add_child(hill)
 
 
 func _build_landmarks() -> void:
+	var landmarks := Node3D.new()
+	landmarks.name = "Landmarks"
+	add_child(landmarks)
 	for lm: Dictionary in Game.landmarks:
 		var en := Vector2(float(lm.x), float(lm.n))
-		match str(lm.type):
-			"barn":
-				_box(Vector3(24, 12, 14), Game.world_of(en, 6), Color(0.62, 0.16, 0.12))
-			"church":
-				_box(Vector3(16, 12, 30), Game.world_of(en, 6), Color(0.75, 0.73, 0.68))
-				_box(Vector3(7, 38, 7), Game.world_of(en + Vector2(0, 16), 19), Color(0.7, 0.68, 0.63))
-			"bridge":
-				_box(Vector3(14, 1.5, 56), Game.world_of(en, 1.2), Color(0.45, 0.36, 0.28))
-			"water_tower":
-				_cylinder(1.5, 22, Game.world_of(en, 11), Color(0.4, 0.4, 0.4))
-				_cylinder(7, 8, Game.world_of(en, 26), Color(0.55, 0.57, 0.6))
-			"chimney":
-				_cylinder(3.5, 55, Game.world_of(en, 27.5), Color(0.5, 0.3, 0.25))
-				_box(Vector3(50, 12, 30), Game.world_of(en + Vector2(30, 0), 6), Color(0.42, 0.4, 0.38))
-			"wood":
-				for i in 40:
-					var offset := Vector2(_scenery_rng.randf_range(-90, 90), _scenery_rng.randf_range(-70, 70))
-					var h := _scenery_rng.randf_range(10.0, 16.0)
-					_cylinder(4.5, h, Game.world_of(en + offset, h * 0.5), Color(0.16, 0.3, 0.16), 0.0)
-			"farm":
-				_box(Vector3(20, 8, 12), Game.world_of(en, 4), Color(0.9, 0.9, 0.86))
-				_box(Vector3(10, 6, 10), Game.world_of(en + Vector2(22, 6), 3), Color(0.5, 0.42, 0.32))
+		var node: Node3D
+		if str(lm.type) == "wood":
+			node = ValleyAssets.wood()
+		else:
+			node = ValleyAssets.landmark(str(lm.type))
+		node.position = Game.world_of(en)
+		landmarks.add_child(node)
 
 
 # --- Units -----------------------------------------------------------------
@@ -124,27 +150,8 @@ func _on_mission_started(_index: int) -> void:
 
 
 func _make_unit(unit: Dictionary) -> Node3D:
-	var root := Node3D.new()
 	var color := FRIEND if unit.friendly else ENEMY
-	match str(unit.type):
-		"truck":
-			_box(Vector3(2.6, 2.6, 6.5), Vector3(0, 1.5, 0), color, root)
-			_box(Vector3(2.4, 1.2, 2.0), Vector3(0, 3.2, -1.8), color.darkened(0.2), root)
-		"tank":
-			_box(Vector3(3.6, 1.6, 7.0), Vector3(0, 1.0, 0), color, root)
-			_box(Vector3(2.4, 1.0, 2.8), Vector3(0, 2.3, 0), color.darkened(0.2), root)
-			_box(Vector3(0.3, 0.3, 4.0), Vector3(0, 2.4, -3.2), color.darkened(0.3), root)
-		"bunker":
-			_box(Vector3(8, 3, 8), Vector3(0, 1.5, 0), Color(0.5, 0.5, 0.48), root)
-		_:
-			# Infantry: a short trench line with a few figures behind it.
-			_box(Vector3(9, 0.8, 1.6), Vector3(0, 0.4, 0), Color(0.5, 0.44, 0.32), root)
-			for i in 4:
-				_box(Vector3(0.6, 1.7, 0.5), Vector3(-3.0 + i * 2.0, 0.9, 1.6), color, root)
-	if unit.friendly:
-		# Air recognition panel: the only clear way to tell friend from foe.
-		_box(Vector3(5, 0.15, 3), Vector3(0, 0.1, 5), PANEL, root)
-	return root
+	return ValleyAssets.unit(str(unit.type), color, bool(unit.friendly))
 
 
 func _on_unit_destroyed(unit: Dictionary) -> void:
@@ -190,11 +197,7 @@ func _on_smoke_changed() -> void:
 
 
 func _build_plane() -> void:
-	_plane = Node3D.new()
-	_box(Vector3(1.6, 1.6, 12.0), Vector3.ZERO, Color(0.3, 0.33, 0.3), _plane)
-	_box(Vector3(14.0, 0.3, 2.6), Vector3(0, 0, -1.0), Color(0.3, 0.33, 0.3), _plane)
-	_box(Vector3(5.0, 0.3, 1.4), Vector3(0, 0, 5.2), Color(0.3, 0.33, 0.3), _plane)
-	_box(Vector3(0.3, 2.2, 1.6), Vector3(0, 1.1, 5.2), Color(0.3, 0.33, 0.3), _plane)
+	_plane = ValleyAssets.aircraft()
 	_plane.visible = false
 	add_child(_plane)
 
