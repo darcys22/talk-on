@@ -8,6 +8,7 @@ var _failures: PackedStringArray = []
 func _ready() -> void:
 	_test_independent_notes()
 	_test_recorded_entries()
+	_test_rangefinder_bearing_snapshot()
 	_test_print_carry_attach()
 	_test_precise_attack_heading()
 	_test_optional_reference_at_radio()
@@ -105,6 +106,23 @@ func _test_recorded_entries() -> void:
 	Game.clear_note("wind_direction")
 	_check(not Game.notepad.has("wind_direction") and is_equal_approx(float(Game.notepad.wind_speed), 5.0), "generic readings clear independently")
 	_check(Game.field_notes_text.contains("handwritten"), "removing recorded observations preserves freehand text")
+
+
+func _test_rangefinder_bearing_snapshot() -> void:
+	_start()
+	var rangefinder := RangingTool.new()
+	rangefinder.deployed = true
+	rangefinder.yaw = 36.8
+	rangefinder.drum = 1140.0
+	rangefinder.note_range()
+	_check(Game.notepad.has("range") and not Game.notepad.has("bearing"), "rangefinder distance and compass bearing are copied by separate actions")
+	rangefinder.note_bearing()
+	_check(is_equal_approx(float(Game.notepad.bearing), 36.8), "rangefinder bearing is recorded at one-decimal precision")
+	rangefinder.yaw = 37.4
+	_check(is_equal_approx(float(Game.notepad.bearing), 36.8), "turning the rangefinder after copying leaves the handwritten reading unchanged")
+	rangefinder.yaw = 359.96
+	_check(is_zero_approx(rangefinder.bearing()), "rangefinder bearing rounds across north without displaying360 degrees")
+	rangefinder.free()
 
 
 func _test_print_carry_attach() -> void:

@@ -54,6 +54,13 @@ func _run() -> void:
 	_main.valley.set_process(false)
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "pointer remains visible during play")
 	_check(get_viewport().get_camera_3d() == _main.player.camera, "room uses the single player camera")
+	var initial_player: Transform3D = _main.player.global_transform
+	var initial_camera: Transform3D = _main.player.camera.global_transform
+	for removed_button: String in ["ToolPlotting", "ToolTransmit", "ToolTuning"]:
+		_check(_main.hud.find_child(removed_button, true, false) == null, "HUD has no station teleport button: " + removed_button)
+	for removed_shortcut: int in [KEY_T, KEY_R, KEY_U]:
+		await _key(removed_shortcut)
+	_check(_main.player.global_transform.is_equal_approx(initial_player) and _main.player.camera.global_transform.is_equal_approx(initial_camera), "T/R/U cannot teleport the player or station camera")
 	var before_map: Transform3D = _main.player.global_transform
 	var before_map_camera: Transform3D = _main.player.camera.global_transform
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
@@ -64,9 +71,11 @@ func _run() -> void:
 	await _surface_click("reference_map", Vector2(reference.viewport.size) * 0.5)
 	_check(Game.recorded_entries.is_empty() and (_main.views.map as MapView).lines.is_empty(), "clicking held paper cannot draw or record a measurement")
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
-	await _click_control(_main.hud.find_child("ToolPlotting", true, false))
+	_main.focus_station("map") # Controlled operator pose, never a gameplay shortcut.
+	await _frames()
 	_check(_main.views.map.get_viewport() == _main.surfaces.map.viewport, "map controls render on the world surface")
 	var map: MapView = _main.views.map
+	_assert_map_operator_pose(map)
 	await _surface_click("map", map.point_for_en(Vector2.ZERO))
 	await _surface_click("map", map.point_for_en(Vector2(510, 1020)))
 	_check(map.lines.size() == 1, "two actual world-paper clicks draw a measured line")
@@ -87,6 +96,8 @@ func _run() -> void:
 	await _surface_click("map", map.point_for_en(Vector2(900, 1700)), MOUSE_BUTTON_RIGHT)
 	_check(map.lines.size() == 1, "right-clicking a world-paper endpoint erases its line")
 	_check(Game.recorded_entries.size() == records_before, "erasing geometry preserves already written observations")
+	await _map_constructions(map)
+	records_before = Game.recorded_entries.size()
 
 	# Raise the real held board; erase a row and type text through its viewport.
 	await _click_control(_main.hud.find_child("ToolHandboard", true, false))
@@ -107,8 +118,10 @@ func _run() -> void:
 	_main.player.look_heading(26.5, -1.6)
 	await _click_control(_main.hud.find_child("ToolCompass", true, false))
 	_check(_main.player.compass_raised, "HUD raises the physical compass")
+	_main.player._process(1.0) # Advance the magnetic needle's settling clock deterministically.
+	_check(is_equal_approx(_main.player.compass_reading(), 26.5), "the physical compass card settles on the sighted bearing")
 	await _click_at(_main.player.camera.unproject_position(_main.player.compass_position()))
-	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 26.5), "clicking the real compass face records its bearing")
+	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), _main.player.compass_reading()), "clicking the real compass face records its actual card reading")
 	await _click_control(_main.hud.find_child("ToolCompass", true, false))
 	_main.player.reset_post()
 	await _key(KEY_F)
@@ -116,8 +129,8 @@ func _run() -> void:
 	await _ranging_action("RangeCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
 	await _ranging_action("RangeFineWheel", MOUSE_BUTTON_WHEEL_UP)
 	_check(is_equal_approx(_main.ranging.drum, 1026), "separate physical range wheels provide25m and1m adjustments")
-	await _ranging_action("MeasureButton")
-	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1026), "real instrument measure button records its range")
+	await _ranging_action("RangeReadout")
+	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1026), "clicking the real instrument range window records its displayed range")
 	await _ranging_action("Eyepiece")
 	_check(_main.ranging.optics_active, "actual eyepiece enters the carried optic")
 	await _key(KEY_V)
@@ -125,10 +138,13 @@ func _run() -> void:
 	await _key(KEY_P)
 	if not _check(_main.ranging.deployed, "portable rangefinder can be placed on clear floor"):
 		return
+	await _rangefinder_reach()
 	var initial_yaw: float = _main.ranging.yaw
 	await _ranging_action("PanCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
 	await _ranging_action("PanFineWheel", MOUSE_BUTTON_WHEEL_UP)
 	_check(absf(wrapf(_main.ranging.yaw - initial_yaw, -180, 180) - 5.1) < 0.01, "tripod has separate coarse and fine mechanical traverse")
+	await _ranging_action("BearingReadout")
+	_check(is_equal_approx(float(Game.notepad.get("bearing", -1)), _main.ranging.bearing()), "clicking the rangefinder compass window records the deployed instrument bearing")
 	var pan_marker: Node3D = _main.ranging.tripod.find_child("PanCoarseWheelHit", true, false)
 	_main.player.focus_at(_main.player.position, pan_marker.global_position)
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
@@ -145,6 +161,7 @@ func _run() -> void:
 	_check(_main.ranging.equipped == "binoculars" and _main.ranging.optics_active, "B looks directly through the separate binocular tool")
 	await _key(KEY_B)
 	_check(not _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.player.camera, "lowering binoculars restores the room camera")
+	await _clock_reading()
 
 	# AIR frequency and the two dedicated card-table actions are world hotspots.
 	await _printed_air_lines()
@@ -253,6 +270,129 @@ func _world_hotspot(station_id: String) -> void:
 	_failures.append("world hotspot missing: " + station_id)
 
 
+func _assert_map_operator_pose(map: MapView) -> void:
+	_check(is_equal_approx(_main.player.position.y, Tower.FLOOR_Y) and is_equal_approx(_main.player.camera.position.y, Player.EYE_HEIGHT), "plotting fixture uses normal standing height with feet on the floor")
+	_check(is_equal_approx(_main.player.camera.fov, Player.FOV_NORMAL), "plotting fixture uses the normal walking field of view")
+	var paper: WorldSurface = _main.surfaces.map
+	var controls: Array[Control] = [map.bearing_input, map.range_input, map.plot_button]
+	for button: Button in map.tool_buttons.values():
+		controls.append(button)
+	for control: Control in controls:
+		for corner: Vector2 in [Vector2(2, 2), Vector2(control.size.x - 2, 2), control.size - Vector2(2, 2), Vector2(2, control.size.y - 2)]:
+			var texture_point := control.get_global_transform_with_canvas() * corner
+			var screen_point := paper.viewport_point_on_screen(_main.player.camera, texture_point)
+			_check(get_viewport().get_visible_rect().grow(-4).has_point(screen_point), "entire plotting control fits the standing view: " + str(control.name))
+			var hit: Dictionary = _main.surface_at(screen_point)
+			_check(hit.get("surface") == paper, "plotting control is physically reachable without foreground obstruction: " + str(control.name))
+
+
+func _rangefinder_reach() -> void:
+	var near_position: Vector3 = _main.player.position
+	var sight := _main.hud.find_child("ToolOptics", true, false) as Button
+	var pickup := _main.hud.find_child("ToolDeploy", true, false) as Button
+	_check(sight.is_visible_in_tree() and not pickup.disabled, "near a placed rangefinder the sight and pickup actions are available")
+	_main.player.position = Vector3(-2.35, Tower.FLOOR_Y, 0.95) # Clear floor across the aisle.
+	await _frames()
+	_check(_main.player.global_position.distance_to(_main.ranging.tripod.global_position) > 2.8, "observer fixture is beyond the placed rangefinder's reach")
+	_check(not sight.is_visible_in_tree() and pickup.is_visible_in_tree() and pickup.disabled, "walking away hides the sight action and disables distant tripod pickup")
+	await _key(KEY_V)
+	await _key(KEY_P)
+	_check(not _main.ranging.optics_active and _main.ranging.deployed, "distant sight and pickup shortcuts cannot operate the placed instrument")
+	_main.player.position = near_position
+	await _frames()
+	_check(sight.is_visible_in_tree() and not pickup.disabled, "returning within reach restores the placed instrument actions")
+
+
+func _map_constructions(map: MapView) -> void:
+	var original_lines := map.lines.size()
+	var manual_grid := str(Game.card.grid)
+	await _surface_control("map", map.tool_buttons.bearing)
+	await _surface_control("map", map.bearing_input.get_line_edit())
+	await _key(KEY_A, true)
+	await _type_text("26.565")
+	await _key(KEY_ENTER)
+	_check(is_equal_approx(map.bearing_input.value, 26.565), "paper bearing field accepts a manually typed instrument reading")
+	await _surface_click("map", map.point_for_en(Vector2.ZERO))
+	_check(map.bearing_rays.size() == 1 and map.bearing_rays[0].origin == Vector2.ZERO, "bearing pencil places its ray at the clicked tower origin")
+	await _surface_control("map", map.tool_buttons.distance)
+	await _surface_control("map", map.range_input.get_line_edit())
+	await _key(KEY_A, true)
+	await _type_text("1140")
+	await _key(KEY_ENTER)
+	await _surface_click("map", map.point_for_en(Vector2.ZERO))
+	if not _check(map.distance_circles.size() == 1, "distance pencil draws a circle at the clicked origin"):
+		return
+	_check(is_equal_approx(float(map.distance_circles[0].radius), 1140), "distance circle uses the manually entered metres")
+	var fixes := map.intersection_points()
+	if not _check(fixes.size() == 1, "forward bearing ray has one in-chart crossing with the range circle"):
+		return
+	var crossing: Vector2 = fixes[0].point
+	_check(crossing.distance_to(Vector2(510, 1020)) < 1, "26.565 degrees and 1140 m locate the expected chart intersection")
+	var clipped := map._clip_chart_segment(map._to_map(Vector2(-2000, 1000)), map._to_map(Vector2(2000, 1000)))
+	var chart := map._chart_rect().grow(0.01)
+	_check(clipped.size() == 2 and chart.has_point(clipped[0]) and chart.has_point(clipped[1]), "bearing construction strokes stop at the printed chart border")
+	var clipped_circle := map._clip_chart_segment(map._to_map(Vector2(1140, 0)), map._to_map(Vector2(0, -1140)))
+	_check(clipped_circle.size() == 2 and chart.has_point(clipped_circle[0]) and chart.has_point(clipped_circle[1]), "range-circle strokes crossing the lower border stay inside the chart")
+	await _surface_control("map", map.tool_buttons.mark)
+	await _surface_click("map", map.point_for_en(crossing) + Vector2(7, -4))
+	if not _check(map.marked_points.size() == 1, "mark pencil places a point near the line/circle crossing"):
+		return
+	_check(bool(map.marked_points[0].snapped) and (map.marked_points[0].point as Vector2).distance_to(crossing) < 0.01, "point pencil snaps a near click to the exact construction intersection")
+	_check(str(Game.notepad.get("grid", "")) == "251-152" and is_equal_approx(float(Game.notepad.get("range", 0)), 1140), "marking the intersection writes its grid and measured range onto the handboard")
+	_check(str(Game.card.grid) == manual_grid, "constructing and recording a fix never changes the manual radio grid")
+	var records := Game.recorded_entries.size()
+	await _surface_click("map", map.point_for_en(crossing), MOUSE_BUTTON_RIGHT)
+	_check(map.marked_points.is_empty(), "right-click erases the marked intersection independently")
+	await _surface_click("map", map.point_for_en(Vector2(-1140, 0)), MOUSE_BUTTON_RIGHT)
+	_check(map.distance_circles.is_empty(), "right-click on the circle erases the range construction")
+	await _surface_click("map", map.point_for_en(Game.en_from_polar(26.565, 1800)), MOUSE_BUTTON_RIGHT)
+	_check(map.bearing_rays.is_empty() and map.lines.size() == original_lines, "right-click erases the bearing ray without deleting measured lines")
+	_check(Game.recorded_entries.size() == records and str(Game.notepad.get("grid", "")) == "251-152", "erasing pencil constructions preserves the written fix")
+	await _surface_control("map", map.tool_buttons.measure)
+
+
+func _clock_reading() -> void:
+	var station: Dictionary = {}
+	for candidate: Dictionary in _main.tower.stations:
+		if str(candidate.id) == "clock_note":
+			station = candidate
+			break
+	if not _check(not station.is_empty(), "actual wall clock has a reading hotspot"):
+		return
+	var face := station.get("hit_anchor") as Node3D
+	if not _check(face != null and face.get_parent().find_child("HourHand", true, false) != null, "clock reading anchor belongs to the authored clock with moving hands"):
+		return
+	Game.tick(12.0)
+	_main.player.focus_at(Vector3(1.4, Tower.FLOOR_Y, -0.4), station.pos, 45.0)
+	await _frames()
+	var records_before: int = Game.recorded_entries.size()
+	# This corner lies inside the square broad phase but outside the round dial.
+	var outside := face.to_global(Vector3(0.22, 0.22, 0))
+	var outside_point: Vector2 = _main.player.camera.unproject_position(outside)
+	_check(get_viewport().get_visible_rect().has_point(outside_point), "clock bezel test point is visible from the clear aisle")
+	await _click_at(outside_point)
+	_check(Game.recorded_entries.size() == records_before and not Game.notepad.has("time"), "clicking outside the circular clock face does not record time")
+	var expected := int(floor(_main.tower.clock_seconds_since_midnight()))
+	var point: Vector2 = _main.player.camera.unproject_position(station.pos)
+	_check(get_viewport().get_visible_rect().has_point(point), "actual clock face is visible and reachable from the aisle")
+	await _click_at(point)
+	if not _check(Game.recorded_entries.size() == records_before + 1, "clicking the actual clock face writes one handboard reading"):
+		return
+	var entry: Dictionary = Game.recorded_entries[-1]
+	var expected_text := "TIME " + Game.format_time_of_day(expected)
+	_check(typeof(Game.notepad.get("time")) in [TYPE_INT, TYPE_FLOAT] and int(Game.notepad.get("time", -1)) == expected, "clock note stores a numeric seconds-since-midnight snapshot")
+	_check(str(entry.text) == expected_text and expected_text.begins_with("TIME 08:40:"), "clock observation is written as a readable TIME 08:40:xx entry")
+	Game.tick(7.0)
+	await _frames()
+	_check(int(floor(_main.tower.clock_seconds_since_midnight())) == expected + 7, "mission time advances independently of the recorded clock reading")
+	_check(int(Game.notepad.get("time", -1)) == expected and str(entry.text) == expected_text, "later clock movement never changes an already written time")
+	await _click_control(_main.hud.find_child("ToolHandboard", true, false))
+	var handboard: HandboardView = _main.views.handboard
+	await _surface_control("handboard", handboard.entry_control(int(entry.id)), MOUSE_BUTTON_RIGHT)
+	_check(not Game.notepad.has("time") and Game.recorded_entries.size() == records_before, "right-clicking the written time removes only that clock observation")
+	await _click_control(_main.hud.find_child("ToolHandboard", true, false))
+
+
 func _printed_air_lines() -> void:
 	var lines: Array = _main.tower.stations.filter(func(station: Dictionary) -> bool: return str(station.id) == "frequency_note")
 	_check(lines.size() >= 2, "orders present separate visible AIR net lines")
@@ -290,6 +430,8 @@ func _mechanical_drag(id: String, movement: Vector2) -> void:
 func _ranging_action(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
 	var root: Node3D = _main.ranging.tripod if id.begins_with("Pan") or id.begins_with("Elevation") else _main.ranging.body
 	var marker := root.find_child(id + "Hit", true, false) as Node3D
+	if marker == null and id in ["RangeReadout", "BearingReadout"]:
+		marker = root.find_child(id, true, false) as Node3D
 	if not _check(marker != null, "authored ranging control exists: " + id):
 		return
 	var point: Vector2 = _main.player.camera.unproject_position(marker.global_position)

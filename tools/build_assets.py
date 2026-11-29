@@ -833,6 +833,29 @@ def build_portable_rangefinder():
     brand = group("ForwardMakerPlate", root, (0, 0.03, -0.132))
     brand.rotation_euler.z = math.pi
     plaque(brand, "COINCIDENCE / Mk.IV", (0, 0, 0), 0.28, 0.04)
+    # The compass is part of the instrument, not a room-mounted aid. Its
+    # liquid-damped card and prism window remain legible beside the range drum.
+    pod = group("IntegratedMagneticCompass", root, (0.225, 0.192, 0.11))
+    for x in (-0.048, 0.048):
+        box(pod, "Compass pod dovetail foot", (0.022, 0.105, 0.075), (x, -0.075, -0.014), IRON, 0.005)
+        rod(pod, "Pod mounting bolt", (x, -0.035, 0.026), (x, -0.035, 0.038), 0.006, BRASS, 8)
+    rod(pod, "Liquid-damped compass capsule", (0, -0.018, 0), (0, 0.012, 0), 0.068, OLIVE, 64)
+    torus(pod, "Compass pod machined bezel", (0, 0.014, 0), 0.063, 0.006, BRASS, "y")
+    for i in range(32):
+        a = i * math.tau / 32
+        rod(pod, "Pod bezel grip knurl", (math.cos(a) * 0.068, 0.007, math.sin(a) * 0.068), (math.cos(a) * 0.068, 0.019, math.sin(a) * 0.068), 0.0016, IRON, 6)
+    compass_card(root, "RangeCompassCard", "RangeCompassNeedle", (0.225, 0.212, 0.11), 0.058)
+    mesh(pod, "Range compass fixed lubber index", [(-0.004, 0.036, -0.065), (0.004, 0.036, -0.065), (0, 0.036, -0.055)], [(0, 2, 1)], RED, 0)
+    box(root, "Integrated compass prism dovetail casting", (0.12, 0.045, 0.095), (0.225, 0.166, 0.207), OLIVE, 0.006)
+    prism_housing(root, "RangeCompassPrism", (0.225, 0.175, 0.252), 0.15, 0.046)
+    group("BearingReadout", root, (0.225, 0.175, 0.265))
+    group("BearingReadoutHit", root, (0.225, 0.175, 0.265))
+    box(root, "Engraved bearing identification plate", (0.105, 0.014, 0.004), (0.225, 0.210, 0.260), IRON, 0.001)
+    label(root, "BEARING", (0.225, 0.210, 0.263), 0.009, CREAM)
+    for x in (0.179, 0.271):
+        rod(root, "Bearing plaque retaining pin", (x, 0.210, 0.260), (x, 0.210, 0.264), 0.0017, BRASS, 8)
+    box(root, "Range drum engraved legend plate", (0.17, 0.022, 0.004), (0, 0.158, 0.213), IRON, 0.002)
+    label(root, "RANGE / METRES", (0, 0.158, 0.216), 0.012, CREAM)
     return root
 
 
@@ -928,45 +951,84 @@ def build_scope():
 
 
 def build_table():
-    root = group("LinenBackedPlottingTable")
-    for x in (-0.67, 0.67):
-        for z in (-0.39, 0.39):
-            box(root, "Tapered ash table leg", (0.105, 0.89, 0.105), (x, 0.445, z), WOOD, 0.016)
-            box(root, "Cast iron foot ferrule", (0.12, 0.10, 0.12), (x, 0.06, z), IRON, 0.012)
-            box(root, "Leg corner reinforcement", (0.16, 0.12, 0.015), (x, 0.78, z + (0.061 if z > 0 else -0.061)), IRON, 0.008)
-    for x in (-0.67, 0.67):
-        box(root, "Lower stretcher", (0.075, 0.095, 0.84), (x, 0.23, 0), WOOD)
-    box(root, "Cross stretcher", (1.37, 0.095, 0.075), (0, 0.23, 0), WOOD)
-    box(root, "Oiled timber slab", (1.68, 0.095, 1.04), (0, 0.89, 0), WOOD, 0.025)
-    box(root, "Linen map backing", (1.51, 0.012, 0.91), (0, 0.946, 0), IRON, 0.007)
-    verts = []
-    for row in range(9):
-        z = -0.43 + row * 0.1075
-        for col in range(13):
-            x = -0.72 + col * 0.12
-            y = 0.958 + math.sin(col * 0.60 + row * 0.9) * 0.0015 + (0.009 if col in (0, 12) else 0)
-            verts.append((x, y, z))
-    faces = [(row * 13 + col, (row + 1) * 13 + col, (row + 1) * 13 + col + 1, row * 13 + col + 1) for row in range(8) for col in range(12)]
-    paper = mesh(root, "Curled printed sector chart", verts, faces, PAPER, 0)
+    root = group("AdjustableOakDraftingTable")
+    # The base stays upright. A real front hinge and slotted quadrants carry
+    # the inclined deck; tilting the whole old table would tilt its legs too.
+    for x in (-1.03, 1.03):
+        for z in (-0.58, 0.58):
+            vertices = [(x + sx * half, y, z + sz * half)
+                        for y, half in ((0.06, 0.045), (0.73, 0.067))
+                        for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            mesh(root, "Tapered mortised oak drafting leg", vertices,
+                 [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], WOOD, 0.008)
+            box(root, "Forged foot ferrule", (0.115, 0.11, 0.115), (x, 0.065, z), IRON, 0.012)
+            box(root, "Leg mortise iron collar", (0.15, 0.12, 0.15), (x, 0.67, z), IRON, 0.009)
+            for yy in (0.635, 0.705):
+                rod(root, "Collar through bolt", (x - 0.085, yy, z), (x + 0.085, yy, z), 0.009, BRASS, 8)
+        box(root, "Oak base side stretcher", (0.095, 0.10, 1.30), (x, 0.23, 0), WOOD, 0.012)
+        box(root, "Level cast upper side rail", (0.10, 0.10, 1.30), (x, 0.70, 0), IRON, 0.012)
+        rod(root, "Base diagonal tension stay", (x, 0.28, -0.51), (x, 0.66, 0.51), 0.017, BRASS, 16)
+    for z in (-0.58, 0.58):
+        box(root, "Through-tenoned oak cross stretcher", (2.24, 0.10, 0.09), (0, 0.23, z), WOOD, 0.012)
+        box(root, "Level front and rear apron", (2.20, 0.12, 0.08), (0, 0.69, z), WOOD, 0.012)
+    rod(root, "Full-width deck hinge shaft", (-1.17, 0.735, 0.685), (1.17, 0.735, 0.685), 0.027, STEEL, 36)
+    for x in (-1.03, -0.65, 0.65, 1.03):
+        rod(root, "Interleaved brass hinge knuckle", (x - 0.075, 0.735, 0.685), (x + 0.075, 0.735, 0.685), 0.037, BRASS, 28)
+    # True curved adjustment slots, with open gaps rather than painted strips.
+    def quadrant_strip(x, inner, outer, begin, end):
+        segments = max(2, round((end - begin) * 1.5))
+        vertices = []
+        for xx in (x - 0.012, x + 0.012):
+            for radius in (inner, outer):
+                for i in range(segments + 1):
+                    a = math.radians(begin + (end - begin) * i / segments)
+                    vertices.append((xx, 0.735 + math.sin(a) * radius, 0.685 - math.cos(a) * radius))
+        n = segments + 1
+        faces = []
+        for i in range(segments):
+            faces.extend(((i, i + 1, n + i + 1, n + i), (2 * n + i, 3 * n + i, 3 * n + i + 1, 2 * n + i + 1),
+                          (i, 2 * n + i, 2 * n + i + 1, i + 1), (n + i, n + i + 1, 3 * n + i + 1, 3 * n + i)))
+        faces.extend(((0, n, 3 * n, 2 * n), (n - 1, 3 * n - 1, 4 * n - 1, 2 * n - 1)))
+        mesh(root, "Machined open quadrant adjustment slot", vertices, faces, IRON, 0.002)
+    for side in (-1, 1):
+        x = side * 1.055
+        quadrant_strip(x, 1.17, 1.19, 6, 38)
+        quadrant_strip(x, 1.23, 1.25, 6, 38)
+        quadrant_strip(x, 1.17, 1.25, 6, 7.5)
+        quadrant_strip(x, 1.17, 1.25, 36.5, 38)
+        angle = math.radians(38)
+        clamp = (side * 1.145, 0.735 + math.sin(angle) * 1.21, 0.685 - math.cos(angle) * 1.21)
+        rod(root, "Quadrant clamp threaded spindle", (x - 0.09, clamp[1], clamp[2]), (x + 0.09, clamp[1], clamp[2]), 0.014, BRASS, 24)
+        handwheel(root, "DraftingTiltClamp", clamp, 0.065, BAKELITE, "x")
+        rod(root, "Quadrant rear floor-frame brace", (x, 0.74, -0.58), (x, 0.86, -0.55), 0.025, STEEL, 20)
+    deck = group("HingedDraftingDeck", root, (0, 1.35, 0), True)
+    deck.rotation_euler.x = math.radians(38)
+    box(deck, "Thick oiled oak drafting slab", (2.56, 0.104, 1.85), (0, -0.052, 0), WOOD, 0.025)
+    box(deck, "Inset steel linen mounting bed", (2.34, 0.012, 1.73), (0, -0.002, 0), IRON, 0.008)
+    for x in (-1.24, 1.24):
+        box(deck, "Brass bound drafting-board edge", (0.026, 0.055, 1.82), (x, -0.016, 0), BRASS, 0.005)
+        box(deck, "Oak underside deck bearer", (0.11, 0.12, 1.75), (x * 0.84, -0.118, 0), WOOD, 0.010)
+    box(deck, "Raised front pencil retaining lip", (2.50, 0.035, 0.045), (0, 0.014, 0.900), WOOD, 0.008)
+    width, height = 2.24, 2.24 * 900 / 1240
+    vertices = [(-width / 2, 0.008, -height / 2), (width / 2, 0.008, -height / 2),
+                (width / 2, 0.008, height / 2), (-width / 2, 0.008, height / 2)]
+    paper = mesh(deck, "Linen-backed inset plotting sheet", vertices, [(0, 3, 2, 1)], PAPER, 0)
     paper.data.materials.clear()
     paper.data.materials.append(CHART)
     del paper["atlas_palette"]
     uv = paper.data.uv_layers.new(name="Chart UV")
+    coords = ((0, 1), (1, 1), (1, 0), (0, 0))
     for poly in paper.data.polygons:
         for loop in poly.loop_indices:
-            vi = paper.data.loops[loop].vertex_index
-            uv.data[loop].uv = (vi % 13 / 12, 1 - vi // 13 / 8)
-    # Drafting tools: brass rule, articulated protractor, hexagonal pencil.
-    box(root, "Brass plotting rule", (0.72, 0.007, 0.055), (-0.24, 0.973, 0.21), BRASS, 0.003)
-    for i in range(50):
-        box(root, "Rule engraved tick", (0.002, 0.001, 0.023 if i % 5 == 0 else 0.011), (-0.584 + i * 0.014, 0.978, 0.194), IRON, 0)
-    torus(root, "Protractor ring", (0.37, 0.974, 0.14), 0.14, 0.005, BRASS, "y")
-    rod(root, "Protractor straight edge", (0.23, 0.974, 0.14), (0.51, 0.974, 0.14), 0.004, BRASS, 8)
-    rod(root, "Sharpened pencil", (-0.56, 0.979, -0.28), (-0.23, 0.979, -0.22), 0.008, RED, 6)
-    rod(root, "Pencil graphite point", (-0.23, 0.979, -0.22), (-0.20, 0.979, -0.214), 0.008, WOOD, 6, 0)
-    for x in (-0.69, 0.69):
-        box(root, "Map retaining clip", (0.06, 0.012, 0.05), (x, 0.976, -0.40), STEEL, 0.005)
-    plaque(root, "RIVER SECTOR / PLOTTING TABLE 09", (0, 0.86, 0.531), 0.65, 0.065)
+            uv.data[loop].uv = coords[paper.data.loops[loop].vertex_index]
+    anchor = group("MapPaperAnchor", deck, (0, 0.011, 0))
+    anchor.rotation_euler.x = -math.pi / 2
+    for x in (-0.92, 0.92):
+        box(deck, "Spring steel map retaining clip", (0.13, 0.015, 0.055), (x, 0.018, -0.858), STEEL, 0.005)
+        rod(deck, "Map clip hinge pin", (x - 0.065, 0.026, -0.873), (x + 0.065, 0.026, -0.873), 0.004, BRASS, 16)
+    rod(deck, "Hexagonal plotting pencil in edge tray", (-1.18, 0.032, 0.42), (-1.18, 0.032, 0.77), 0.007, RED, 6)
+    rod(deck, "Exposed graphite pencil point", (-1.18, 0.032, 0.77), (-1.18, 0.032, 0.80), 0.007, WOOD, 6, 0)
+    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 0.633), 0.84, 0.065)
     return root
 
 
@@ -1053,23 +1115,84 @@ def build_wind():
     return root
 
 
+def compass_card(parent, card_name, needle_name, at, radius):
+    """Independent horizontal magnetic parts, north along local -Z."""
+    card = group(card_name, parent, at, True)
+    face_disc(card, "Engraved graduated floating card", (0, 0.001, 0), radius, None, True, COMPASS)
+    needle = group(needle_name, parent, (at[0], at[1] + 0.006, at[2]), True)
+    mesh(needle, "North red magnetic pointer", [(-radius * 0.085, 0, 0), (0, 0, -radius * 0.83), (radius * 0.085, 0, 0)], [(0, 2, 1)], RED, 0)
+    mesh(needle, "South luminous magnetic pointer", [(-radius * 0.085, 0, 0), (radius * 0.085, 0, 0), (0, 0, radius * 0.72)], [(0, 2, 1)], CREAM, 0)
+    ball(parent, "Jewelled magnetic spindle", (at[0], at[1] + 0.008, at[2]), (radius * 0.08, radius * 0.035, radius * 0.08), BRASS)
+
+
+def prism_housing(parent, name, at, width, height):
+    """A deep lens hood and machined bezel, with room for live optical figures."""
+    prism = group(name, parent, at)
+    profile = [(-width * 0.5, -height * 0.68, -0.025), (width * 0.5, -height * 0.68, -0.025),
+               (width * 0.5, height * 0.68, -0.025), (-width * 0.5, height * 0.68, -0.025),
+               (-width * 0.46, -height * 0.58, 0.008), (width * 0.46, -height * 0.58, 0.008),
+               (width * 0.46, height * 0.58, 0.008), (-width * 0.46, height * 0.58, 0.008)]
+    mesh(prism, "Faceted brass reading prism", profile, [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 3, 2, 1)], BRASS, 0.003)
+    box(prism, "Optical reading recess", (width * 0.91, height, 0.008), (0, 0, 0.006), BAKELITE, 0.003)
+    for side in (-1, 1):
+        box(prism, "Prism lateral light shield", (0.006, height * 1.30, 0.026), (side * width * 0.50, 0, 0.007), IRON, 0.002)
+        rod(prism, "Prism focus trunnion", (side * width * 0.53, -0.008, -0.006), (side * width * 0.53, 0.012, -0.006), 0.006, BAKELITE, 16)
+    box(prism, "Prism upper light hood", (width * 1.08, 0.007, 0.033), (0, height * 0.63, 0.005), IRON, 0.002)
+    for x in (-width * 0.42, width * 0.42):
+        rod(prism, "Prism retaining screw", (x, -height * 0.72, -0.004), (x, -height * 0.72, 0.004), 0.0025, STEEL, 8)
+    return prism
+
+
+def sighting_frame(parent):
+    # A true open frame: target scenery shows through the aperture, including
+    # at the exact principal ray. The hairline is authored geometry, not HUD.
+    outer = [(-0.065, 0.050), (0.065, 0.050), (0.078, 0.063), (0.078, 0.217),
+             (0.065, 0.230), (-0.065, 0.230), (-0.078, 0.217), (-0.078, 0.063)]
+    inner = [(-0.045, 0.075), (0.045, 0.075), (0.055, 0.085), (0.055, 0.195),
+             (0.045, 0.205), (-0.045, 0.205), (-0.055, 0.195), (-0.055, 0.085)]
+    vertices = [(x, y, z) for z in (-0.105, -0.095) for ring in (outer, inner) for x, y in ring]
+    faces = []
+    for i in range(8):
+        j = (i + 1) % 8
+        faces.extend(((i, j, j + 8, i + 8), (i + 16, i + 24, j + 24, j + 16),
+                      (i, i + 16, j + 16, j), (i + 8, j + 8, j + 24, i + 24)))
+    lid = group("RaisedSightingLid", parent)
+    mesh(lid, "Bevelled open lensatic sight frame", vertices, faces, OLIVE, 0.0025)
+    for y in (0.075, 0.205):
+        box(lid, "Hairline tension socket", (0.010, 0.009, 0.008), (0, y, -0.094), BRASS, 0.0015)
+    rod(lid, "Fine luminous target sight wire", (0, 0.079, -0.093), (0, 0.201, -0.093), 0.00055, CREAM, 8)
+    rod(lid, "Principal ray sight crossbar", (-0.007, 0.14, -0.093), (0.007, 0.14, -0.093), 0.00045, CREAM, 8)
+    for x in (-0.056, 0.056):
+        box(lid, "Cast sight lid hinge cheek", (0.018, 0.042, 0.028), (x, 0.038, -0.087), OLIVE, 0.003)
+        rod(lid, "Lid hinge captive screw", (x - 0.012, 0.025, -0.087), (x + 0.012, 0.025, -0.087), 0.005, BRASS, 16)
+    group("CompassSight", parent, (0, 0.14, -0.10))
+
+
 def build_compass():
-    root = group("FieldCompass")
-    rod(root, "Bakelite compass body", (0, -0.013, 0), (0, 0.01, 0), 0.082, BAKELITE, 64)
-    torus(root, "Milled brass compass rim", (0, 0.009, 0), 0.077, 0.005, BRASS, "y")
-    card = group("CompassCard", root, (0, 0, 0), True)
-    face_disc(card, "Engraved graduated floating card", (0, 0.013, 0), 0.073, None, True, COMPASS)
-    needle = group("CompassNeedle", root, (0, 0.016, 0), True)
-    mesh(needle, "North red needle", [(-0.007, 0, 0), (0, 0, -0.064), (0.007, 0, 0)], [(0, 2, 1)], RED, 0)
-    mesh(needle, "South luminous needle", [(-0.007, 0, 0), (0.007, 0, 0), (0, 0, 0.056)], [(0, 2, 1)], CREAM, 0)
-    ball(root, "Compass jewelled spindle", (0, 0.018, 0), (0.008, 0.004, 0.008), BRASS)
-    mesh(root, "Fixed red lubber index", [(-0.006, 0.022, -0.080), (0.006, 0.022, -0.080), (0, 0.022, -0.068)], [(0, 2, 1)], RED, 0)
-    # A real hinged sight and lanyard loop give this an instrument silhouette.
-    rod(root, "Compass hinge", (-0.035, 0, -0.081), (0.035, 0, -0.081), 0.008, BRASS)
-    torus(root, "Lanyard loop", (0, -0.004, 0.096), 0.012, 0.003, BRASS, "y")
-    for i in range(24):
-        a = i * math.tau / 24
-        box(root, "Compass edge grip", (0.005, 0.016, 0.005), (math.cos(a) * 0.081, -0.002, math.sin(a) * 0.081), IRON, 0.001)
+    root = group("PrismaticSightingCompass")
+    rod(root, "Ribbed bakelite compass capsule", (0, -0.020, 0), (0, 0.009, 0), 0.087, BAKELITE, 64)
+    rod(root, "Olive compass cast lower shell", (0, -0.024, 0), (0, -0.015, 0), 0.090, OLIVE, 64)
+    torus(root, "Milled brass liquid capsule rim", (0, 0.011, 0), 0.080, 0.006, BRASS, "y")
+    torus(root, "Inner compass glass retaining ring", (0, 0.016, 0), 0.075, 0.0018, STEEL, "y")
+    compass_card(root, "CompassCard", "CompassNeedle", (0, 0.013, 0), 0.073)
+    mesh(root, "Fixed luminous lubber index", [(-0.004, 0.025, -0.081), (0.004, 0.025, -0.081), (0, 0.025, -0.070)], [(0, 2, 1)], RED, 0)
+    for i in range(48):
+        a = i * math.tau / 48
+        box(root, "Machined compass bezel knurl", (0.003, 0.017, 0.004), (math.cos(a) * 0.087, -0.002, math.sin(a) * 0.087), IRON, 0.0007, (0, -a, 0))
+    sighting_frame(root)
+    rod(root, "Full-width opening sight hinge", (-0.064, 0.025, -0.087), (0.064, 0.025, -0.087), 0.006, BRASS, 24)
+    for x in (-0.04, 0, 0.04):
+        rod(root, "Hinge interleaved barrel", (x - 0.010, 0.025, -0.087), (x + 0.010, 0.025, -0.087), 0.0072, OLIVE, 20)
+    # The prism projects the floating card into a separate recessed window.
+    # Runtime figures are physical inscriptions within this machined housing.
+    prism_housing(root, "MagnifyingCardPrism", (0, 0.035, 0.107), 0.125, 0.035)
+    group("CompassBearingReadout", root, (0, 0.035, 0.12))
+    group("CompassReadingHit", root, (0, 0.035, 0.12))
+    label(root, "MAGNETIC / DEGREES", (0, 0.071, 0.111), 0.008, CREAM)
+    label(root, "ALIGN SIGHT WIRE", (0, 0.216, -0.089), 0.0065, CREAM)
+    for x in (-0.081, 0.081):
+        rod(root, "Compass strap eye bracket", (x, -0.015, 0.039), (x, -0.015, 0.061), 0.006, BRASS, 12)
+    tube(root, "Stitched leather compass hand loop", [(-0.081, -0.015, 0.050), (-0.110, -0.035, 0.050), (-0.095, -0.073, 0.045), (0, -0.084, 0.040), (0.095, -0.073, 0.045), (0.110, -0.035, 0.050), (0.081, -0.015, 0.050)], 0.009, LEATHER)
     return root
 
 

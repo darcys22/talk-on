@@ -65,7 +65,7 @@ func _run() -> void:
 	for station: String in ["map", "transmit", "tuning"]:
 		main.set_mode(station)
 		await _frames(3)
-		_check(main.mode == "walk" and main.player.active, "focusing an object preserves room movement: " + station)
+		_check(main.mode == "walk" and main.player.active, "test fixture poses at physical equipment without opening a station screen: " + station)
 	_check(get_viewport().get_camera_3d() == main.player.camera, "the room camera remains current while using physical stations")
 	main.set_mode("pause")
 	_check(Game.paused and main.mode == "pause", "pause stops the mission clock")
@@ -79,6 +79,9 @@ func _run() -> void:
 	Sound.set_muted(was_muted)
 	var observer_pose: Transform3D = main.player.transform
 	var camera_pose: Transform3D = main.player.camera.transform
+	for removed_shortcut in [KEY_T, KEY_R, KEY_U]:
+		_key_press(main, removed_shortcut)
+	_check(main.player.transform.is_equal_approx(observer_pose) and main.player.camera.transform.is_equal_approx(camera_pose), "T/R/U do not teleport the observer or camera to stations")
 	var reference: MapView = main.views.reference_map
 	_key_press(main, KEY_M)
 	await _frames(2)
@@ -99,6 +102,8 @@ func _run() -> void:
 			printed_text.append(label.text)
 	_check(printed_text == PackedStringArray(["FIELD NOTES"]), "an unused handboard has only one simple heading")
 	_test_room_clock(main.tower)
+	main._use_station({"id": "clock_note"})
+	_check(Game.notepad.has("time") and str(Game.recorded_entries.back().text).contains(Game.format_time_of_day(float(Game.notepad.time))), "clicking the wall clock records its exact HH:MM:SS reading")
 
 	# --- Portable optics and map ---
 	var ranging: RangingTool = main.ranging
@@ -107,15 +112,56 @@ func _run() -> void:
 	ranging.toggle_rangefinder()
 	ranging.drum = 1140.0
 	_check(ranging.equipped == "rangefinder" and not ranging.deployed, "the authored rangefinder can be carried")
+	_ranging_pull(ranging, "RangeFineWheel", Vector2(0, 0), Vector2(0, -12))
+	var centre_pull := ranging.drum
+	ranging.drum = 1140.0
+	_ranging_pull(ranging, "RangeFineWheel", Vector2(35, 35), Vector2(0, -12))
+	_check(is_equal_approx(centre_pull, 1141.0) and is_equal_approx(ranging.drum, centre_pull), "rangefinder wheel uses the same held-pull adjustment at centre and rim")
+	ranging.drum = 1140.0
 	ranging.toggle_optics()
 	await _frames(2)
 	_check(ranging.optics_active and get_viewport().get_camera_3d() == ranging.view_camera, "looking through held rangefinder uses its optical 3D camera")
 	_check(not is_inf(ranging.true_range()), "held optics sighted at the ground have a finite range")
 	ranging.note_range()
-	_check(not Game.notepad.has("bearing"), "rangefinder does not give away the compass bearing")
+	_check(not Game.notepad.has("bearing"), "range control records distance independently of the built-in compass reading")
 	_check(is_equal_approx(float(Game.notepad.range), 1140.0), "rangefinder records its range on the handboard")
 	ranging.lower_optics()
+	ranging._process(0.0)
+	Game.clear_note("range")
+	var range_hit := ranging.body.find_child("RangeReadout", true, false) as Node3D
+	if range_hit != null:
+		var hit := ranging.hit_test(main.player.camera, main.player.camera.unproject_position(range_hit.global_position))
+		_check(str(hit.get("id", "")) == "RangeReadout", "lowered range window has a matching physical click target")
+		_ranging_click(ranging, hit)
+	_check(is_equal_approx(float(Game.notepad.get("range", -1)), 1140.0) and not Game.notepad.has("bearing"), "clicking the numeric range window records only the displayed distance")
+	var range_readouts: Dictionary = ranging.get("_readouts")
+	var bearing_label: Label3D = range_readouts.get("bearing")
+	_check(ranging.get("_compass_card") != null and ranging.get("_compass_needle") != null and bearing_label != null, "rangefinder binds its authored magnetic card, needle and physical bearing window")
+	if bearing_label != null:
+		_check(is_equal_approx(ranging.bearing(), 26.5) and bearing_label.text == "026.5°", "lowered rangefinder shows its aim bearing to one decimal place")
+	var bearing_hit := ranging.body.find_child("BearingReadoutHit", true, false) as Node3D
+	if bearing_hit != null:
+		var hit := ranging.hit_test(main.player.camera, main.player.camera.unproject_position(bearing_hit.global_position))
+		_check(str(hit.get("id", "")) == "BearingReadout", "visible bearing window has a matching physical click target")
+		_ranging_click(ranging, hit)
+	_check(is_equal_approx(float(Game.notepad.get("bearing", -1)), 26.5), "clicking the rangefinder bearing window records a separate compass observation")
 	_check(ranging.deploy() and ranging.deployed and ranging.tripod.is_ancestor_of(ranging.body), "carried rangefinder deploys onto its authored tripod")
+	ranging._adjust("PanCoarseWheel", 2.0)
+	ranging._adjust("PanFineWheel", 3.0)
+	var deployed_bearing := ranging.bearing()
+	_check(is_equal_approx(deployed_bearing, 36.8), "coarse and fine tripod wheels update the rangefinder bearing")
+	main.player.position += Vector3(0.2, 0, 0.15)
+	main.player.look_heading(140.0, -3.0)
+	ranging._process(0.0)
+	_check(is_equal_approx(ranging.bearing(), deployed_bearing), "deployed rangefinder keeps its bearing when the observer moves and looks elsewhere")
+	_key_press(main, KEY_B)
+	await _frames(2)
+	_check(ranging.deployed and is_equal_approx(ranging.bearing(), deployed_bearing), "using binoculars does not overwrite a deployed rangefinder's aim")
+	_key_press(main, KEY_B)
+	var magnetic_card: Node3D = ranging.get("_compass_card")
+	var magnetic_needle: Node3D = ranging.get("_compass_needle")
+	if magnetic_card != null and magnetic_needle != null:
+		_check(is_equal_approx(magnetic_card.rotation.y, deg_to_rad(deployed_bearing)) and is_equal_approx(magnetic_needle.rotation.y, magnetic_card.rotation.y), "rangefinder magnetic card and needle counter-rotate its retained aim")
 	ranging.toggle_optics()
 	_check(ranging.optics_active, "deployed rangefinder can be sighted")
 	ranging.lower_optics()
@@ -129,17 +175,18 @@ func _run() -> void:
 	_key_press(main, KEY_B)
 	_check(ranging.equipped == "" and not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "B again stows binoculars and restores the freely controlled room camera")
 	# The handheld compass measures the observer's sightline independently.
-	main.player.look_heading(26.5, -1.6)
+	main.player.look_heading(26.7, -1.6)
 	main._open_tool("compass")
-	_check(main.mode == "walk" and main.player.compass_raised, "the compass is raised within the room")
+	_check(main.mode == "walk" and main.player.compass_raised, "C presents the handheld sighting compass within the room")
 	main.player._process(1.0)
 	var compass_card: Node3D = main.player.get("_compass_card")
 	var compass_needle: Node3D = main.player.get("_compass_needle")
 	_check(compass_card != null and compass_needle != null, "compass has an independent numbered card and magnetic needle")
 	if compass_card != null and compass_needle != null:
-		_check(is_equal_approx(compass_card.rotation.y, deg_to_rad(26.5)) and is_equal_approx(compass_card.rotation.y, compass_needle.rotation.y), "magnetic card follows north so its fixed index reads the sighted bearing")
+		_check(is_equal_approx(compass_card.rotation.y, deg_to_rad(26.7)) and is_equal_approx(compass_card.rotation.y, compass_needle.rotation.y), "magnetic card follows north so its fixed index reads the sighted bearing")
+	_check(is_equal_approx(main.player.compass_reading(), 26.7), "handheld sighting compass reports one-decimal precision")
 	main._use_station({"id": "compass_note"})
-	_check(is_equal_approx(float(Game.notepad.bearing), 26.5), "compass bearing can be copied to the handboard")
+	_check(is_equal_approx(float(Game.notepad.bearing), 26.7), "sighting compass reading can be copied to the handboard without coarser rounding")
 	main._leave_station()
 	_check(main.mode == "walk" and not main.player.compass_raised, "lowering the compass preserves room control")
 	main._open_tool("handboard")
@@ -148,9 +195,9 @@ func _run() -> void:
 	main._use_station({"id": "frequency_note"})
 	_check(is_equal_approx(float(Game.notepad.frequency), float(Game.mission.frequency)), "printed orders supply the AIR frequency")
 	var map: MapView = main.views.map
-	main._open_tool("plotting")
+	main.focus_station("map") # Test fixture only; players walk to this table.
 	await _frames(2)
-	_check(not main.player.map_raised, "T-style plotting-table focus keeps the held map stowed")
+	_check(not main.player.map_raised, "working at the physical plotting table keeps the held reference map stowed")
 	Game.set_card_grid("222-111")
 	var plotted := Vector2(510, 1020)
 	_map_click(map, Vector2.ZERO)
@@ -282,6 +329,29 @@ func _key_press(main: Node, key: int) -> void:
 	event.physical_keycode = key
 	event.pressed = true
 	main._unhandled_input(event)
+
+
+func _ranging_click(ranging: RangingTool, hit: Dictionary) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	ranging.handle_pointer(event, hit)
+	event.pressed = false
+	ranging.handle_pointer(event, hit)
+
+
+func _ranging_pull(ranging: RangingTool, id: String, at: Vector2, relative: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = at
+	ranging.handle_pointer(press, {"id": id})
+	var motion := InputEventMouseMotion.new()
+	motion.position = at + relative
+	motion.relative = relative
+	ranging.handle_pointer(motion, {"id": id})
+	press.pressed = false
+	ranging.handle_pointer(press, {"id": id})
 
 
 func _test_room_clock(tower: Tower) -> void:

@@ -31,6 +31,8 @@ func _capture() -> void:
 		get_window().size = dimensions
 		get_window().content_scale_size = dimensions
 		_suffix = "_%dx%d" % [dimensions.x, dimensions.y]
+		_main.set_mode("title")
+		await _save("00_startup_instructions")
 		_main.start_mission(0)
 		Sound.set_muted(true)
 		_main.valley.set_process(false)
@@ -38,6 +40,10 @@ func _capture() -> void:
 		_prepare_map()
 		_main.focus_station("map")
 		await _save("02_map_and_reference")
+		_main._open_tool("handboard")
+		await _save("02b_plotting_fix_and_handboard")
+		await _save("02c_plotting_standing_operator")
+		_main._open_tool("handboard")
 		_main._open_tool("map")
 		await _save("03_handheld_reference_map")
 		_main._open_tool("map")
@@ -65,10 +71,15 @@ func _capture() -> void:
 		_main.player.focus_at(Vector3(2.8, Tower.FLOOR_Y, -0.1), Vector3(-0.2, Tower.FLOOR_Y + 1.40, 2.8), 74)
 		await _save("10_transmission_station_hero")
 		Game.radio.abort()
-		_main.player.look_heading(45, 0)
+		_main.player.reset_post()
+		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("compass")
+		_main.player._process(1.0) # Let the real magnetic card settle before reviewing its sight.
 		await _save("11_handheld_compass")
+		_main.player.focus_fov = 50
+		await _save("11b_compass_sight_alignment")
 		_main._open_tool("compass")
+		_main.player.leave_focus()
 
 		# Carry, look through, deploy, rotate and move the same authored optics.
 		_main.player.reset_post()
@@ -103,6 +114,12 @@ func _capture() -> void:
 			await _finish(1)
 			return
 		await _save("17_rangefinder_moved")
+		var observer_eye := body.to_global(Vector3(0.225, 0.32, 1.05))
+		var bearing_window := body.find_child("BearingReadout", true, false) as Node3D
+		var magnetic_card := body.find_child("RangeCompassCard", true, false) as Node3D
+		var bearing_target := bearing_window.global_position.lerp(magnetic_card.global_position, 0.5)
+		_main.player.focus_at(observer_eye - Vector3.UP * Player.EYE_HEIGHT, bearing_target, 44)
+		await _save("17b_rangefinder_compass_readout")
 		_main._open_tool("deploy")
 		_main._open_tool("rangefinder")
 		_main.player.look_heading(26.5, -1.6)
@@ -122,16 +139,23 @@ func _capture() -> void:
 		await _save("23_analog_clock_closeup")
 		_main.player.focus_at(Vector3(2.95, Tower.FLOOR_Y, -1.2), Vector3(-500, 0, -1500), 70)
 		await _save("24_window_valley_overview")
+		_main.player.focus_at(Vector3(3.05, Tower.FLOOR_Y, 0.5), Vector3(3.05, Tower.FLOOR_Y + 2.90, 3.82), 34)
+		await _save("25_wall_procedure_instructions")
 	print("WORLD REVIEW COMPLETE")
 	await _finish(0)
 
 
 func _prepare_map() -> void:
 	var map: MapView = _main.views.map
-	_draw_line(map, Vector2.ZERO, Vector2(510, 1020))
 	_draw_line(map, Vector2(-600, 1500), Vector2(900, 1700))
-	map.selected_line = 0
-	map._commit()
+	map.select_tool("bearing")
+	map.bearing_input.value = 26.565
+	_plot_click(map, Vector2.ZERO)
+	map.select_tool("distance")
+	map.range_input.value = 1140
+	_plot_click(map, Vector2.ZERO)
+	map.select_tool("mark")
+	_plot_click(map, Vector2(510, 1020))
 	Game.note_frequency(124.350, "VHF", "AM")
 	Game.note_reading("wind_direction", 240, "Wind from", "deg")
 	Game.note_reading("wind_speed", 4.5, "Wind speed", "m/s")
@@ -144,11 +168,15 @@ func _prepare_map() -> void:
 func _draw_line(map: MapView, start: Vector2, end: Vector2) -> void:
 	map._begin_new_line()
 	for point: Vector2 in [start, end]:
-		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = true
-		event.position = map.point_for_en(point)
-		map.handle_mouse(event)
+		_plot_click(map, point)
+
+
+func _plot_click(map: MapView, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.position = map.point_for_en(point)
+	map.handle_mouse(event)
 
 
 func _look_at_station(id: String) -> void:

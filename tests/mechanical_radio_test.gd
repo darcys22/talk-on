@@ -104,6 +104,7 @@ func _run() -> void:
 	_check(is_equal_approx(Game.radio.freq, 124.400), "center drag turns two fine detents")
 	await _wheel("FineTuneWheel", -1)
 	await _wheel("FineTuneWheel", -1)
+	await _held_pull_regression()
 	await _wheel("TypeWheel", 1)
 	_check(Game.radio.active_set == "UHF", "physical type cog selects UHF")
 	await _wheel("TypeWheel", -1)
@@ -205,8 +206,39 @@ func _wheel(id: String, direction: int) -> void:
 	await _frames()
 
 
-func _drag(id: String, movement: Vector2) -> void:
+func _held_pull_regression() -> void:
+	var baseline := Game.radio.freq
+	await _drag("FineTuneWheel", Vector2(0, -24))
+	var centre_change := Game.radio.freq - baseline
+	_check(is_equal_approx(centre_change, 0.05), "pulling upward from a wheel centre advances two fine detents")
+	await _wheel("FineTuneWheel", -1)
+	await _wheel("FineTuneWheel", -1)
+	await _drag("FineTuneWheel", Vector2(0, -24), Vector2(0.7, 0))
+	_check(is_equal_approx(Game.radio.freq - baseline, centre_change), "the same upward pull on the wheel rim has the same amount and direction")
+	await _wheel("FineTuneWheel", -1)
+	await _wheel("FineTuneWheel", -1)
+	var start := _point("FineTuneWheel")
+	var over_type := _point("TypeWheel")
+	_move(start)
+	_button(start, MOUSE_BUTTON_LEFT, true)
+	_move(over_type, MOUSE_BUTTON_MASK_LEFT)
+	var detents := int(((over_type - start).x - (over_type - start).y) / 12.0)
+	_check(_radio.is_dragging(), "held wheel stays captured after the pointer leaves its mesh")
+	_button(over_type, MOUSE_BUTTON_LEFT, false)
+	await _frames()
+	_check(Game.radio.active_set == "VHF", "pulling across another control never retargets the held wheel")
+	_check(is_equal_approx(Game.radio.freq, baseline + detents * 0.025), "captured pull continues tuning the original wheel outside its geometry")
+	var restore_detents := int(round((baseline - Game.radio.freq) / 0.025))
+	for detent in absi(restore_detents):
+		await _wheel("FineTuneWheel", signi(restore_detents))
+	_check(not _radio.is_dragging() and is_equal_approx(Game.radio.freq, baseline), "release ends the held pull and fine wheel can restore its channel")
+
+
+func _drag(id: String, movement: Vector2, grab_fraction: Vector2 = Vector2.ZERO) -> void:
 	var point := _point(id)
+	var hit := _radio.hit_test(_camera, point)
+	point += grab_fraction * float(hit.get("screen_radius", 0))
+	_check(str(_radio.hit_test(_camera, point).get("id", "")) == id, "chosen wheel grab point targets its physical actuator")
 	_move(point)
 	_button(point, MOUSE_BUTTON_LEFT, true)
 	_move(point + movement, MOUSE_BUTTON_MASK_LEFT)

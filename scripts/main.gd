@@ -95,6 +95,10 @@ func _process(delta: float) -> void:
 	hud.show_tools = mode == "walk"
 	hud.card_in_hand = Game.card_carried
 	hud.audio_muted = Sound.is_muted()
+	hud.rangefinder_deployed = ranging.deployed
+	var near_rangefinder := ranging.deployed and player.global_position.distance_to(ranging.tripod.global_position) <= 2.8
+	hud.rangefinder_available = (ranging.equipped == "rangefinder" and not ranging.deployed) or (near_rangefinder and ranging.equipped != "binoculars")
+	hud.rangefinder_optics = ranging.optics_active and ranging.equipped == "rangefinder"
 	hud.interaction_hot = false
 	hud.prompt = ""
 	if mode == "walk":
@@ -105,6 +109,12 @@ func _process(delta: float) -> void:
 		if not get_viewport().get_visible_rect().has_point(pointer):
 			hud.prompt = _notice if _notice_time > 0 else ""
 			Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+			return
+		if _drag_mechanism != null and _drag_mechanism.is_dragging():
+			var grabbed: Dictionary = _drag_mechanism.hit_test(player.camera, pointer, true)
+			hud.prompt = str(grabbed.get("prompt", ""))
+			hud.interaction_hot = true
+			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
 			return
 		var hit := interactable_at(pointer)
 		if not hit.is_empty():
@@ -146,9 +156,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_C: _open_tool("compass")
 				KEY_TAB: _open_tool("handboard")
 				KEY_M: _open_tool("map")
-				KEY_T: _open_tool("plotting")
-				KEY_R: focus_station("transmit")
-				KEY_U: focus_station("tuning")
 				KEY_B: _open_tool("binoculars")
 				KEY_F: _open_tool("rangefinder")
 				KEY_V: _open_tool("optics")
@@ -364,6 +371,7 @@ func set_mode(new_mode: String) -> void:
 	hud.show_log = false
 
 
+## Capture/test camera fixture. Player inputs never move to a station.
 func focus_station(id: String) -> void:
 	if id == "radio": id = "transmit"
 	if not surfaces.has(id) and id not in ["transmit", "tuning"]: return
@@ -384,7 +392,7 @@ func focus_station(id: String) -> void:
 		_saved_pitch = rad_to_deg(player.camera.rotation.x)
 	_focus_id = id
 	match id:
-		"map": player.focus_at(Vector3(0, Tower.FLOOR_Y + 1.10, 0.30), Vector3(0.42, Tower.FLOOR_Y + 1.0, -0.80), 70.0)
+		"map": player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.40), (surfaces.map as WorldSurface).global_position + Vector3(0.25, 0, 0), Player.FOV_NORMAL)
 		"transmit": player.focus_at(Vector3(1.40, Tower.FLOOR_Y, -0.40), Vector3(0.50, Tower.FLOOR_Y + 1.25, 1.85), 68.0)
 		"tuning": player.focus_at(Vector3(-1.30, Tower.FLOOR_Y, 1.20), Vector3(-1.30, Tower.FLOOR_Y + 1.30, 3.10), 64.0)
 	player.handboard_raised = false
@@ -412,15 +420,15 @@ func _open_tool(which: String) -> void:
 				player.handboard_raised = false
 				player.compass_raised = false
 				ranging.stow()
-		"plotting":
-			player.map_raised = false
-			focus_station("map")
-		"transmit", "tuning": focus_station(which)
 		"binoculars":
 			player.map_raised = false
+			player.compass_raised = false
+			player.handboard_raised = false
 			ranging.toggle_binoculars()
 		"rangefinder":
 			player.map_raised = false
+			player.compass_raised = false
+			player.handboard_raised = false
 			ranging.toggle_rangefinder()
 		"optics": ranging.toggle_optics()
 		"deploy":
@@ -447,11 +455,15 @@ func _leave_station() -> void:
 
 func _use_station(station: Dictionary) -> void:
 	match str(station.id):
+		"clock_note":
+			var seconds := tower.clock_seconds_since_midnight()
+			Game.note_reading("time", seconds, "Time")
+			_show_notice("TIME %s written on your handboard." % Game.format_time_of_day(seconds))
 		"frequency_note":
 			Game.note_frequency(float(station.get("frequency", Game.mission.frequency)), str(station.get("set_id", Game.mission.get("radio_set", "VHF"))), str(station.get("radio_mode", Game.mission.get("radio_mode", "AM"))))
 			_show_notice("AIR frequency written on your handboard.")
 		"compass_note":
-			Game.note_bearing(snappedf(fposmod(-rad_to_deg(player.rotation.y), 360.0), 0.5))
+			Game.note_bearing(player.compass_reading())
 			_show_notice("Compass bearing written on your handboard.")
 		"card_print":
 			Game.print_strike_card()
@@ -481,8 +493,7 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var best_distance := INF
 	var obstruction := _foreground_obstruction(at)
 	var targets: Array = tower.stations.duplicate()
-	if player.compass_raised:
-		targets.append({"id": "compass_note", "pos": player.compass_position(), "radius": 0.083, "prompt": "Write compass bearing"})
+	targets.append_array(player.compass_targets())
 	for station: Dictionary in targets:
 		if str(station.id) in ["map", "radio", "transmit", "tuning", "scope", "teleprinter", "card_printer"]: continue
 		var offset: Vector3 = station.pos - origin
@@ -497,7 +508,11 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 			if absf(local_direction.z) < 0.00001: continue
 			var depth := -local_origin.z / local_direction.z
 			var point := local_origin + local_direction * depth
-			if depth > 0 and (station.hit_rect as Rect2).has_point(Vector2(point.x, point.y)) and distance < best_distance:
+			var face_point := Vector2(point.x, point.y)
+			var inside := (station.hit_rect as Rect2).has_point(face_point)
+			if station.has("hit_circle"):
+				inside = inside and face_point.length_squared() <= pow(float(station.hit_circle), 2)
+			if depth > 0 and inside and distance < best_distance:
 				best = station
 				best_distance = distance
 			continue
@@ -527,7 +542,7 @@ func _on_station_action(action: String) -> void:
 		"quit":
 			Game.running = false
 			set_mode("title")
-		"handboard", "compass", "map", "plotting", "transmit", "tuning", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
+		"handboard", "compass", "map", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
 		"write_bearing": _use_station({"id": "compass_note"})
 		"mute": _toggle_audio()
 

@@ -26,22 +26,23 @@ func _draw() -> void:
 	legend("Alone above the valley. Every call carries a consequence.", Vector2(67, 232), 15, INK)
 	draw_line(Vector2(68, 249), Vector2(916, 249), Color("8f815f"), 1)
 	var work := [
-		"01  Read the orders on the wall.",
-		"02  Read your compass. Measure the range.",
-		"03  Draw a line; copy its bearing and range.",
-		"04  Tune the channel; enter grid at the desk.",
-		"05  Transmit, check readback, clear the run-in.",
+		"01  Read orders; note clock and AIR frequency.",
+		"02  Sight the target with binoculars or RF.",
+		"03  Lower RF; note its bearing and range.",
+		"04  Plot bearing and range; mark their fix.",
+		"05  Walk to power/tune, enter grid, transmit.",
+		"06  Correct readback; CLEARED HOT at run-in.",
 	]
 	for i in work.size():
-		legend(work[i], Vector2(67, 286 + i * 36), 16, INK)
+		legend(work[i], Vector2(67, 280 + i * 34), 16, INK)
 	var controls := [
-		"W A S D walk   RIGHT DRAG look",
-		"M held map   T plotting table",
-		"C compass   TAB notes   B binoculars",
-		"F rangefinder   V sight   P tripod",
-		"R transmit desk   U radio tuner",
-		"Click readings to jot them down.",
-		"Right-click a note to erase it.",
+		"W A S D walk / RIGHT DRAG look",
+		"Hold LEFT + pull wheels",
+		"B binoculars / C sighting compass",
+		"F rangefinder / V look / lower",
+		"P place / pick up rangefinder",
+		"M reference map / TAB your notes",
+		"Wrong readback? REPEAT. ABORT cancels.",
 	]
 	for i in controls.size():
 		legend(controls[i], Vector2(552, 280 + i * 30), 13, INK)

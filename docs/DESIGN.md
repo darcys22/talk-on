@@ -24,17 +24,19 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 1. Take the request (teleprinter or ground unit).
 2. Find the target with handheld binoculars or the portable stereo rangefinder.
-3. Copy the compass bearing and rangefinder distance to the handboard.
+3. Lower the rangefinder and copy its built-in compass bearing and range.
+   The handheld sighting compass is an independent alternative.
 4. Read the air (wind vane, anemometer, light).
 5. Read the available flight channels on the wall orders.
-6. Read the held reference map without moving. Measure a start-to-end line
-   at the plotting table and record its readings. Optionally
-   print a reference card at the separate card table and pin it to equipment.
+6. Read the held reference map without moving. Walk to the sloped drafting table,
+   construct a bearing line and range circle, and mark their crossing to
+   record the fix on the handboard. Free two-point measurements remain
+   available. Optionally print a reference card at the separate card table and pin it to equipment.
 7. Switch on MAIN POWER, turn the receiver type cog and tune the desired
    flight's working channel. Enter grid and heading at the separate
-   transmission desk; a card is optional.
-8. Check the readback. READBACK CORRECT acknowledges the target instructions;
-   it does not authorize weapon release.
+   transmission desk; walk between equipment and keep a card only if useful.
+8. Check the readback. Use READBACK CORRECT for matching target instructions,
+   or REPEAT for a wrong readback. Neither authorizes weapon release.
 9. During the run-in, CLEARED HOT authorizes release. ABORT remains available
    until weapons are released. There is no second confirmation after clearance.
 10. Assess and correct.
@@ -42,7 +44,8 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 ## Three clocks
 
 The physical wall clock shows time of day. Missions retain their configured
-time limits alongside the pressures below.
+time limits alongside the pressures below. Clicking the clock records the
+current HH:MM:SS as an observation.
 
 - **Ground clock**: the unit that asked for help is losing ground.
 - **Fuel clock**: a flight can only hold for so long.
@@ -54,11 +57,11 @@ time limits alongside the pressures below.
 | --- | --- | --- |
 | Tower room | 9×8m imported room, tall windows, larger wall typewriters/text, live world controls | Further mechanical animation and environmental detail |
 | Binoculars | B looks through the binoculars; B again stows them; right drag aims | Sway, focus |
-| Portable optics | Authored binocular/rangefinder props, engraved optical reticles, handheld or deploy/pickup tripod, separate coarse/fine mechanisms | More optical distortion and weather effects |
-| Compass and handboard | Handheld compass only; nearly blank paper with one heading, flowing recorded readings, right-click erase and free writing | Hands/pencil animation and richer handwriting |
-| Maps | M raises a held geographic reference without moving; T focuses the plotting table, with two-point measurements and endpoint grid copied to notes | Multiple sheets, grease-pencil colors, wipe |
+| Portable optics | Authored props, built-in RF magnetic compass and 0.1° readout, retained deployed aim, optical reticles and separate coarse/fine mechanisms | More optical distortion and weather effects |
+| Compass and handboard | Eye-level handheld sighting compass; nearly blank notes with one heading, flowing readings, right-click erase and free writing | Hands/pencil animation and richer handwriting |
+| Maps | M raises a held geographic reference; a supported sloped drafting table constructs bearing lines/range circles, snaps marked fixes and retains two-point measurements | Multiple sheets, grease-pencil colors, wipe |
 | Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
-| Radio | Separate receiver cabinet (U) and transmission desk (R); MAIN POWER starts receivers, authored coarse/fine wheels, six manual grid drums, tuned channel selects flight, separate readback and release controls | Ground-net conversations, antenna/fuse faults, jamming |
+| Radio | Walk to separate receiver cabinet and transmission desk; MAIN POWER starts receivers, authored coarse/fine wheels, six manual grid drums, tuned channel selects flight, separate readback and release controls | Ground-net conversations, antenna/fuse faults, jamming |
 | Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Target marking | Grid-based strikes; no smoke projector in the room | Ground-laid smoke, colours and flares |

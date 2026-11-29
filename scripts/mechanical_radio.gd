@@ -42,9 +42,6 @@ var _reference_card: Node3D
 var _drag_control := ""
 var _drag_remainder := 0.0
 var _drag_distance := 0.0
-var _drag_angular := false
-var _drag_center := Vector2.ZERO
-var _last_angle := 0.0
 
 
 func setup(authored_model: Node3D, authored_transmission_desk: Node3D = null) -> void:
@@ -179,7 +176,10 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 		if best.is_empty() or depth < float(best.distance):
 			var screen_center := camera.unproject_position(center)
 			var screen_edge := camera.unproject_position(center + camera.global_basis.x.normalized() * radius)
-			best = {"id": id, "position": center, "distance": depth, "prompt": control.prompt,
+			var hint := str(control.prompt)
+			if str(control.kind) == "wheel":
+				hint += " — hold left mouse and pull; scroll to trim"
+			best = {"id": id, "position": center, "distance": depth, "prompt": hint,
 				"screen_position": screen_center, "screen_radius": maxf(screen_edge.distance_to(screen_center), 8)}
 	return best
 
@@ -204,9 +204,6 @@ func handle_pointer(event: InputEvent, hit: Dictionary) -> void:
 			_drag_control = id
 			_drag_distance = 0
 			_drag_remainder = 0
-			_drag_center = hit.get("screen_position", button.position)
-			_drag_angular = button.position.distance_to(_drag_center) > float(hit.get("screen_radius", 30)) * 0.38
-			_last_angle = (button.position - _drag_center).angle()
 			if kind != "wheel":
 				_activate(id)
 				_pulse[id] = 0.16
@@ -220,13 +217,10 @@ func handle_pointer(event: InputEvent, hit: Dictionary) -> void:
 		_drag_distance += motion.relative.length()
 		if str(controls[_drag_control].kind) != "wheel":
 			return
-		if _drag_angular:
-			var angle := (motion.position - _drag_center).angle()
-			_drag_remainder += wrapf(angle - _last_angle, -PI, PI) / _angular_detent_size(_drag_control)
-			_last_angle = angle
-		else:
-			var pixels := 22.0 if _drag_control.begins_with("GridDigit") else (28.0 if _drag_control == "TypeWheel" else 12.0)
-			_drag_remainder += (motion.relative.x - motion.relative.y) / pixels
+		# One held-pull motion works everywhere on the wheel, including its rim.
+		# Keep the original actuator captured until release, with a visible cursor.
+		var pixels := 22.0 if _drag_control.begins_with("GridDigit") else (28.0 if _drag_control == "TypeWheel" else 12.0)
+		_drag_remainder += (motion.relative.x - motion.relative.y) / pixels
 		var detents := int(_drag_remainder)
 		if detents != 0:
 			_step(_drag_control, detents)
@@ -242,9 +236,6 @@ func cancel_drag() -> void:
 	_drag_control = ""
 	_drag_remainder = 0
 	_drag_distance = 0
-	_drag_angular = false
-	_drag_center = Vector2.ZERO
-	_last_angle = 0
 
 
 func control_position(id: String) -> Vector3:
@@ -253,14 +244,6 @@ func control_position(id: String) -> Vector3:
 
 func _definition() -> Dictionary:
 	return Game.radio.sets[Game.radio.active_set]
-
-
-func _angular_detent_size(id: String) -> float:
-	if id == "TypeWheel": return TAU / 5.0
-	if id == "ModeWheel": return TAU / float((_definition().modes as Array).size())
-	if id.begins_with("GridDigitWheel"): return TAU / 10.0
-	if id == "VolumeWheel": return 4.6 * 0.05
-	return TAU / 30.0
 
 
 func _ensure_receiver_powered(id: String) -> void:

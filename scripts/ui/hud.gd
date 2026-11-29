@@ -17,6 +17,9 @@ var show_tools := false
 var interaction_hot := false
 var card_in_hand := false
 var audio_muted := false
+var rangefinder_available := false
+var rangefinder_deployed := false
+var rangefinder_optics := false
 
 var _prompt_label: Label
 var _log_label: Label
@@ -53,9 +56,9 @@ func _ready() -> void:
 	_tools.add_theme_constant_override("h_separation", 8)
 	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "plotting", "transmit", "tuning", "optics", "deploy"]:
+	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "optics", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "plotting": "PLOT TABLE [T]", "transmit": "TRANSMIT DESK [R]", "tuning": "TUNER [U]", "optics": "RF SIGHT [V]", "deploy": "RF TRIPOD [P]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "optics": "LOOK THROUGH [V]", "deploy": "PLACE [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
 		button.custom_minimum_size = Vector2(132, 30)
@@ -119,7 +122,14 @@ func _on_log_line(who: String, text: String) -> void:
 func _process(delta: float) -> void:
 	_prompt_label.text = prompt
 	_tools.visible = show_tools
-	_tools.position = Vector2(24, size.y - 98)
+	var sight := _tools.get_node("ToolOptics") as Button
+	sight.visible = rangefinder_available
+	sight.text = "LOWER [V]" if rangefinder_optics else "LOOK THROUGH [V]"
+	var tripod := _tools.get_node("ToolDeploy") as Button
+	tripod.visible = rangefinder_available or rangefinder_deployed
+	tripod.disabled = not rangefinder_available
+	tripod.text = "PICK UP [P]" if rangefinder_deployed else "PLACE [P]"
+	_tools.position = Vector2(24, size.y - _tools.get_combined_minimum_size().y - 20)
 	_audio_button.visible = show_tools
 	_audio_button.position = Vector2(size.x - 130, 20)
 	_audio_button.size = Vector2(106, 38)

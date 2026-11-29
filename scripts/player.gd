@@ -32,15 +32,30 @@ var _shake := 0.0
 var _compass_rig: Node3D
 var _compass_needle: Node3D
 var _compass_card: Node3D
+var _compass_readout_anchor: Node3D
+var _compass_sight_anchor: Node3D
+var _compass_readout: Label3D
 var _handboard_rig: Node3D
 var _map_rig: Node3D
 
 
 func _ready() -> void:
-	_compass_rig = _load_tool("res://assets/models/compass.glb", Vector3(-0.25, 0.01, -0.60), Vector3(62, 0, 0))
+	_compass_rig = _load_tool("res://assets/models/compass.glb", Vector3(0, -0.14, -0.45), Vector3.ZERO)
 	if _compass_rig != null:
 		_compass_needle = _compass_rig.find_child("CompassNeedle", true, false) as Node3D
 		_compass_card = _compass_rig.find_child("CompassCard", true, false) as Node3D
+		_compass_readout_anchor = _compass_rig.find_child("CompassBearingReadout", true, false) as Node3D
+		_compass_sight_anchor = _compass_rig.find_child("CompassSight", true, false) as Node3D
+		assert(_compass_readout_anchor != null and _compass_sight_anchor != null, "The authored sighting compass needs its optical readout and sight.")
+		_compass_readout = Label3D.new()
+		_compass_readout.name = "MagnifiedCompassCardReading"
+		_compass_readout.font = StationView.display_font()
+		_compass_readout.font_size = 60
+		_compass_readout.pixel_size = 0.0004
+		_compass_readout.modulate = Color("f0e5b9")
+		_compass_readout.outline_size = 0
+		_compass_readout.layers = 2
+		_compass_readout_anchor.add_child(_compass_readout)
 	_handboard_rig = _load_tool("res://assets/models/handboard.glb", Vector3(0.29, -0.10, -0.74), Vector3(62, 0, 0))
 	handboard_surface_anchor = Node3D.new()
 	handboard_surface_anchor.name = "WritablePaper"
@@ -84,7 +99,26 @@ func _set_tool_layer(node: Node) -> void:
 
 
 func compass_position() -> Vector3:
-	return _compass_rig.global_position
+	return _compass_readout_anchor.global_position
+
+
+func compass_reading() -> float:
+	var bearing := rad_to_deg(_compass_needle.rotation.y) if _compass_needle != null else -rad_to_deg(rotation.y)
+	return fposmod(snappedf(fposmod(bearing, 360.0), 0.1), 360.0)
+
+
+func compass_targets() -> Array[Dictionary]:
+	if not compass_raised: return []
+	return [
+		{"id": "compass_note", "pos": _compass_readout_anchor.global_position, "radius": 0.07,
+			"prompt": "Write sighted bearing on handboard", "hit_anchor": _compass_readout_anchor,
+			"hit_rect": Rect2(-0.065, -0.025, 0.13, 0.05)},
+		{"id": "compass_note", "pos": _compass_sight_anchor.global_position, "radius": 0.06,
+			"prompt": "Write sighted bearing on handboard", "hit_anchor": _compass_sight_anchor,
+			"hit_rect": Rect2(-0.055, -0.065, 0.11, 0.13)},
+		{"id": "compass_note", "pos": _compass_rig.global_position, "radius": 0.105,
+			"prompt": "Write sighted bearing on handboard"},
+	]
 
 
 func reset_post() -> void:
@@ -150,6 +184,8 @@ func _process(delta: float) -> void:
 			_compass_needle.rotation.y = lerp_angle(_compass_needle.rotation.y, -rotation.y, minf(delta * 7, 1))
 		if _compass_card != null:
 			_compass_card.rotation.y = _compass_needle.rotation.y if _compass_needle != null else -rotation.y
+		if _compass_readout != null:
+			_compass_readout.text = "%05.1f°" % compass_reading()
 	if _handboard_rig != null:
 		_handboard_rig.visible = tool_mode == "walk" and not optics_active
 		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.44, -0.08, -0.66)

@@ -359,6 +359,8 @@ func note_reading(key: String, value: float, label: String = "", unit: String = 
 		return
 	if key == "wind_direction":
 		value = fposmod(value, 360.0)
+	if key == "time":
+		value = floor(fposmod(value, 86400.0))
 	if notepad.has(key) and is_equal_approx(float(notepad[key]), value):
 		return
 	_record_note(key, {key: value}, label, unit)
@@ -378,6 +380,8 @@ func _record_note(kind: String, values: Dictionary, label: String = "", unit: St
 
 func _entry_text(values: Dictionary, label: String = "", unit: String = "", key: String = "") -> String:
 	var parts: PackedStringArray = []
+	if values.has("time"):
+		parts.append("TIME " + format_time_of_day(float(values.time)))
 	if values.has("bearing"):
 		parts.append("BRG %05.1f°" % float(values.bearing))
 	if values.has("range"):
@@ -389,6 +393,11 @@ func _entry_text(values: Dictionary, label: String = "", unit: String = "", key:
 	if parts.is_empty() and values.has(key):
 		parts.append("%s %.1f%s" % [label if label != "" else key.replace("_", " ").capitalize(), float(values[key]), " " + unit if unit != "" else ""])
 	return "   /   ".join(parts)
+
+
+static func format_time_of_day(seconds: float) -> String:
+	var whole_seconds := int(floor(fposmod(seconds, 86400.0)))
+	return "%02d:%02d:%02d" % [whole_seconds / 3600, (whole_seconds / 60) % 60, whole_seconds % 60]
 
 
 func remove_recorded_entry(entry_id: int) -> bool:

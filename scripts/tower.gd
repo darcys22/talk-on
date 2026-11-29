@@ -75,9 +75,10 @@ func _left_ink(label: Label3D) -> void:
 
 func _build_stations() -> void:
 	var table := _place("map_table", Vector3(0, FLOOR_Y, -0.8))
-	table.scale = Vector3(1.6, 1.0, 2.1)
-	_add_station("map", Vector3(0, FLOOR_Y + 1.005, -0.8), 1.2, "Plotting table")
-	_control_surface("map", Vector3(0, FLOOR_Y + 1.005, -0.8), Vector2(2.24, 2.24 * 900.0 / 1240.0), Vector3(-PI * 0.5, 0, 0))
+	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
+	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")
+	_add_station("map", map_paper.global_position, 1.2, "Plotting table")
+	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.24, 2.24 * 900.0 / 1240.0)})
 	radio_model = _place("radio", Vector3(-1.30, FLOOR_Y, 3.60), PI)
 	radio_model.scale = Vector3.ONE * 1.05
 	transmission_model = _place("transmission_desk", Vector3(1.05, FLOOR_Y, 2.30), PI)
@@ -124,11 +125,17 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. TURN THE COARSE TUNING HANDWHEEL\n   TRIM WITH THE SEPARATE FINE HANDWHEEL\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. DESK: SET GRID / TRANSMIT / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
+	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. B BINOCULARS / C SIGHTING COMPASS\n3. F RANGEFINDER / V LOOK / LOWER\n   P PLACE / PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAW BEARING + RANGE; MARK GRID\n6. MAIN POWER / TYPE / HOLD LEFT + PULL WHEELS\n7. DESK: ENTER GRID / TRANSMIT / CHECK READBACK\n   MATCH: READBACK CORRECT / WRONG: REPEAT\n8. RUN-IN: CLEARED HOT / ABORT BEFORE RELEASE"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
 	_clock_second_hand = clock.find_child("SecondHand", true, false) as Node3D
+	var clock_face := Node3D.new()
+	clock_face.name = "ClockFaceReading"
+	clock_face.position.z = 0.04
+	clock.add_child(clock_face)
+	_add_station("clock_note", clock_face.global_position, 0.28, "Write clock time on handboard",
+		{"hit_anchor": clock_face, "hit_rect": Rect2(-0.28, -0.28, 0.56, 0.56), "hit_circle": 0.28})
 	_update_clock()
 	var wind := _place("wind_instruments", Vector3(-4.42, FLOOR_Y + 2.97, -1.6), PI * 0.5)
 	wind.scale = Vector3.ONE * 1.6
@@ -280,8 +287,8 @@ func station_camera_transform(id: String) -> Transform3D:
 	add_child(camera)
 	match id:
 		"map":
-			camera.position = Vector3(0, FLOOR_Y + 1.70, 0.70)
-			camera.look_at(Vector3(0, FLOOR_Y + 1.005, -0.8))
+			camera.position = Vector3(0, FLOOR_Y + Player.EYE_HEIGHT, 1.40)
+			camera.look_at((_control_surfaces[0].anchor as Node3D).global_position)
 		"radio":
 			camera.position = Vector3(0, FLOOR_Y + 1.60, 1.10)
 			camera.look_at(Vector3(0, FLOOR_Y + 1.19, 3.60))

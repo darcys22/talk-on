@@ -34,22 +34,23 @@ Or download a ready-made build from the **Actions** tab of this repository
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1 | Orders printer | Read the large wall paper. Each available flight has a callsign, radio type and assigned working frequency. Click a printed AIR line to jot it down. |
-| 2 | Portable optics | **B** looks through the binoculars; press it again to stow them. **F** equips the stereo rangefinder and **V** looks through or lowers its eyepiece. Binoculars have a mil scale and coarse range estimate. The rangefinder has coarse/fine focus wheels and a split reticle; align the lines and click to note its drum reading. |
-| 3 | Handheld compass | **C** raises your compass. Read the fixed red index and click its face to record your sightline. The compass stays in your hand. |
+| 1 | Orders and clock | Read the wall orders. Click an AIR line to record its callsign's type and frequency. Click the wall clock to write its **HH:MM:SS** reading on your handboard. |
+| 2 | Rangefinder | **F** equips the stereo rangefinder and **V** looks through or lowers it. Align the split reticle with the coarse/fine range wheels. Lower the eyepiece to see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
+| 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
 | 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
-| 5 | Plotting table | **M** raises your reference map without moving you. For measurements, work at the table (**T**): click a start and end point to draw a line. Select the line or click **RECORD GRID** to write its bearing, distance and endpoint grid on the handboard. **NEW LINE** starts another; right-click a line erases it. Plotting never fills the radio's digit drums. |
+| 5 | Plotting table | **M** raises a reference map without moving you. Walk to the sloped drafting table to plot: select **BEARING LINE**, enter your bearing and click its origin; select **DISTANCE CIRCLE**, enter metres and click the same origin as its centre. Choose **MARK POINT** and click their crossing to write the fix's bearing, range and grid on the handboard. **MEASURE LINE** retains free two-click measurements. Plotting never fills radio digits. |
 | 6 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
-| 7 | Receiver cabinet | **U** brings the tuning cabinet into view. Pull **MAIN POWER** and let the valves warm; it supplies the receivers together. Turn the type wheel, then the coarse and fine tuning wheels to reach a flight channel. The frequency, signal needle and callsign identify contact. |
-| 8 | Transmission desk | **R** brings the operating desk into view. Turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the physical handset to send these settings. Neither plotting nor attaching a reference card fills the controls. |
-| 9 | Transmission desk | Check the pilot's readback against your entered grid and notes. **READBACK CORRECT** accepts the readback; **SAY AGAIN** requests another. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
+| 7 | Receiver cabinet | Walk to the tuning cabinet. Pull **MAIN POWER** and let the valves warm; it supplies the receivers together. Turn the type wheel, then the coarse and fine tuning wheels to reach a flight channel. The frequency, signal needle and callsign identify contact. |
+| 8 | Transmission desk | Walk to the adjacent operating desk. Turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
+| 9 | Transmission desk | Check the pilot's readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
 | 10 | Optics | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
 
 With the rangefinder carried, **P** places its tripod on clear floor in front
 of you. Its pan and elevation mounts have separate coarse and fine handwheels.
-Use its eyepiece to observe, lower it to read your handheld compass, then click
-the carry handle or press **P** nearby to pick it up and move it. Furniture
-blocks placement; step into a clear aisle first.
+Use its eyepiece to observe, then lower it to read the built-in compass and
+range drum. The deployed instrument keeps its aim while you walk away or use
+other tools. Click the carry handle or press **P** nearby to pick it up and
+move it. Furniture blocks placement; step into a clear aisle first.
 
 The large wind instruments are high on the west wall near the roof. Click a
 dial to record it. Keep the receiver volume audible to hear the flight.
@@ -67,22 +68,23 @@ observe, plot and make the call before the opportunity expires.
 | W A S D | Walk (while not typing in a field) |
 | Right drag | Look around; never captures the pointer |
 | Left click | Operate the pointed control or record a reading |
+| Hold left + pull | Turn the grabbed wheel from any point on its face; release to stop |
 | Right click | Erase a handboard observation or map line |
 | B / BINOCULARS | Look through binoculars; press again to stow |
 | F / RANGEFINDER | Equip or stow the rangefinder; pick it up when nearby |
 | V / LOOK THROUGH | Look through or lower the equipped optic |
 | P / PLACE / PICK UP | Deploy the carried rangefinder on its tripod, or pick it up nearby |
 | Esc | Pause; when typing, first release the text field |
-| C / COMPASS | Raise or lower your handheld compass; click its face to record |
+| C / COMPASS | Look through or lower the handheld sighting compass; click its bearing to note |
 | Tab / HANDBOARD | Raise or lower the readable handboard |
 | M / MAP | Raise or lower the handheld reference map; it has no plotting controls |
-| T | Look over the interactive plotting table; repeat to return |
-| R | Look at the transmission desk |
-| U | Look at the receiver tuning cabinet |
-| Rangefinder: wheel rim drag / scroll | Turn the physical coarse or fine range wheel |
+| Rangefinder: hold left + pull / scroll | Turn the physical coarse or fine range wheel |
+| Rangefinder: lowered numeric windows | Click range or built-in compass bearing to record that reading |
 | Tripod: separate pan/elevation wheels | Coarse and fine angular adjustment |
 | Optics: right drag / wheel / click | Aim, adjust range drum (Shift for fine), record reading |
-| Plotting table: two left clicks | Draw a line between arbitrary start and end locations |
+| Plotting table: bearing / distance / point tools | Construct a bearing ray and range circle, then mark their fix |
+| Plotting table: MEASURE LINE | Draw between arbitrary start and end locations with two clicks |
+| Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
 | Radio: type wheel | Choose VHF, UHF, FM1, FM2 or HF |
 | Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
 | Radio: six digit wheels | Enter the operating grid independently of map notes |

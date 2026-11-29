@@ -24,10 +24,9 @@ var _base_heading := 0.0
 var _drag := ""
 var _last_hit: Dictionary = {}
 var _readouts: Dictionary = {}
-var _drag_angle := 0.0
-var _angular_drag := false
-var _drag_center := Vector2.ZERO
 var _opaque_meshes: Array[MeshInstance3D] = []
+var _compass_card: Node3D
+var _compass_needle: Node3D
 
 
 func setup(owner_player: Player) -> void:
@@ -55,6 +54,9 @@ func setup(owner_player: Player) -> void:
 	view_camera.cull_mask = 1
 	add_child(view_camera)
 	_make_readout(body, "RangeReadout", "range")
+	_make_readout(body, "BearingReadout", "bearing")
+	_compass_card = body.find_child("RangeCompassCard", true, false) as Node3D
+	_compass_needle = body.find_child("RangeCompassNeedle", true, false) as Node3D
 	_make_readout(tripod, "PanCoarseWheelReadout", "pan")
 	_make_readout(tripod, "ElevationCoarseWheelReadout", "elevation")
 	_collect_meshes(body)
@@ -166,6 +168,7 @@ func lower_optics() -> void:
 	optics_active = false
 	player.optics_active = false
 	player.camera.make_current()
+	_update_bearing_display()
 
 
 func deploy() -> bool:
@@ -198,6 +201,7 @@ func deploy() -> bool:
 	body.transform = Transform3D.IDENTITY
 	_set_layer(body, 8)
 	deployed = true
+	_update_bearing_display()
 	tripod.show()
 	_held.hide()
 	Sound.click()
@@ -215,6 +219,8 @@ func pick_up() -> bool:
 	_set_layer(body, 2)
 	deployed = false
 	equipped = "rangefinder"
+	_sync_held_aim()
+	_update_bearing_display()
 	tripod.hide()
 	_held.show()
 	Sound.paper()
@@ -227,6 +233,32 @@ func note_range() -> void:
 	else:
 		Game.note_range(snappedf(drum, 1.0))
 	Sound.paper()
+
+
+func bearing() -> float:
+	var aim := yaw if deployed or player == null else fposmod(-rad_to_deg(player.rotation.y), 360.0)
+	return fposmod(snappedf(aim, 0.1), 360.0)
+
+
+func note_bearing() -> void:
+	Game.note_bearing(bearing())
+	Sound.paper()
+
+
+func _sync_held_aim() -> void:
+	if deployed or player == null:
+		return
+	yaw = fposmod(-rad_to_deg(player.rotation.y), 360.0)
+	pitch = rad_to_deg(player.camera.rotation.x)
+
+
+func _update_bearing_display() -> void:
+	var aim := yaw if deployed or player == null else fposmod(-rad_to_deg(player.rotation.y), 360.0)
+	# Counter-rotate the magnetic card: its local -Z north stays aligned with
+	# world north while the rangefinder and its fixed index traverse beneath it.
+	if _compass_card != null: _compass_card.rotation.y = deg_to_rad(aim)
+	if _compass_needle != null: _compass_needle.rotation.y = deg_to_rad(aim)
+	if _readouts.has("bearing"): (_readouts.bearing as Label3D).text = "%05.1f°" % bearing()
 
 
 func true_range() -> float:
@@ -265,6 +297,7 @@ func optical_input(event: InputEventMouse) -> void:
 
 func _process(_delta: float) -> void:
 	if player == null: return
+	_sync_held_aim()
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): _drag = ""
 	if not enabled and optics_active: lower_optics()
 	_held.visible = enabled and equipped == "rangefinder" and not deployed and not optics_active
@@ -277,6 +310,7 @@ func _process(_delta: float) -> void:
 	if _readouts.has("range"): (_readouts.range as Label3D).text = "%04d m" % int(drum)
 	if _readouts.has("pan"): (_readouts.pan as Label3D).text = "%+06.1f" % wrapf(yaw - _base_heading, -180, 180)
 	if _readouts.has("elevation"): (_readouts.elevation as Label3D).text = "%+05.1f" % pitch
+	_update_bearing_display()
 
 
 func _update_camera() -> void:
@@ -285,8 +319,7 @@ func _update_camera() -> void:
 		view_camera.global_position += -body.global_transform.basis.z * 0.50
 	else:
 		view_camera.global_transform = player.camera.global_transform
-		yaw = fposmod(-rad_to_deg(player.rotation.y), 360)
-		pitch = rad_to_deg(player.camera.rotation.x)
+		_sync_held_aim()
 	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else 4.0
 
 
@@ -294,7 +327,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 	if not enabled or optics_active: return {}
 	if allow_outside and _drag != "": return _last_hit
 	var best: Dictionary = {}
-	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "Eyepiece", "CarryHandle"]
+	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "RangeReadout", "BearingReadout", "Eyepiece", "CarryHandle"]
 	var roots: Array[Node3D] = []
 	if deployed or equipped == "rangefinder": roots.append(body)
 	if deployed:
@@ -304,24 +337,41 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 	for model in roots:
 		for id: String in names:
 			var marker := model.find_child(id + "Hit", true, false) as Node3D
+			if marker == null and id in ["RangeReadout", "BearingReadout"]:
+				marker = model.find_child(id, true, false) as Node3D
 			if marker == null: continue
 			var radius := 0.08 if "Coarse" in id else 0.045
 			if id == "Eyepiece": radius = 0.11 if model == binocular_model else 0.085
 			var origin := camera.project_ray_origin(pointer)
 			var ray := camera.project_ray_normal(pointer)
 			if id != "CarryHandle" and ray.dot(marker.global_transform.basis.z) >= 0: continue
-			var offset := origin - marker.global_position
-			var b := ray.dot(offset)
-			var discriminant := b * b - (offset.length_squared() - radius * radius)
-			if discriminant < 0: continue
-			var distance := -b - sqrt(discriminant)
-			var perpendicular := maxf(offset.length_squared() - b * b, 0.0)
-			var score := perpendicular / (radius * radius)
+			var distance := 0.0
+			var score := 0.0
+			if id in ["RangeReadout", "BearingReadout"]:
+				var dimensions := Vector2(0.250, 0.052) if id == "RangeReadout" else Vector2(0.150, 0.046)
+				var half := dimensions * 0.5
+				var inverse := marker.global_transform.affine_inverse()
+				var local_origin := inverse * origin
+				var local_ray := inverse.basis * ray
+				if local_ray.z >= -0.00001: continue
+				var depth := -local_origin.z / local_ray.z
+				var point := local_origin + local_ray * depth
+				if depth <= 0.0 or not Rect2(-half, dimensions).has_point(Vector2(point.x, point.y)): continue
+				distance = origin.distance_to(marker.global_transform * point)
+				score = Vector2(point.x / half.x, point.y / half.y).length_squared()
+			else:
+				var offset := origin - marker.global_position
+				var b := ray.dot(offset)
+				var discriminant := b * b - (offset.length_squared() - radius * radius)
+				if discriminant < 0: continue
+				distance = -b - sqrt(discriminant)
+				var perpendicular := maxf(offset.length_squared() - b * b, 0.0)
+				score = perpendicular / (radius * radius)
 			var preferred := best.is_empty() or distance < float(best.distance) - 0.15
 			if not best.is_empty() and absf(distance - float(best.distance)) <= 0.15:
 				preferred = score < float(best.score)
 			if distance > 0 and distance < 3.2 and preferred:
-				var prompt: String = str({"Eyepiece": "Look through the eyepiece", "MeasureButton": "Record the range reading", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
+				var prompt: String = str({"Eyepiece": "Look through the eyepiece", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
 				best = {"id": id, "position": pointer, "distance": distance, "score": score, "model": model, "screen_center": camera.unproject_position(marker.global_position), "prompt": prompt}
 	return best
 
@@ -337,23 +387,15 @@ func handle_pointer(event: InputEventMouse, hit: Dictionary) -> void:
 				"Eyepiece": toggle_optics()
 				"CarryHandle":
 					if deployed: pick_up()
-				"MeasureButton": note_range()
+				"MeasureButton", "RangeReadout": note_range()
+				"BearingReadout": note_bearing()
 				_:
 					_drag = id
 					_last_hit = hit
-					_drag_center = hit.get("screen_center", event.position)
-					var offset := event.position - _drag_center
-					_angular_drag = offset.length() > 8.0
-					_drag_angle = offset.angle()
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_adjust(id, 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
 	elif event is InputEventMouseMotion and _drag != "":
-		if _angular_drag:
-			var next_angle := (event.position - _drag_center).angle()
-			_adjust(_drag, angle_difference(_drag_angle, next_angle) / TAU * 24.0)
-			_drag_angle = next_angle
-		else:
-			_adjust(_drag, (event.relative.x - event.relative.y) * 0.06)
+		_adjust(_drag, (event.relative.x - event.relative.y) / 12.0)
 
 
 func is_dragging() -> bool:
@@ -374,7 +416,11 @@ func _adjust(id: String, amount: float) -> void:
 	var pivot := body.find_child(id, true, false) as Node3D
 	if pivot == null: pivot = tripod.find_child(id, true, false) as Node3D
 	if pivot != null: pivot.rotation.z += amount * 0.25
-	if deployed: _sync_tripod()
+	if deployed:
+		_sync_tripod()
+	elif id.begins_with("Pan") or id.begins_with("Elevation"):
+		player.look_heading(yaw, pitch)
+	_update_bearing_display()
 	Sound.click()
 
 

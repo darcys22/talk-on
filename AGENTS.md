@@ -22,17 +22,25 @@ authoring source and reproducible asset build tools in the repository.
 The pointer stays visible; right-drag looks around. Equipment is operated in the
 world. The compass is handheld. Binoculars provide basic range references; the
 proper rangefinder is portable and can be carried, deployed on its tripod,
-rotated, picked up and moved. Printed cards are optional references and never
+rotated, picked up and moved. It has an integrated magnetic compass and shows
+both range and bearing when lowered; deployed aim stays fixed while the
+observer moves away. The handheld compass has a target sight and an optical
+bearing reading together. Printed cards are optional references and never
 gate or automatically fill radio controls.
 
 Binoculars open directly into their optical view with B. M raises a handheld
 reference map without moving the player or accepting plotting input. Measuring
-and writing belong to the physical plotting table (T); the handboard stays
-available beside it.
+and writing belong to the physical plotting table; the handboard stays
+available beside it. Its sloped working deck must be readable and operable
+from normal standing eye height without moving the player to a special view.
 
 Design the equipment around frequent work: large grid digits and an obvious
-TRANSMIT control on the adjacent transmission desk (R), with readable readback,
-repeat, clearance and abort controls. Tuning (U) and secondary audio controls
+TRANSMIT control on the adjacent transmission desk, with readable readback,
+repeat, clearance and abort controls. Tuning and secondary audio controls
 belong to the receiver cabinet. Use one clearly labelled MAIN POWER action.
-The wall clock shows time of day. Printed frequency click targets must follow
+Players walk to stations. Do not expose buttons or shortcuts that teleport to
+the plotting table, transmission desk or tuning cabinet. The wall clock shows
+time of day and clicking its face records a time snapshot on the handboard.
+Plotting supports bearing rays, distance circles and point marks at their
+intersections. Printed frequency click targets must follow
 the actual visible text, including after order changes and line wrapping.
