@@ -129,7 +129,14 @@ both geometry and runtime bindings. Those instructions are spoken.
 `TxSelectorLever`, `Handset` and `TransmitButton`. The fluted bakelite
 volume knobs have independent spindles, skirts, engraved scales and cream
 indices. Squelch and transmit A/B selection are genuine two-position levers,
-with separate hinge axles, insulated grips, quadrants and readable stops. All moving controls keep separate named nodes with
+with separate hinge axles, insulated grips, quadrants and readable stops.
+The transmit selector has a genuine octagonal travel opening, paired curved
+sector cheeks, broad shouldered forged arm, spring detent and replaceable
+end stops. Its hollow, turned oxblood bakelite T grip has stepped brass
+ferrules and a split cast clamp. The shorter squelch paddles have individual
+sealed cast pods, polished slot lips, pivot collars and ivory indices.
+A dedicated worn midtone paint/metal atlas keeps those assemblies distinct
+from the dark fascia under ordinary room lighting. All moving controls keep separate named nodes with
 `<Name>Hit` anchors on the visible faces. Wheels rotate around local Z;
 the main-power, squelch and A/B levers rotate around local X; push-buttons and the handset
 move along local −Z. PTT uses true press/release capture, including release
@@ -138,7 +145,10 @@ outside its geometry, and a separate cancellation signal.
 `ReceiverAReadout` / `ReceiverBReadout` identify each receiver's assigned
 memory and type. `ReceiverAFrequencyReadout` / `ReceiverBFrequencyReadout`
 show those assigned frequencies, independently of the programming selector.
-`TxSelectorReadout` identifies the outgoing channel. `ARxLamp` and `BRxLamp`
+`TxSelectorReadout` identifies the outgoing channel. Squelch and main-power paddles travel
+±0.55rad, and the transmit selector travels ±0.65rad, around local X. Their
+authored arms point along +Z at centre, making the two stops true up/down
+positions rather than two tilts of an upright pole. `ARxLamp` and `BRxLamp`
 are separate lens-only meshes and can illuminate together; `TxLamp` is the
 outgoing-voice indicator. `MicrophoneNeedle` pivots around local Z to show
 actual microphone level. Labels show only instrument settings, never pilot
@@ -152,6 +162,13 @@ receiver A or B. `SideRadio1Lamp`–`SideRadio5Lamp` indicate which memory
 is being edited; `SideRadio1NoteHit`–`SideRadio5NoteHit` sit on the actual
 R1–R5 plaques for reference notes. They do not indicate reception or TX.
 The side signal needle measures the programmed memory without changing TX.
+MAIN POWER uses the same sealed cast-pod family with a larger oxblood
+isolation paddle, ON/OFF stop plates and independent pivot collars. Its
+GeneratorLever pivot is inside GeneratorLeverSealedMount at 1.22 scale;
+GeneratorLeverHit is lever-local `(0, 0, 0.139)`. The transmit window sits
+above its gate at `(-0.60, 0.77, 1.029)`, clear of the handle at both stops.
+Turned grip and paddle side surfaces use smooth normals; the cast edges,
+forged webs, bore rims and end-cap boundaries remain crisp.
 
 Regenerate the radio and manual while preserving every other GLB and its source
 position in the packed gallery:

@@ -15,10 +15,10 @@ const CONTROL_DEFS := {
 	"CoarseTuneWheel": ["wheel", 0.23, "Program coarse frequency"],
 	"FineTuneWheel": ["wheel", 0.12, "Program fine frequency"],
 	"ModeWheel": ["wheel", 0.075, "Program modulation"],
-	"GeneratorLever": ["lever", 0.085, "MAIN POWER — warm the station"],
+	"GeneratorLever": ["lever", 0.095, "MAIN POWER — warm the station"],
 	"AssignAButton": ["button", 0.075, "Load programmed memory into receiver A"],
 	"AssignBButton": ["button", 0.075, "Load programmed memory into receiver B"],
-	"TxSelectorLever": ["lever", 0.10, "Select A or B for transmission"],
+	"TxSelectorLever": ["lever", 0.13, "Select A or B for transmission"],
 	"VolumeWheelA": ["wheel", 0.10, "Receiver A volume"],
 	"VolumeWheelB": ["wheel", 0.10, "Receiver B volume"],
 	"SquelchLeverA": ["lever", 0.085, "Receiver A squelch — open or close the noise gate"],
@@ -310,12 +310,12 @@ func _update_poses(delta: float) -> void:
 			"RadioSelectWheel": target = -RADIO_IDS.find(radio.program_memory) * TAU / 5.0
 			"TypeWheel": target = -TYPE_IDS.find(str(definition.type)) * TAU / 4.0
 			"ModeWheel": target = -(definition.modes as Array).find(str(definition.mode)) * TAU / float((definition.modes as Array).size())
-			"TxSelectorLever": target = -1.1 if radio.tx_slot == "A" else 1.1
-			"GeneratorLever": target = -0.65 if radio.generator_on else 0.65
+			"TxSelectorLever": target = -0.65 if radio.tx_slot == "A" else 0.65
+			"GeneratorLever": target = -0.55 if radio.generator_on else 0.55
 			_:
 				var slot := id.right(1)
 				if id.begins_with("VolumeWheel"): target = lerpf(2.3, -2.3, float(radio.receivers[slot].volume))
-				elif id.begins_with("SquelchLever"): target = -0.65 if bool(radio.receivers[slot].squelch) else 0.65
+				elif id.begins_with("SquelchLever"): target = -0.55 if bool(radio.receivers[slot].squelch) else 0.55
 		if str(controls[id].kind) == "lever": axis = Vector3.RIGHT
 		_pose_angles[id] = lerp_angle(float(_pose_angles.get(id, 0)), target, minf(delta * 22, 1))
 		pivot.transform = _rest[id]

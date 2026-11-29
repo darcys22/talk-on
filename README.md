@@ -155,6 +155,9 @@ the TX lamp identifies your selected transmission. Squelch controls hiss. There
 are no target digit drums, heading wheels or confirm/clear/abort command buttons.
 Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
 
+The [gated transmit selector](docs/images/radio-levers.png), squelch paddles and
+main-power switch have separate cast housings, pivot bearings and physical stops.
+
 **Compare providers:** after a transmission, open voice settings and choose
 COMPARE LAST TRANSMISSION. The same clip is evaluated through both routes without
 applying another game action. Reports measure recognized commands/numbers,

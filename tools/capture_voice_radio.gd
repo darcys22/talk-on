@@ -38,10 +38,30 @@ func _capture() -> void:
 		get_window().size = size
 		get_window().content_scale_size = size
 		var suffix := "_%dx%d.png" % [size.x,size.y]
-		camera.fov = 66
+		camera.fov = Player.FOV_NORMAL
 		camera.position = Vector3(3.40,31.62,-.10)
 		camera.look_at(Vector3(3.40,31.40,1.65))
 		await _save("01_front_operator" + suffix)
+		Game.radio.toggle_squelch("A")
+		Game.radio.toggle_squelch("B")
+		Game.radio.select_tx("B")
+		await _save("01b_open_squelch_tx_B" + suffix)
+		camera.fov = 35
+		camera.position = tower.radio_model.to_global(Vector3(-1.10,.95,2.0))
+		camera.look_at(tower.radio_model.to_global(Vector3(-.60,.56,1.10)))
+		await _save("01c_tx_B_gate_closeup" + suffix)
+		Game.radio.select_tx("A")
+		await _save("01d_tx_A_gate_closeup" + suffix)
+		camera.fov = 40
+		camera.position = tower.radio_model.to_global(Vector3(-.90,1.45,1.85))
+		camera.look_at(tower.radio_model.to_global(Vector3(-.43,1.17,1.10)))
+		await _save("01e_squelch_open_closeup" + suffix)
+		Game.radio.toggle_squelch("A")
+		Game.radio.toggle_squelch("B")
+		await _save("01f_squelch_closed_closeup" + suffix)
+		camera.fov = Player.FOV_NORMAL
+		camera.position = Vector3(3.40,31.62,-.10)
+		camera.look_at(Vector3(3.40,31.40,1.65))
 		Game.radio.set_receiver_rx("A",true)
 		Game.radio.set_receiver_rx("B",true)
 		await _save("02_dual_reception" + suffix)
@@ -54,10 +74,20 @@ func _capture() -> void:
 		mechanical.microphone_level = 0
 		Game.radio.set_receiver_rx("A",false)
 		Game.radio.set_receiver_rx("B",false)
-		camera.fov = 68
+		camera.fov = Player.FOV_NORMAL
 		camera.position = Vector3(-.05,31.62,2.80)
 		camera.look_at(Vector3(1.76,31.38,2.80))
 		await _save("04_programming_side" + suffix)
+		Game.radio.toggle_generator()
+		await _save("04b_programming_power_off" + suffix)
+		var receiver := tower.radio_model.find_child("ReceiverSidePanel", true, false) as Node3D
+		camera.fov = 40
+		camera.position = receiver.to_global(Vector3(-.90,1.10,1.65))
+		camera.look_at(receiver.to_global(Vector3(-.55,.78,.56)))
+		await _save("04c_power_off_closeup" + suffix)
+		Game.radio.toggle_generator()
+		Game.radio.tick(Radio.WARM_TIME + .1)
+		await _save("04d_power_on_closeup" + suffix)
 		camera.fov = 61
 		camera.position = Vector3(.40,32.60,-.10)
 		camera.look_at(Vector3(3.20,31.40,2.80))

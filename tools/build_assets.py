@@ -583,19 +583,216 @@ def cast_control_wheel(parent, name, at, radius=0.15, palette=RED, readout=None)
     return wheel
 
 
-def control_lever(parent, name, at, title, palette=RED, readout=None):
-    x, y, z = at
-    box(parent, "Lever quadrant mounting flange", (0.15, 0.20, 0.075), (x, y, z - 0.10), IRON, 0.018)
-    bolts(parent, (x, y, 0), 0.12, 0.16, z - 0.055, 0.007)
-    rod(parent, "Lever hinge axle", (x - 0.065, y, z), (x + 0.065, y, z), 0.025, BRASS, 24)
-    lever = group(name, parent, at, True)
-    rod(lever, "Forged control lever", (0, 0, 0), (0, 0.14, 0.10), 0.016, STEEL, 20)
-    rod(lever, "Insulated lever grip", (0, 0.115, 0.083), (0, 0.185, 0.13), 0.031, palette, 24)
-    group(name + "Hit", lever, (0, 0.155, 0.13))
-    if title:
-        plaque(parent, title, (x, y - 0.13, z - 0.035), 0.27, 0.045)
-    if readout is not None:
-        readout_pod(parent, name + "Readout", readout, 0.29, 0.062)
+
+def radio_lever_material():
+    """Bake a readable aged-metal palette without changing shared game textures."""
+    color=np.asarray(Image.open(TEXTURES/"workshop_albedo.png").convert("RGB")).copy()
+    orm=np.asarray(Image.open(TEXTURES/"workshop_orm.png").convert("RGB")).copy()
+    targets={OLIVE:(103,119,101),IRON:(77,83,76),BAKELITE:(42,41,36),RED:(165,52,37)}
+    for index,target in targets.items():
+        x,y=(index%4)*TILE,(index//4)*TILE
+        variation=color[y:y+TILE,x:x+TILE].astype(float)-np.asarray(PALETTE[index])
+        color[y:y+TILE,x:x+TILE]=np.clip(np.asarray(target)+variation,0,255).astype(np.uint8)
+        if index in (RED,BAKELITE):
+            orm[y:y+TILE,x:x+TILE,1]=108
+            orm[y:y+TILE,x:x+TILE,2]=0
+        elif index==IRON:
+            orm[y:y+TILE,x:x+TILE,1]=135
+            orm[y:y+TILE,x:x+TILE,2]=95
+    Image.fromarray(color).save(TEXTURES/"radio_lever_albedo.png",optimize=True)
+    Image.fromarray(orm).save(TEXTURES/"radio_lever_orm.png",optimize=True)
+    material=ATLAS.copy()
+    material.name="Machined radio switch castings and oxblood bakelite"
+    for node in material.node_tree.nodes:
+        if node.type!="TEX_IMAGE" or node.image is None: continue
+        if Path(node.image.filepath).name=="workshop_albedo.png":
+            node.image=bpy.data.images.load(str(TEXTURES/"radio_lever_albedo.png"),check_existing=True)
+            node.image.reload()
+        elif Path(node.image.filepath).name=="workshop_orm.png":
+            node.image=bpy.data.images.load(str(TEXTURES/"radio_lever_orm.png"),check_existing=True)
+            node.image.reload()
+            node.image.colorspace_settings.name="Non-Color"
+    return material
+
+
+def mark_radio_lever_parts(previous):
+    for obj in set(bpy.data.objects)-previous:
+        if obj.type=="MESH" and "atlas_palette" in obj: obj["radio_lever"]=True
+
+
+def octagonal_switch_gate(parent, name, at, width, height, slot_width, slot_height):
+    """A cast escutcheon with a genuine deep, chamfered travel opening."""
+    def outline(w,h,c):
+        return [(-w/2+c,-h/2),(w/2-c,-h/2),(w/2,-h/2+c),
+                (w/2,h/2-c),(w/2-c,h/2),(-w/2+c,h/2),
+                (-w/2,h/2-c),(-w/2,-h/2+c)]
+    outer=outline(width,height,min(width,height)*.13)
+    inner=outline(slot_width,slot_height,slot_width*.27)
+    x,y,z=at
+    vertices=[]
+    for depth in (-.050,.005):
+        for ring in (outer,inner):
+            vertices.extend((x+u,y+v,z+depth) for u,v in ring)
+    faces=[]
+    for i in range(8):
+        j=(i+1)%8
+        faces.extend([(i,j,8+j,8+i),(16+i,24+i,24+j,16+j),
+                      (i,16+i,16+j,j),(8+i,8+j,24+j,24+i)])
+    mesh(parent,name+" hollow cast travel escutcheon",vertices,faces,OLIVE,.003)
+    # A dark well behind the opening, rather than paint pretending to be a slot.
+    box(parent,name+" deep enclosed travel well",(slot_width+.015,slot_height+.016,.012),
+        (x,y,z-.058),BAKELITE,.006)
+    # Distinct thin steel lining catches light on the real octagonal opening.
+    vertices=[]
+    for depth in (.006,.011):
+        for ring in (outline(slot_width+.013,slot_height+.013,slot_width*.27+.005),inner):
+            vertices.extend((x+u,y+v,z+depth) for u,v in ring)
+    mesh(parent,name+" polished opening lip",vertices,faces,STEEL,.001)
+    bolts(parent,(x,y,0),width-.035,height-.035,z+.009,.009 if width>.2 else .006)
+
+
+def forged_lever_blade(parent, name, width, length):
+    # Broad forged web, with shouldered root and a swept neck beneath the grip.
+    profile=[(-.021,-.016),(.021,-.016),(.027,.012),(.022,length*.30),
+             (.012,length*.49),(.017,length*.73),(.030,length*.90),
+             (.025,length),(-.025,length),(-.030,length*.90),
+             (-.017,length*.73),(-.012,length*.49),(-.022,length*.30),(-.027,.012)]
+    vertices=[(x,y,z) for x in (-width/2,width/2) for y,z in profile]
+    count=len(profile)
+    faces=[tuple(range(count-1,-1,-1)),tuple(range(count,count*2))]
+    faces.extend((i,(i+1)%count,(i+1)%count+count,i+count) for i in range(count))
+    mesh(parent,name,vertices,faces,STEEL,.003)
+
+
+def lathed_grip(parent, name, center_z, profile, palette, bore=.007):
+    """A turned grip with real axial end bores and stepped, radiused shoulders."""
+    segments=40
+    vertices=[]
+    for x,radius in profile:
+        for i in range(segments):
+            angle=i*math.tau/segments
+            vertices.append((x,math.sin(angle)*radius,center_z+math.cos(angle)*radius))
+    for x in (profile[0][0],profile[-1][0]):
+        for i in range(segments):
+            angle=i*math.tau/segments
+            vertices.append((x,math.sin(angle)*bore,center_z+math.cos(angle)*bore))
+    rings=len(profile)
+    faces=[]
+    for row in range(rings-1):
+        for i in range(segments):
+            j=(i+1)%segments
+            faces.append((row*segments+i,row*segments+j,(row+1)*segments+j,(row+1)*segments+i))
+    for i in range(segments):
+        j=(i+1)%segments
+        left,right=rings*segments,(rings+1)*segments
+        faces.extend([(i,left+i,left+j,j),
+                      ((rings-1)*segments+i,(rings-1)*segments+j,right+j,right+i),
+                      (left+i,right+i,right+j,left+j)])
+    result=mesh(parent,name,vertices,faces,palette,.0008)
+    curved_faces=(rings-1)*segments
+    for polygon in result.data.polygons:
+        polygon.use_smooth=polygon.index<curved_faces or (polygon.index-curved_faces)%3==2
+    return result
+
+
+def gated_transmit_selector(parent, at):
+    previous=set(bpy.data.objects)
+    x,y,z=at
+    mount=group("TransmitSelectorCastMount",parent)
+    octagonal_switch_gate(mount,"Transmit selector",(x,y,z-.028),.315,.300,.078,.245)
+    # Twin machined cheeks, oil-black axle, bronze thrust collars and locknuts.
+    for side in (-1,1):
+        box(mount,"TX selector bearing foot",(.041,.100,.075),(x+side*.073,y,z-.011),IRON,.008)
+        rod(mount,"TX bronze pivot bush",(x+side*.047,y,z),(x+side*.093,y,z),.033,BRASS,40)
+        torus(mount,"TX bearing machined thrust shoulder",(x+side*.095,y,z),.025,.005,STEEL,"x")
+        rod(mount,"TX axle castellated retaining nut",(x+side*.095,y,z),(x+side*.109,y,z),.028,IRON,8)
+        # A real open curved quadrant leaves space around the moving blade.
+        vertices=[]
+        for xx in (x+side*.062,x+side*.072):
+            for radius in (.142,.166):
+                for i in range(25):
+                    angle=-.74+i*1.48/24
+                    vertices.append((xx,y-math.sin(angle)*radius,z+math.cos(angle)*radius))
+        faces=[]
+        for i in range(24):
+            faces.extend([(i,i+1,25+i+1,25+i),(50+i,75+i,75+i+1,50+i+1),
+                          (i,50+i,50+i+1,i+1),(25+i,25+i+1,75+i+1,75+i)])
+        faces.extend([(0,25,75,50),(24,74,99,49)])
+        mesh(mount,"Open curved transmit selector quadrant",vertices,faces,IRON,.0015)
+        for angle in (-.65,.65):
+            cy,cz=y-math.sin(angle)*.155,z+math.cos(angle)*.155
+            box(mount,"Replaceable transmit lever end-stop block",(.034,.026,.030),(x+side*.069,cy,cz),BRASS,.003)
+            rod(mount,"End-stop captive steel screw",(x+side*.080,cy,cz),(x+side*.093,cy,cz),.007,STEEL,8)
+    rod(mount,"TX selector through axle",(x-.105,y,z),(x+.105,y,z),.022,STEEL,32)
+    rod(mount,"Spring-loaded selector detent barrel",(x-.135,y-.045,z+.043),(x-.086,y-.045,z+.043),.012,BRASS,24)
+    for i in range(5):
+        torus(mount,"Selector detent spring convolution",(x-.13+i*.007,y-.045,z+.043),.012,.0018,STEEL,"x")
+    lever=group("TxSelectorLever",parent,at,True)
+    forged_lever_blade(lever,"Broad shouldered transmit throw arm",.043,.181)
+    lathed_grip(lever,"Oxblood lacquered bakelite T grip",.205,
+        [(-.122,.018),(-.118,.027),(-.107,.032),(-.081,.035),(-.03,.037),
+         (.03,.037),(.081,.035),(.107,.032),(.118,.027),(.122,.018)],RED,.008)
+    for side in (-1,1):
+        lathed_grip(lever,"Stepped brass T-grip ferrule",.205,
+            [(side*.107,.031),(side*.110,.033),(side*.115,.032),(side*.118,.027)] if side>0 else
+            [(-.118,.027),(-.115,.032),(-.110,.033),(-.107,.031)],BRASS,.008)
+    lathed_grip(lever,"Split cast T-grip clamp yoke",.205,
+        [(-.022,.038),(-.017,.043),(.017,.043),(.022,.038)],IRON,.036)
+    for side in (-1,1):
+        rod(lever,"Grip clamp bolt with exposed washer",(side*.028,-.041,.205),(side*.028,.041,.205),.007,BRASS,8)
+    # An actual inlaid pointer follows the arm; labels remain fixed on the case.
+    box(lever,"Engraved ivory transmit lever pointer",(.015,.007,.048),(0,.027,.148),CREAM,.001)
+    group("TxSelectorLeverHit",lever,(0,0,.221))
+    mark_radio_lever_parts(previous)
+    return lever
+
+
+def lever_stop_plate(parent, value, at, width):
+    """Keep stop lettering inboard of two outside-margin captive fasteners."""
+    x,y,z=at
+    box(parent,"Lever stop enamel plate",(width,.043,.010),at,IRON,.003)
+    safe_width=width-.044
+    size=min(.0315,safe_width/(len(value)*.60))
+    label(parent,value,(x,y,z+.007),size,CREAM)
+    for side in (-1,1):
+        xx=x+side*(width/2-.007)
+        rod(parent,"Stop plate captive steel screw",(xx,y,z+.002),(xx,y,z+.009),.0035,STEEL,12)
+        box(parent,"Stop plate screw slot",(.0045,.0007,.001),(xx,y,z+.010),IRON,0)
+
+
+def sealed_paddle_switch(parent, name, at, grip_palette=BAKELITE, size=1.0, stop_labels=("1","0")):
+    previous=set(bpy.data.objects)
+    assembly=group(name+"SealedMount",parent,at)
+    assembly.scale=Vector((size,size,size))
+    x,y,z=0,0,0
+    octagonal_switch_gate(assembly,name,(x,y,z-.028),.145,.200,.043,.140)
+    for side in (-1,1):
+        rod(assembly,"Squelch bronze pivot collar",(x+side*.035,y,z),(x+side*.054,y,z),.019,BRASS,32)
+        rod(assembly,"Squelch pivot shoulder screw",(x+side*.053,y,z),(x+side*.061,y,z),.016,STEEL,8)
+    lever=group(name,assembly,(0,0,0),True)
+    forged_lever_blade(lever,"Short forged isolation switch web",.022,.082)
+    vertices=[]
+    sections=[(.064,.011,.010),(.076,.026,.020),(.108,.028,.022),(.130,.023,.017),(.140,.012,.009)]
+    for depth,rx,ry in sections:
+        for i in range(24):
+            angle=i*math.tau/24
+            vertices.append((math.cos(angle)*rx,math.sin(angle)*ry,depth))
+    faces=[]
+    for row in range(len(sections)-1):
+        for i in range(24):
+            j=(i+1)%24
+            faces.append((row*24+i,row*24+j,(row+1)*24+j,(row+1)*24+i))
+    faces.extend([tuple(range(23,-1,-1)),tuple((len(sections)-1)*24+i for i in range(24))])
+    paddle=mesh(lever,"Flared sculpted bakelite isolation paddle",vertices,faces,grip_palette,.0015)
+    for polygon in paddle.data.polygons:
+        polygon.use_smooth=polygon.index<(len(sections)-1)*24
+    for offset in (-.012,0,.012):
+        box(lever,"Paddle finger grip fluting",(.0025,.028,.003),(offset,0,.132),IRON,.0007)
+    box(lever,"Engraved ivory squelch paddle index",(.014,.005,.003),(0,0,.141),CREAM,.001)
+    group(name+"Hit",lever,(0,0,.139))
+    for label_,dy in ((stop_labels[0],.063),(stop_labels[1],-.063)):
+        lever_stop_plate(assembly,label_,(x+(.130 if size>1 else .125),y+dy,z-.018),.10 if size>1 else .08)
+    mark_radio_lever_parts(previous)
     return lever
 
 
@@ -669,7 +866,9 @@ def build_receiver_panel(parent):
     plaque(head,"COARSE / Mc/s",(.12,.68,.47),.43,.055)
     plaque(head,"FINE",(.58,.79,.47),.23,.05)
     gauge(head,"Signal",(.60,1.58,.485),.11,0,"SignalNeedle")
-    control_lever(head,"GeneratorLever",(-.55,.68,.56),"MAIN POWER",RED,(-.55,.98,.50))
+    sealed_paddle_switch(head,"GeneratorLever",(-.55,.68,.56),RED,1.22,("ON","OFF"))
+    plaque(head,"MAIN POWER",(-.55,.86,.47),.31,.050,large=True)
+    readout_pod(head,"GeneratorLeverReadout",(-.55,.98,.50),.29,.062)
     cast_control_wheel(head,"ModeWheel",(.56,.37,.54),.085,IRON,(.56,.55,.50))
     plaque(head,"MODULATION",(.56,.25,.47),.28,.038)
     for slot,x in (("A",-.20),("B",.16)):
@@ -808,6 +1007,8 @@ def finish_radio_lettering(root):
 
 
 def build_radio():
+    global LEVER_ATLAS
+    LEVER_ATLAS=radio_lever_material()
     root = group("UnifiedDualWatchRadioCabinet")
     microphone_face=radio_microphone_face()
     # One continuous cabinet carries the front fire-control desk and its
@@ -845,9 +1046,9 @@ def build_radio():
         plaque(front,"RX",(x+(-.43 if slot=="A" else .43),1.918,1.016),.10,.040,large=True)
         radio_knob(front,"VolumeWheel"+slot,(x-.22,1.20,1.065),.093,(x-.22,.98,1.015))
         plaque(front,"VOL",(x-.22,1.415,1.015),.27,.052,large=True)
-        control_lever(front,"SquelchLever"+slot,(x+.22,1.17,1.065),"",BAKELITE)
+        sealed_paddle_switch(front,"SquelchLever"+slot,(x+.22,1.17,1.065))
         readout_pod(front,"SquelchLever%sReadout"%slot,(x+.22,.98,1.015),.26,.055)
-        plaque(front,"SQL",(x+.22,1.465,1.015),.27,.052,large=True)
+        plaque(front,"SQL",(x+.22,1.415,1.015),.27,.052,large=True)
         plaque(front,"RECEIVER "+slot,(x,1.535,1.015),.77,.050,large=True)
     gauge(front,"Microphone modulation",(0,1.90,1.040),.115,None,"MicrophoneNeedle",microphone_face)
     plaque(front,"MIC",(0,2.075,1.045),.19,.045,large=True)
@@ -878,11 +1079,11 @@ def build_radio():
     tube(front,"Replaceable coiled handset lead",cable,.007,RUBBER)
     rod(front,"Handset cable gland",(.075,.55,1.02),(.075,.55,1.14),.022,BAKELITE)
     # Two-position transmit selector has a clear independent mechanical index.
-    control_lever(front,"TxSelectorLever",(-.60,.56,1.065),"",RED)
-    for title,y in (("A",.76),("B",.52)):
-        plaque(front,title,(-.77,y,1.015),.10,.050,large=True)
-    plaque(front,"SELECT TRANSMIT",(-.60,.85,1.015),.59,.055,large=True)
-    readout_pod(front,"TxSelectorReadout",(-.60,.34,1.015),.48,.068)
+    gated_transmit_selector(front,(-.60,.56,1.065))
+    for title,y in (("A",.695),("B",.425)):
+        plaque(front,title,(-.85,y,1.035),.10,.060,large=True)
+    plaque(front,"SELECT TRANSMIT",(-.60,.89,1.015),.59,.045,large=True)
+    readout_pod(front,"TxSelectorReadout",(-.60,.77,1.015),.38,.055)
     # A pressed mesh speaker, cloth backing, grille ribs and removable frame
     # finish the remaining fascia without inventing another command panel.
     box(front,"Receiver speaker removable steel frame",(.75,.48,.055),(.67,.59,1.020),IRON,.024)
@@ -2360,7 +2561,7 @@ def prepare_mesh(obj):
                                       (3 - tile // 4 + 0.025 + min(1, max(0, v)) * 0.95) / 4)
         poly.material_index = 0
     obj.data.materials.clear()
-    obj.data.materials.append(RIDGE if obj.get("terrain_surface") else ATLAS)
+    obj.data.materials.append(LEVER_ATLAS if obj.get("radio_lever") else RIDGE if obj.get("terrain_surface") else ATLAS)
 
 
 def descendants(root):
