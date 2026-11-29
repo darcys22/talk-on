@@ -6,6 +6,8 @@ const TUNE_CENTRE := Vector2(356, 296)
 const HEADING_CENTRE := Vector2(169, 480)
 const TUNING_WINDOW := Rect2(222, 116, 443, 78)
 const VOLUME_CENTRE := Vector2(590, 374)
+const TYPE_CENTRE := Vector2(108, 128)
+const SET_IDS := ["VHF", "UHF", "FM1", "FM2", "HF"]
 
 var generator_button: Button
 var transmit_button: Button
@@ -19,49 +21,45 @@ var clip_button: Button
 var set_power_button: Button
 var mode_button: Button
 var squelch_button: Button
-var note_frequency_button: Button
+var grid_input: LineEdit
 var fine_button: Button
-var _set_buttons: Dictionary = {}
 var _status: Label
 var _drag := ""
 var _tune_remainder := 0.0
 var _fine_tune := false
+var _type_remainder := 0.0
 
 
 func _build() -> void:
 	design_size = Vector2(1120, 680)
-	for i in 5:
-		var set_id: String = ["VHF", "UHF", "FM1", "FM2", "HF"][i]
-		var tab := make_button(set_id, Rect2(33 + i * 131, 76, 122, 29), func() -> void: Game.radio.select_set(set_id), STEEL, true)
-		tab.name = "Set" + set_id
-		_set_buttons[set_id] = tab
-	generator_button = make_button("GENERATOR\nOFF", Rect2(36, 122, 137, 66), func() -> void: Game.radio.toggle_generator(), Color("4b5140"))
+	generator_button = make_button("", Rect2(36, 214, 137, 87), func() -> void: Game.radio.toggle_generator(), Color("4b5140"))
+	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var transparent := StyleBoxEmpty.new()
+		generator_button.add_theme_stylebox_override(state, transparent)
 	generator_button.name = "GeneratorSwitch"
 	generator_button.tooltip_text = "Start the generator and let the valves warm."
-	set_power_button = make_button("SET POWER", Rect2(36, 198, 137, 31), func() -> void: Game.radio.toggle_set_power(), STEEL, true)
+	set_power_button = make_button("SET POWER", Rect2(36, 305, 137, 27), func() -> void: Game.radio.toggle_set_power(), STEEL, true)
 	set_power_button.name = "SetPowerSwitch"
-	mode_button = make_button("MODE", Rect2(36, 376, 137, 31), _cycle_mode, STEEL, true)
+	mode_button = make_button("MODE", Rect2(36, 410, 137, 27), _cycle_mode, STEEL, true)
 	mode_button.name = "ModeSelector"
 	fine_button = make_button("COARSE / CLICK FOR FINE", Rect2(231, 388, 247, 29), func() -> void: _fine_tune = not _fine_tune, STEEL, true)
 	fine_button.name = "FineTuningSwitch"
 	fine_button.tooltip_text = "Fine tuning moves one channel per wheel step. Coarse moves five."
 	squelch_button = make_button("SQUELCH", Rect2(518, 405, 164, 29), func() -> void: Game.radio.toggle_squelch(), STEEL, true)
 	squelch_button.name = "SquelchSwitch"
-	note_frequency_button = make_button("WRITE FREQUENCY TO HANDBOARD", Rect2(295, 590, 387, 27), _note_frequency, Color("655439"), true)
-	note_frequency_button.name = "NoteFrequencyButton"
-	flight_button = make_button("CHOOSE FLIGHT", Rect2(295, 436, 194, 63), func() -> void: Game.cycle_flight(), STEEL, true)
-	flight_button.name = "FlightSelector"
-	flight_button.tooltip_text = "Turn the selector to the next available flight."
+	flight_button = make_button("CONTACT", Rect2(295, 436, 194, 63), func() -> void: pass, STEEL, true)
+	flight_button.name = "ContactReadout"
+	flight_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark_button = make_button("MARK\nNONE", Rect2(519, 436, 163, 63), func() -> void: Game.toggle_mark(), STEEL, true)
 	mark_button.name = "SmokeSwitch"
 	mark_button.tooltip_text = "Select red smoke only after firing a marker."
-	transmit_button = make_button("KEY HANDSET  /  TRANSMIT CARD", Rect2(295, 525, 387, 57), func() -> void: Game.radio.transmit_card(), Color("3c4e40"), true)
+	transmit_button = make_button("KEY HANDSET  /  TRANSMIT", Rect2(295, 525, 387, 57), func() -> void: Game.radio.transmit_card(), Color("3c4e40"), true)
 	transmit_button.name = "TransmitHandset"
 	confirm_button = make_button("CORRECT", Rect2(772, 398, 142, 40), func() -> void: Game.radio.confirm_readback(), Color("465846"), true)
 	confirm_button.name = "ConfirmReadback"
 	repeat_button = make_button("SAY AGAIN", Rect2(926, 398, 142, 40), func() -> void: Game.radio.say_again(), Color("635338"), true)
 	repeat_button.name = "RepeatReadback"
-	clip_button = make_button("CLIP CARRIED STRIKE CARD", Rect2(772, 398, 296, 40), func() -> void: Game.insert_strike_card(), Color("655439"), true)
+	clip_button = make_button("CLIP OPTIONAL REFERENCE", Rect2(772, 580, 296, 32), _move_reference, Color("655439"), true)
 	clip_button.name = "ClipStrikeCardButton"
 	clear_button = make_button("CLEARED HOT", Rect2(772, 461, 296, 51), func() -> void: Game.radio.clear_hot(), Color("8c3d30"))
 	clear_button.name = "ClearHotButton"
@@ -70,6 +68,24 @@ func _build() -> void:
 	abort_button.name = "AbortButton"
 	_status = make_text("", Rect2(37, 630, 658, 35), 13, PAPER)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	grid_input = LineEdit.new()
+	grid_input.name = "ManualGridInput"
+	grid_input.position = Vector2(772, 138)
+	grid_input.size = Vector2(296, 43)
+	grid_input.placeholder_text = "000-000"
+	grid_input.max_length = 7
+	grid_input.add_theme_font_override("font", mono_font())
+	grid_input.add_theme_font_size_override("font_size", 29)
+	grid_input.add_theme_color_override("font_color", INK)
+	grid_input.add_theme_color_override("caret_color", RED)
+	var entry_style := StyleBoxFlat.new()
+	entry_style.bg_color = Color("c6b993")
+	entry_style.border_color = Color("6e654c")
+	entry_style.set_border_width_all(1)
+	grid_input.add_theme_stylebox_override("normal", entry_style)
+	grid_input.add_theme_stylebox_override("focus", entry_style)
+	grid_input.text_changed.connect(func(value: String) -> void: Game.set_card_grid(value))
+	frame.add_child(grid_input)
 	leave_button(Rect2(908, 622, 182, 38))
 
 
@@ -87,6 +103,12 @@ func handle_mouse(event: InputEvent) -> void:
 		if button.button_index == MOUSE_BUTTON_LEFT:
 			if not button.pressed:
 				_drag = ""
+			elif p.distance_to(TYPE_CENTRE) <= 52:
+				_drag = "type"
+				_type_remainder = 0
+				_cycle_set(1)
+			elif TUNING_WINDOW.has_point(p):
+				_note_frequency()
 			elif p.distance_to(TUNE_CENTRE) <= 105.0:
 				_drag = "tune"
 				_tune_remainder = 0.0
@@ -96,6 +118,8 @@ func handle_mouse(event: InputEvent) -> void:
 				_set_heading(p)
 			elif p.distance_to(VOLUME_CENTRE) <= 31.0:
 				_drag = "volume"
+		elif button.pressed and p.distance_to(TYPE_CENTRE) <= 55:
+			_cycle_set(1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
 		elif button.pressed and (p.distance_to(TUNE_CENTRE) <= 105 or TUNING_WINDOW.has_point(p)):
 			var step := float(_set_definition().get("step", 0.025)) * (1.0 if _fine_tune or button.shift_pressed else 5.0)
 			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -104,7 +128,12 @@ func handle_mouse(event: InputEvent) -> void:
 				Game.radio.tune(-step)
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
-		if _drag == "tune":
+		if _drag == "type":
+			_type_remainder += motion.relative.x - motion.relative.y
+			if absf(_type_remainder) >= 24:
+				_cycle_set(1 if _type_remainder > 0 else -1)
+				_type_remainder = 0
+		elif _drag == "tune":
 			var definition := _set_definition()
 			var bandwidth := float(definition.get("max", 60.0)) - float(definition.get("min", 30.0))
 			var rate := float(definition.get("step", 0.025)) * 0.2 if _fine_tune or motion.shift_pressed else bandwidth / 700.0
@@ -137,6 +166,16 @@ func _set_definition() -> Dictionary:
 	return Game.radio.sets.get(Game.radio.active_set, {})
 
 
+func _cycle_set(step: int) -> void:
+	Game.radio.select_set(SET_IDS[posmod(SET_IDS.find(Game.radio.active_set) + step, SET_IDS.size())])
+	click_sound()
+
+
+func _move_reference() -> void:
+	if Game.card_mount == "radio": Game.take_data_card()
+	else: Game.attach_data_card("radio")
+
+
 func _cycle_mode() -> void:
 	var definition := _set_definition()
 	var modes: Array = definition.get("modes", ["AM"])
@@ -165,31 +204,32 @@ func _update_controls() -> void:
 		return
 	var radio: Radio = Game.radio
 	var definition := _set_definition()
-	generator_button.text = "GENERATOR\n" + ("RUNNING" if radio.generator_on else "OFF")
+	generator_button.text = ""
 	set_power_button.text = "SET POWER  " + ("ON" if definition.get("power", true) else "OFF")
 	mode_button.text = "MODE  " + str(definition.get("mode", "AM"))
 	squelch_button.text = "SQUELCH  " + ("ON" if definition.get("squelch", true) else "OPEN")
 	fine_button.text = "FINE / CLICK FOR COARSE" if _fine_tune else "COARSE / CLICK FOR FINE"
-	for set_id: String in _set_buttons:
-		var tab: Button = _set_buttons[set_id]
-		tab.modulate = Color("ffe6ae") if set_id == radio.active_set else Color.WHITE
-	var flight := str(radio.pending.get("flight", Game.card.flight))
+	var flight := str(radio.pending.get("flight", radio.contact_flight()))
 	if flight.is_empty():
-		flight_button.text = "FLIGHT SELECTOR\nTURN TO SELECT"
+		flight_button.text = "NO AIR CONTACT\nTUNE A FLIGHT CHANNEL"
 	else:
 		var ac: Dictionary = Game.aircraft.get(flight, {})
 		flight_button.text = "%s\n%s" % [str(ac.get("callsign", "?")).to_upper(), str(ac.get("name", "")).to_upper()]
 	mark_button.text = "MARK\n" + ("RED SMOKE" if Game.card.mark else "NONE")
-	flight_button.disabled = radio.phase != Radio.Phase.IDLE or Game.flights_left.is_empty()
+	flight_button.disabled = true
 	mark_button.disabled = radio.phase != Radio.Phase.IDLE
 	transmit_button.disabled = radio.phase != Radio.Phase.IDLE
 	confirm_button.disabled = radio.phase != Radio.Phase.READBACK
 	repeat_button.disabled = radio.phase != Radio.Phase.READBACK
 	var active_call := radio.phase != Radio.Phase.IDLE
-	confirm_button.visible = Game.card_inserted or active_call
-	repeat_button.visible = Game.card_inserted or active_call
-	clip_button.visible = not Game.card_inserted and not active_call
-	clip_button.disabled = not Game.card_carried
+	confirm_button.visible = true
+	repeat_button.visible = true
+	clip_button.visible = true
+	clip_button.disabled = not Game.card_carried and Game.card_mount != "radio"
+	clip_button.text = "TAKE REFERENCE CARD" if Game.card_mount == "radio" else "CLIP OPTIONAL REFERENCE"
+	grid_input.editable = not active_call
+	var entered_grid := str(radio.pending.get("grid", Game.card.grid)) if active_call else str(Game.card.grid)
+	if not grid_input.has_focus() and grid_input.text != entered_grid: grid_input.text = entered_grid
 	clear_button.disabled = radio.phase != Radio.Phase.RUN_IN or radio.cleared
 	abort_button.disabled = radio.phase == Radio.Phase.IDLE
 	_status.text = radio.status
@@ -206,7 +246,16 @@ func _draw() -> void:
 	for p: Vector2 in [Vector2(13, 14), Vector2(712, 14), Vector2(13, 666), Vector2(712, 666), Vector2(205, 81), Vector2(682, 184)]:
 		screw(p)
 	_draw_frequency(radio)
-	dial(Vector2(121, 285), 64, radio.signal_strength(), "SIGNAL")
+	knob(TYPE_CENTRE, 48, float(SET_IDS.find(radio.active_set)) / 4.0)
+	centered(radio.active_set, Vector2(46, 194), 124, 18, PAPER)
+	centered("TYPE / DRAG OR WHEEL", Vector2(30, 76), 160, 10, PAPER)
+	plate(Rect2(36, 214, 137, 87), Color("202820"), 4)
+	legend("GENERATOR", Vector2(43, 230), 12, PAPER)
+	draw_line(Vector2(105, 280), Vector2(105 + (20 if radio.generator_on else -20), 250), Color("a89968"), 9)
+	draw_circle(Vector2(105, 280), 9, Color("111710"))
+	draw_rect(Rect2(85 + (20 if radio.generator_on else -20), 242, 40, 13), RED if radio.generator_on else Color("65372c"))
+	centered("RUN" if radio.generator_on else "OFF", Vector2(44, 296), 120, 10, AMBER)
+	dial(Vector2(108, 371), 35, radio.signal_strength(), "SIGNAL")
 	dial(Vector2(588, 285), 64, Game.exposure / 100.0, "ENEMY FIX")
 	var definition := _set_definition()
 	var minimum := float(definition.get("min", 30.0))
@@ -217,6 +266,7 @@ func _draw() -> void:
 	centered("DRAG WHEEL / SCROLL TO TUNE", Vector2(243, 430), 226, 10, BRASS.lightened(0.5))
 	_draw_valves(radio)
 	_draw_heading()
+	centered("TUNE THE CHANNEL TO REACH THE FLIGHT", Vector2(292, 608), 390, 10, PAPER)
 	# Recessed ventilation slots down the cabinet's unpainted edge.
 	for row in 24:
 		draw_line(Vector2(695, 231 + row * 15), Vector2(708, 231 + row * 15), Color("101511"), 2.5)
@@ -277,35 +327,25 @@ func _draw_card(radio: Radio) -> void:
 	draw_rect(Rect2(845, 11, 144, 30), Color("373e32"))
 	screw(Vector2(858, 20), 3)
 	screw(Vector2(975, 20), 3)
-	legend("STRIKE REQUEST", Vector2(772, 65), 24, INK)
+	legend("CALL CONTROLS", Vector2(772, 65), 24, INK)
 	legend("TOWER 09  /  AIR SUPPORT", Vector2(772, 84), 11, INK)
 	draw_line(Vector2(771, 97), Vector2(1067, 97), INK, 1)
 	legend("TARGET GRID", Vector2(772, 126), 13, INK)
 	var active_call := radio.phase != Radio.Phase.IDLE
-	if not Game.card_inserted and not active_call:
-		legend("NO CARD CLIPPED", Vector2(772, 165), 22, RED)
-		legend("Plot and print a strike card.", Vector2(772, 211), 13, INK)
-		legend("Take it from the printer,", Vector2(772, 235), 13, INK)
-		legend("then clip it to this set.", Vector2(772, 259), 13, INK)
-		legend("Air frequency is on the card.", Vector2(772, 306), 12, INK)
-		legend("Tune it manually.", Vector2(772, 329), 12, INK)
-		return
-	# An in-flight request keeps its own immutable snapshot even if field notes
-	# change and invalidate the paper prepared for the next call.
-	var reference: Dictionary = radio.pending if active_call else Game.printed_card
-	var grid := str(reference.get("grid", ""))
-	legend(grid if not grid.is_empty() else "--- ---", Vector2(772, 160), 32, RED)
-	var flight_id := str(radio.pending.get("flight", Game.card.flight))
+	# The active call keeps its manual instructions independently of draft notes
+	# and any optional printed reference.
+	var reference: Dictionary = radio.pending if active_call else Game.card
+	var flight_id := str(radio.pending.get("flight", radio.contact_flight()))
 	var flight: Dictionary = Game.aircraft.get(flight_id, {})
 	legend("FLIGHT   " + str(flight.get("callsign", "UNASSIGNED")).to_upper(), Vector2(772, 190), 14, INK)
 	legend("HEADING  %03d" % int(reference.get("heading", Game.card.heading)), Vector2(772, 213), 14, INK)
 	legend("MARK     " + ("RED SMOKE" if reference.get("mark", Game.card.mark) else "NONE"), Vector2(772, 236), 14, INK)
-	legend("FREQ     %.3f" % float(reference.get("frequency", 0.0)), Vector2(772, 268), 16, RED)
-	legend("NET      %s / %s" % [reference.get("set_id", reference.get("radio_set", "")), reference.get("mode", "")], Vector2(772, 289), 13, INK)
+	legend("FREQ     %.3f" % float(reference.get("frequency", radio.freq) if active_call else radio.freq), Vector2(772, 268), 16, RED)
+	legend("NET      %s / %s" % [reference.get("set_id", radio.active_set) if active_call else radio.active_set, reference.get("mode", _set_definition().get("mode", "AM")) if active_call else _set_definition().get("mode", "AM")], Vector2(772, 289), 13, INK)
 	draw_line(Vector2(771, 302), Vector2(1067, 302), INK, 1)
 	legend("PILOT / CHANNEL", Vector2(772, 324), 12, INK)
 	var phase_text := "CHANNEL CLEAR"
-	var detail := "Check card before transmitting."
+	var detail := "Reference card is optional."
 	var color := INK
 	match radio.phase:
 		Radio.Phase.SENDING:
@@ -324,4 +364,8 @@ func _draw_card(radio: Radio) -> void:
 			color = GREEN.darkened(0.4) if radio.cleared else RED
 	legend(phase_text, Vector2(772, 355), 18, color)
 	legend(detail, Vector2(772, 379), 12, color)
-	legend("KEEP TRANSMISSIONS SHORT", Vector2(776, 589), 12, RED)
+	if Game.card_mount == "radio" and not Game.printed_card.is_empty():
+		paper(Rect2(754, 622, 333, 50))
+		var card: Dictionary = Game.printed_card
+		legend("REF %s / %05.1f / %dm" % [card.get("grid", ""), float(card.get("bearing", 0)), int(card.get("range", 0))], Vector2(764, 640), 11, INK)
+		legend("%s %.3f %s" % [card.get("radio_set", ""), float(card.get("frequency", 0)), card.get("mode", "")], Vector2(764, 658), 11, INK)

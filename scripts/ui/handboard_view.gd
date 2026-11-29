@@ -1,135 +1,165 @@
 class_name HandboardView
 extends StationView
-## A writable field worksheet. Readings are copied deliberately, one at a time.
+## Portrait paper texture on the real handboard. Observations flow down the
+## page in the order written; individual rows can be rubbed out with a click.
 
-var _frame: Control
-var _readings: Label
-var _status: Label
+const PAPER_SIZE := Vector2(900, 1210)
+
+var _entries: VBoxContainer
+var _empty: Label
 var _notes: TextEdit
+var _status: Label
+var _entry_signature := ""
+
+
+func _ready() -> void:
+	super._ready()
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	Game.notepad_changed.connect(_refresh_entries)
+	_refresh_entries()
 
 
 func _build() -> void:
-	_frame = Control.new()
-	_frame.size = Vector2(900, 620)
-	add_child(_frame)
-	var board := StyleBoxFlat.new()
-	board.bg_color = Color("33271d")
-	board.border_color = Color("9d7441")
-	board.set_border_width_all(7)
-	board.set_corner_radius_all(10)
-	var backing := Panel.new()
-	backing.size = _frame.size
-	backing.add_theme_stylebox_override("panel", board)
-	_frame.add_child(backing)
-	var sheet := TextureRect.new()
-	sheet.texture = PAPER_TEXTURE
-	sheet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	sheet.position = Vector2(24, 25)
-	sheet.size = Vector2(852, 570)
-	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_frame.add_child(sheet)
-	var clip := Panel.new()
-	clip.position = Vector2(360, 9)
-	clip.size = Vector2(180, 27)
-	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var clip_style := StyleBoxFlat.new()
-	clip_style.bg_color = Color("a38a56")
-	clip_style.border_color = Color("544633")
-	clip_style.set_border_width_all(3)
-	clip_style.set_corner_radius_all(5)
-	clip.add_theme_stylebox_override("panel", clip_style)
-	_frame.add_child(clip)
-	_label("TOWER NINE / FIELD HANDBOARD", Vector2(54, 45), Vector2(790, 40), 27)
-	_label("OBSERVE  /  WRITE  /  PLOT  /  PRINT  /  CLIP", Vector2(56, 89), Vector2(790, 25), 14)
-	_label("COPIED READINGS", Vector2(56, 145), Vector2(300, 30), 18)
-	_readings = _label("", Vector2(56, 185), Vector2(330, 220), 20)
-	_status = _label("", Vector2(56, 414), Vector2(325, 125), 15)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label("PENCIL NOTES", Vector2(420, 145), Vector2(350, 30), 18)
+	design_size = PAPER_SIZE
+	make_text("TOWER NINE", Rect2(44, 35, 610, 57), 48, INK)
+	make_text("FIELD HANDBOARD / OBSERVATIONS", Rect2(46, 96, 806, 39), 29, INK)
+	make_text("Click instrument readings to write them here.\nRight-click a recorded row to erase it.", Rect2(46, 149, 806, 68), 29, INK)
+	var lower := make_button("LOWER", Rect2(690, 38, 164, 46), func() -> void: exit_requested.emit(), Color("655d44"), true)
+	lower.name = "LowerHandboardButton"
+	lower.add_theme_font_size_override("font_size", 28)
+	lower.tooltip_text = "Lower the board. Tab also raises and lowers it."
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(44, 235)
+	scroll.size = Vector2(812, 474)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	frame.add_child(scroll)
+	_entries = VBoxContainer.new()
+	_entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_entries.add_theme_constant_override("separation", 9)
+	scroll.add_child(_entries)
+	_empty = Label.new()
+	_empty.text = "No readings written yet.\n\nClick the compass, range drum,\nradio frequency or a plotted line."
+	_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty.add_theme_font_override("font", mono_font())
+	_empty.add_theme_font_size_override("font_size", 38)
+	_empty.add_theme_color_override("font_color", INK.lightened(0.2))
+	_empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_entries.add_child(_empty)
+	make_text("PENCIL NOTES", Rect2(46, 752, 806, 46), 34, INK)
 	_notes = TextEdit.new()
-	_notes.position = Vector2(420, 184)
-	_notes.size = Vector2(400, 340)
-	_notes.placeholder_text = "Write landmarks, corrections, reminders..."
+	_notes.name = "FreehandNotes"
+	_notes.position = Vector2(44, 809)
+	_notes.size = Vector2(812, 296)
+	_notes.placeholder_text = "Landmarks, corrections, reminders..."
 	_notes.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_notes.add_theme_font_override("font", mono_font())
-	_notes.add_theme_font_size_override("font_size", 18)
+	_notes.add_theme_font_size_override("font_size", 42)
 	_notes.add_theme_color_override("font_color", Color("303d45"))
 	_notes.add_theme_color_override("font_placeholder_color", Color("777361"))
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("dfd2b4")
-	paper.border_color = Color("ad9e80")
-	paper.set_border_width_all(1)
-	_notes.add_theme_stylebox_override("normal", paper)
-	_notes.add_theme_stylebox_override("focus", paper)
-	_notes.text_changed.connect(_save_notes)
-	_frame.add_child(_notes)
-	_button("READ COMPASS", Rect2(52, 550, 215, 38), func() -> void: action_requested.emit("compass"))
-	_button("USE RANGEFINDER", Rect2(280, 550, 235, 38), func() -> void: action_requested.emit("scope"))
-	_button("LOWER HANDBOARD", Rect2(550, 550, 275, 38), func() -> void: exit_requested.emit())
+	_notes.add_theme_color_override("caret_color", INK)
+	var pencil_area := StyleBoxFlat.new()
+	pencil_area.bg_color = Color(0.88, 0.84, 0.72, 0.40)
+	pencil_area.border_color = Color("aa9d7f")
+	pencil_area.set_border_width_all(1)
+	pencil_area.content_margin_left = 14
+	pencil_area.content_margin_top = 12
+	pencil_area.content_margin_right = 14
+	_notes.add_theme_stylebox_override("normal", pencil_area)
+	_notes.add_theme_stylebox_override("focus", pencil_area)
+	_notes.text_changed.connect(func() -> void: Game.set_field_notes(_notes.text.left(2000)))
+	frame.add_child(_notes)
+	_status = make_text("", Rect2(46, 1130, 808, 67), 26, INK)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _layout() -> void:
+	if frame == null:
+		return
+	var factor := minf(size.x / design_size.x, size.y / design_size.y)
+	frame.size = design_size
+	frame.scale = Vector2.ONE * factor
+	frame.position = (size - design_size * factor) * 0.5
+	queue_redraw()
 
 
 func _process(_delta: float) -> void:
 	if not visible:
 		return
-	var factor := minf(size.x / 950.0, size.y / 670.0)
-	_frame.scale = Vector2.ONE * factor
-	_frame.position = (size - _frame.size * factor) * 0.5
-	var notes: Dictionary = Game.notepad
-	var lines: PackedStringArray = []
-	lines.append("BEARING  %s" % ("%05.1f deg" % float(notes.bearing) if notes.has("bearing") else "-- not recorded"))
-	lines.append("")
-	lines.append("RANGE    %s" % ("%d m" % int(notes.range) if notes.has("range") else "-- not recorded"))
-	lines.append("")
-	lines.append("AIR SET  %s" % str(notes.get("radio_set", "-- not recorded")))
-	lines.append("FREQ     %s" % ("%.3f MHz" % float(notes.frequency) if notes.has("frequency") else "-- not recorded"))
-	lines.append("")
-	lines.append("GRID     %s" % str(Game.card.get("grid", "-- plot on table")))
-	_readings.text = "\n".join(lines)
+	_refresh_entries()
 	if _notes.text != Game.field_notes_text and not _notes.has_focus():
 		_notes.text = Game.field_notes_text
-	if Game.card_inserted:
-		_status.text = "Strike card is clipped to the radio. Read it and set the dials manually."
-	elif Game.card_carried:
-		_status.text = "Printed strike card in hand. Take it to the radio and clip it in place."
-	elif not Game.printed_card.is_empty():
-		_status.text = "Strike card printed. Collect it from the wall printer's output tray."
+	if Game.card_carried:
+		_status.text = "Reference card in hand. Pin it beside the map or radio if useful."
+	elif not str(Game.card_mount).is_empty():
+		_status.text = "Optional paper reference: " + str(Game.card_mount).to_upper()
 	else:
-		_status.text = Game.card_status if Game.card_status != "" else "Copy your readings and air frequency. Plot the grid on the table, then use the wall printer to make a strike card."
+		_status.text = "Optional reference cards can be printed at the small card table."
 
 
-func _save_notes() -> void:
-	Game.set_field_notes(_notes.text.left(1400))
+func _refresh_entries() -> void:
+	if _entries == null:
+		return
+	var observations: Array = Game.recorded_entries
+	var signature := str(observations)
+	if signature == _entry_signature:
+		return
+	_entry_signature = signature
+	for child in _entries.get_children():
+		if child != _empty:
+			_entries.remove_child(child)
+			child.queue_free()
+	_empty.visible = observations.is_empty()
+	for observation: Dictionary in observations:
+		_make_entry(observation)
 
 
-func _label(value: String, at: Vector2, dimensions: Vector2, font_size: int) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.position = at
-	label.size = dimensions
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_override("font", mono_font())
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Color("2c332c"))
-	_frame.add_child(label)
-	return label
+func _make_entry(observation: Dictionary) -> void:
+	var row := PanelContainer.new()
+	row.name = "RecordedEntry%d" % int(observation.id)
+	row.custom_minimum_size = Vector2(0, 96)
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.tooltip_text = "Right-click to erase this recorded observation."
+	var paper_row := StyleBoxFlat.new()
+	paper_row.bg_color = Color(0.90, 0.86, 0.73, 0.44)
+	paper_row.border_color = Color(0.39, 0.39, 0.29, 0.28)
+	paper_row.border_width_bottom = 1
+	paper_row.content_margin_left = 14
+	paper_row.content_margin_right = 14
+	paper_row.content_margin_top = 13
+	paper_row.content_margin_bottom = 13
+	row.add_theme_stylebox_override("panel", paper_row)
+	var value := Label.new()
+	value.text = str(observation.get("text", ""))
+	value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	value.add_theme_font_override("font", display_font())
+	value.add_theme_font_size_override("font_size", 42)
+	value.add_theme_color_override("font_color", Color("2e3b40"))
+	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(value)
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			row.accept_event()
+			Game.remove_recorded_entry(int(observation.id))
+			var sound := get_node_or_null("/root/Sound")
+			if sound != null:
+				sound.paper()
+	)
+	_entries.add_child(row)
 
 
-func _button(value: String, rect: Rect2, callback: Callable) -> void:
-	var button := Button.new()
-	button.text = value
-	button.position = rect.position
-	button.size = rect.size
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", mono_font())
-	button.add_theme_font_size_override("font_size", 15)
-	for state: String in ["normal", "hover", "pressed"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("41483b").lightened(0.12 if state == "hover" else 0.0).darkened(0.12 if state == "pressed" else 0.0)
-		style.border_color = Color("a8915d")
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(3)
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", Color("e1d3af"))
-	button.add_theme_color_override("font_hover_color", Color("fff1cc"))
-	button.pressed.connect(callback)
-	_frame.add_child(button)
+func entry_control(entry_id: int) -> Control:
+	return _entries.get_node_or_null("RecordedEntry%d" % entry_id)
+
+
+func _draw() -> void:
+	if frame == null:
+		return
+	begin_panel(false)
+	paper(Rect2(Vector2.ZERO, PAPER_SIZE))
+	for y in [217.0, 732.0, 1119.0]:
+		draw_line(Vector2(44, y), Vector2(856, y), Color("81775c"), 1.5)
+	for y in range(849, 1105, 41):
+		draw_line(Vector2(60, y), Vector2(839, y), Color(0.28, 0.35, 0.33, 0.14), 1)

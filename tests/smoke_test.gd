@@ -1,8 +1,8 @@
 extends Node
 ## Headless end-to-end check, run by CI:
 ##   godot --headless --path . res://tests/smoke_test.tscn
-## Loads the real main scene, opens every view, then flies one full strike
-## through the radio state machine. Exits 0 on success, 1 on failure.
+## Loads the real room and world surfaces, then flies one full strike with
+## an optional reference on the map and no card on the radio.
 
 var _failures: PackedStringArray = []
 
@@ -55,10 +55,20 @@ func _run() -> void:
 	await _frames(2)
 	_check(Game.running, "mission is running")
 	_check(Game.targets.size() == 4, "mission one has four targets")
-	for mode: String in ["scope", "map", "radio", "handboard", "compass", "pause", "walk"]:
-		main.set_mode(mode)
+	_check(main.mode == "walk" and main.player.active and not Game.paused, "mission begins in the freely controlled room")
+	for station: String in ["scope", "map", "radio", "handboard"]:
+		_check(main.surfaces.has(station), "world surface exists: " + station)
+		var surface: WorldSurface = main.surfaces[station]
+		_check(surface.view == main.views[station] and surface.view.get_parent() == surface.viewport and surface.view.in_world, "controls are attached to the object's viewport: " + station)
+	for station: String in ["scope", "map", "radio"]:
+		main.set_mode(station)
 		await _frames(3)
-		_check(main.mode == mode, "view opens: " + mode)
+		_check(main.mode == "walk" and main.player.active, "focusing an object preserves room movement: " + station)
+	_check(not main.surfaces.scope.viewport.disable_3d and main.tower.scope_camera.get_parent() == main.surfaces.scope.viewport and main.tower.scope_camera.current, "the rangefinder renders a real 3D camera on its eyepiece")
+	_check(get_viewport().get_camera_3d() == main.player.camera, "the room camera remains current while using physical stations")
+	main.set_mode("pause")
+	_check(Game.paused and main.mode == "pause", "pause stops the mission clock")
+	main.set_mode("walk")
 	_check(main.player.camera.get_node_or_null("CompassInHand") != null, "authored compass is loaded in the player's hand")
 	_check(main.player.camera.get_node_or_null("HandboardInHand") != null, "authored handboard is loaded in the player's hand")
 	_check(Sound.session_started and Sound.streams.size() >= 10, "starting the game enables the soundscape")
@@ -78,34 +88,35 @@ func _run() -> void:
 	scope.jot()
 	_check(not Game.notepad.has("bearing"), "rangefinder does not give away the compass bearing")
 	_check(is_equal_approx(float(Game.notepad.range), 1140.0), "rangefinder records its range on the handboard")
+	# The handheld compass measures the observer's sightline independently.
+	main.player.look_heading(26.5, -1.6)
 	main._open_tool("compass")
-	_check(main.mode == "compass", "compass opens from the rangefinder")
+	_check(main.mode == "walk" and main.player.compass_raised, "the compass is raised within the room")
 	main.player._process(1.0)
 	var compass_card: Node3D = main.player.get("_compass_card")
 	var compass_needle: Node3D = main.player.get("_compass_needle")
 	_check(compass_card != null and compass_needle != null, "compass has an independent numbered card and magnetic needle")
 	if compass_card != null and compass_needle != null:
 		_check(is_equal_approx(compass_card.rotation.y, deg_to_rad(26.5)) and is_equal_approx(compass_card.rotation.y, compass_needle.rotation.y), "magnetic card follows north so its fixed index reads the sighted bearing")
-	main._on_station_action("write_bearing")
+	main._use_station({"id": "compass_note"})
 	_check(is_equal_approx(float(Game.notepad.bearing), 26.5), "compass bearing can be copied to the handboard")
 	main._leave_station()
-	_check(main.mode == "scope", "lowering compass returns to the rangefinder")
+	_check(main.mode == "walk" and not main.player.compass_raised, "lowering the compass preserves room control")
+	main._open_tool("handboard")
+	_check(main.mode == "walk" and main.player.handboard_raised, "the writable handboard raises without a modal")
+	main._leave_station()
 	main._use_station({"id": "frequency_note"})
 	_check(is_equal_approx(float(Game.notepad.frequency), float(Game.mission.frequency)), "printed orders supply the AIR frequency")
 	var map: MapView = main.views.map
 	main.set_mode("map")
 	await _frames(2)
-	var plotted := Game.en_from_polar(26.5, 1140.0)
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = map.point_for_en(plotted)
-	map.handle_mouse(press)
-	press.pressed = false
-	map.handle_mouse(press)
-	_check(map._plot().distance_to(plotted) < 0.1, "map pin plots from a mouse click")
+	var plotted := Vector2(510, 1020)
+	_map_click(map, Vector2.ZERO)
+	_map_click(map, plotted)
+	_check(map.lines.size() == 1 and map._plot().distance_to(plotted) < 0.1, "two clicks draw a measured line from the tower to the target")
 	map.plot_button.pressed.emit()
-	_check(str(Game.card.grid) != "", "map pencils a grid onto the card")
+	_check(str(Game.card.grid) == Game.grid_of(plotted) and str(Game.notepad.grid) == Game.grid_of(plotted), "map records the endpoint grid to the handboard and operating draft")
+	_check(is_equal_approx(float(Game.notepad.range), plotted.length()), "map records the measured line's distance")
 
 	# --- One full strike ---
 	Game.rng.seed = 1
@@ -115,18 +126,17 @@ func _run() -> void:
 		centre += unit.en
 	centre /= Game.targets.size()
 	Game.set_card_grid(Game.grid_of(centre))
-	main._use_station({"id": "card_printer"})
-	_check(Game.has_current_printed_card() and not Game.card_carried, "wall printer produces a physical AIR card")
-	await _frames(18)
+	main._use_station({"id": "card_print"})
+	_check(Game.has_current_printed_card() and Game.card_mount == "printer", "card table produces a physical reference snapshot")
+	main.tower._process(0.3)
 	var tray_card: Node3D = main.tower.get("_printed_card")
-	_check(tray_card != null and tray_card.visible, "printed AIR card is visible in the output tray")
-	main._use_station({"id": "card_printer"})
-	_check(Game.card_carried, "clicking printer tray takes the card")
+	_check(tray_card != null and tray_card.visible, "printed data card is visible in the output tray")
+	main._use_station({"id": "card_take"})
+	_check(Game.card_carried, "collecting the output takes the physical card")
+	map.card_button.pressed.emit()
+	_check(Game.card_mount == "map" and not Game.card_carried, "the optional reference can be pinned beside the plotting chart")
 	main.set_mode("radio")
-	(main.views.radio as RadioView).clip_button.pressed.emit()
-	_check(Game.card_inserted and not Game.card_carried, "radio card clip accepts the carried card")
-	while str(Game.card.flight) != "dive_bomber":
-		Game.cycle_flight()
+	_check(not Game.card_inserted and Game.card_mount == "map", "no physical reference card is attached to the radio")
 	Game.cycle_heading(2)
 	_check(int(Game.card.heading) == 90, "heading cycles to 090")
 
@@ -139,7 +149,9 @@ func _run() -> void:
 	radio.select_set(radio.target_set)
 	radio.set_mode(radio.target_mode)
 	radio.set_frequency(radio.target_freq)
-	_check(radio.transmit_card(), "tuned radio transmits")
+	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "tuning the original AIR channel selects the dive bomber")
+	_check(radio.transmit_card() and not Game.card_inserted, "correct contact transmits manual target settings with no card on the radio")
+	_check(str(radio.pending.flight) == "dive_bomber", "the tuned contact is the aircraft actually called")
 	_check(Game.transmissions == 1, "transmission is counted")
 	Game.tick(Radio.SEND_TIME + 0.1)
 	_check(radio.phase == Radio.Phase.READBACK, "pilot reads back")
@@ -184,6 +196,20 @@ func _run() -> void:
 		main.start_mission(i)
 		await _frames(3)
 		_check(Game.running and not Game.targets.is_empty(), "mission %d starts" % (i + 1))
+		_check(Game.notepad.is_empty() and Game.recorded_entries.is_empty() and Game.card_mount == "", "mission %d clears notes and physical reference state" % (i + 1))
+		_check(not Game.mission.air_nets.is_empty(), "mission %d lists aircraft channels" % (i + 1))
+	main.queue_free()
+	await _frames(2)
+
+
+func _map_click(map: MapView, en: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = map.point_for_en(en)
+	map.handle_mouse(press)
+	press.pressed = false
+	map.handle_mouse(press)
 
 
 func _test_static_batch() -> void:

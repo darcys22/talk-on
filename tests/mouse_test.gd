@@ -1,23 +1,23 @@
 extends Node
-## Real viewport pointer regression: no signals or station handlers are invoked
-## directly. Run: godot --headless --path . res://tests/mouse_test.tscn
+## Real player-camera rays -> physical surfaces -> native viewport controls.
+## No station handler or button signal is invoked directly.
 
 var _failures: PackedStringArray = []
 var _main: Node
 var _pointer := Vector2.ZERO
-var _original_muted := false
-var _original_accumulated := true
+var _muted := false
+var _accumulated := true
 
 
 func _ready() -> void:
-	_original_muted = Sound.is_muted()
-	_original_accumulated = Input.use_accumulated_input
+	_muted = Sound.is_muted()
+	_accumulated = Input.use_accumulated_input
 	Input.use_accumulated_input = false
 	get_window().size = Vector2i(1440, 900)
 	get_window().content_scale_size = Vector2i(1440, 900)
 	await _run()
-	Sound.set_muted(_original_muted)
-	Input.use_accumulated_input = _original_accumulated
+	Sound.set_muted(_muted)
+	Input.use_accumulated_input = _accumulated
 	await Sound.shutdown()
 	if _failures.is_empty():
 		print("MOUSE TEST PASSED")
@@ -35,9 +35,8 @@ func _check(condition: bool, description: String) -> bool:
 	return condition
 
 
-func _frames(count: int = 2) -> void:
+func _frames(count: int = 3) -> void:
 	for frame in count:
-		# Only the radio's explicit manual ticks advance this test's clock.
 		Game.paused = true
 		if _main != null:
 			_main.player.active = false
@@ -48,225 +47,251 @@ func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	await _frames(4)
-	_check(_main.mode == "title", "real main starts at the title")
 	await _click_control(_main.views.title.find_child("StartButton", true, false))
-	if not _check(_main.mode == "walk" and Game.running, "actual title button receives pointer click and starts mission"):
+	if not _check(_main.mode == "walk" and Game.running, "native title button starts the real mission"):
 		return
 	Sound.set_muted(true)
 	_main.valley.set_process(false)
-	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "walking starts with a visible pointer")
-
-	# World equipment must receive unhandled clicks through the full-screen HUD.
-	await _click_world_station("map", Vector3(0, Tower.FLOOR_Y, 1.5))
-	_check(_main.mode == "map", "world plotting table click passes through HUD into main")
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "pointer remains visible during play")
+	_check(get_viewport().get_camera_3d() == _main.player.camera, "room uses the single player camera")
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
+	_check(_main.mode == "walk", "map focus changes physical pose without a fullscreen mode")
+	_check(_main.views.map.get_viewport() == _main.surfaces.map.viewport, "map controls render on the world surface")
 	var map: MapView = _main.views.map
-	var target := Vector2(510, 1020)
-	await _click_at(map.point_for_en(target))
-	_check(map._plot().distance_to(target) < 6.0, "chart surface receives real pointer input and moves the pin")
-	_check(str(Game.card.grid).is_empty(), "moving pin alone does not commit its grid")
-	await _click_control(map.plot_button)
-	_check(str(Game.card.grid) == Game.grid_of(map._plot()), "actual pencil button commits the plotted grid")
-	await _click_text(map, "STEP AWAY")
-	_check(_main.mode == "walk", "actual station leave button returns to room")
+	await _surface_click("map", map.point_for_en(Vector2.ZERO))
+	await _surface_click("map", map.point_for_en(Vector2(510, 1020)))
+	_check(map.lines.size() == 1, "two actual world-paper clicks draw a measured line")
+	_check(not Game.notepad.has("grid"), "drawing alone does not write observations")
+	await _surface_control("map", map.plot_button)
+	_check(str(Game.notepad.get("grid", "")) == "251-152", "RECORD GRID writes the line endpoint onto the handboard")
+	_check(absf(float(Game.notepad.get("range", 0)) - Vector2(510, 1020).length()) < 1, "line distance is recorded in metres")
+	_check(absf(float(Game.notepad.get("bearing", 0)) - 26.565) < 0.1, "line bearing is recorded from its two coordinates")
+	var records_before: int = Game.recorded_entries.size()
+	await _surface_click("map", map.point_for_en(Vector2(510, 1020)))
+	_check(Game.recorded_entries.size() == records_before + 1, "clicking an existing endpoint writes a new observation")
+	await _surface_control("map", map.new_line_button)
+	await _surface_click("map", map.point_for_en(Vector2(-600, 1500)))
+	await _surface_click("map", map.point_for_en(Vector2(900, 1700)))
+	_check(map.lines.size() == 2, "multiple plotted lines remain on the paper")
+	records_before = Game.recorded_entries.size()
+	await _surface_click("map", map.point_for_en(Vector2(900, 1700)), MOUSE_BUTTON_RIGHT)
+	_check(map.lines.size() == 1, "right-clicking a world-paper endpoint erases its line")
+	_check(Game.recorded_entries.size() == records_before, "erasing geometry preserves already written observations")
 
-	await _click_world_station("scope", Vector3(0, Tower.FLOOR_Y, -0.5))
-	_check(_main.mode == "scope", "world rangefinder receives pointer click")
+	# Raise the real held board; erase a row and type text through its viewport.
+	await _click_control(_main.hud.find_child("ToolHandboard", true, false))
+	_check(_main.player.handboard_raised, "HUD raises the physical handboard")
+	var handboard: HandboardView = _main.views.handboard
+	var first_id := int(Game.recorded_entries[0].id)
+	await _surface_control("handboard", handboard.entry_control(first_id), MOUSE_BUTTON_RIGHT)
+	_check(Game.recorded_entries.size() == records_before - 1, "right-click erases one recorded row through the physical paper")
+	var notes: TextEdit = handboard.find_child("FreehandNotes", true, false)
+	await _surface_control("handboard", notes)
+	await _type_text("Map correction.")
+	_check(Game.field_notes_text == "Map correction.", "world TextEdit receives actual keyboard text including shortcut letters")
+	_check(_main.player.handboard_raised and not _main.player.compass_raised, "typing M/C does not trigger tool shortcuts")
+	await _surface_control("handboard", handboard.find_child("LowerHandboardButton", true, false))
+	_check(not _main.player.handboard_raised, "on-paper lower button lowers the real board")
+
+	# The actual compass face must win over any farther map surface behind it.
+	_main.player.look_heading(26.5, -1.6)
+	await _click_control(_main.hud.find_child("ToolCompass", true, false))
+	_check(_main.player.compass_raised, "HUD raises the physical compass")
+	await _click_at(_main.player.camera.unproject_position(_main.player.compass_position()))
+	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 26.5), "clicking the real compass face records its bearing")
+	await _click_control(_main.hud.find_child("ToolCompass", true, false))
+	_main.focus_station("scope")
+	await _frames()
 	var scope: ScopeView = _main.views.scope
-	scope.yaw = 26.5
-	scope.pitch = -1.6
-	scope.drum = 1140.0
-	await _click_control(scope.note_button)
-	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1140.0), "actual range note button writes a reading")
-	_check(not Game.notepad.has("bearing"), "scope never records the compass bearing itself")
-	await _click_text(scope, "COMPASS")
-	_check(_main.mode == "compass", "scope compass button opens the handheld instrument")
-	await _click_text(_main.views.compass, "WRITE BEARING ON HANDBOARD")
-	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 26.5), "actual compass write button copies its bearing")
-	await _click_text(_main.views.compass, "LOWER COMPASS")
-	_check(_main.mode == "scope", "lowering the compass restores the rangefinder")
-	await _click_text(scope, "HAND BOARD")
-	_check(_main.mode == "handboard", "scope handboard button opens the worksheet")
-	var notes: TextEdit = _find_text_edit(_main.views.handboard)
-	await _click_control(notes)
-	await _type_text("Check grid.")
-	_check(Game.field_notes_text == "Check grid.", "worksheet accepts actual clicked keyboard text input")
-	await _click_text(_main.views.handboard, "LOWER HANDBOARD")
-	_check(_main.mode == "scope", "lowering the worksheet restores the rangefinder")
-	await _click_text(scope, "STEP AWAY")
-	await _click_text(_main.hud, "HANDBOARD")
-	_check(_main.mode == "handboard", "walk HUD handboard tool receives its pointer click")
-	await _click_text(_main.views.handboard, "LOWER HANDBOARD")
-	_check(_main.mode == "walk", "HUD-opened worksheet returns to walking")
+	scope.drum = 1140
+	await _surface_control("scope", scope.note_button)
+	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1140), "rangefinder instrument button writes range in-world")
+	scope.yaw = 41.5
+	await _frames()
+	await _click_at(_main.player.camera.unproject_position(_main.get("_optic_compass").global_position))
+	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 41.5), "mounted rangefinder compass records optical yaw rather than body heading")
+	_check(get_viewport().get_camera_3d() == _main.player.camera, "scope interaction keeps the same player camera")
 
-	# Read, print, take and attach the real physical AIR card using world clicks.
-	await _click_world_station("frequency_note", Vector3(-2.05, Tower.FLOOR_Y, 1.65))
-	_check(is_equal_approx(float(Game.notepad.get("frequency", 0)), float(Game.mission.frequency)), "clicking printed AIR line copies frequency")
-	await _click_world_station("card_printer", Vector3(-2.05, Tower.FLOOR_Y, 1.2))
-	_check(Game.has_current_printed_card() and not Game.card_carried, "world printer click produces the prepared paper card")
-	await _click_world_station("card_printer", Vector3(-2.05, Tower.FLOOR_Y, 1.2))
-	_check(Game.card_carried, "second world printer click takes its card")
-	var initial_frequency: float = Game.radio.freq
-	await _click_world_station("radio", Vector3(0, Tower.FLOOR_Y, 1.2))
-	_check(_main.mode == "radio", "world radio click passes through HUD and opens the panel")
-	_check(is_equal_approx(Game.radio.freq, initial_frequency), "opening radio does not tune it")
+	# AIR frequency and the two dedicated card-table actions are world hotspots.
+	await _world_hotspot("frequency_note")
+	_check(is_equal_approx(float(Game.notepad.get("frequency", 0)), float(Game.mission.frequency)), "printed AIR frequency can be clicked directly")
+	await _world_hotspot("card_print")
+	_check(Game.has_reference_card() and Game.card_mount == "printer", "dedicated print control produces a paper reference")
+	await _world_hotspot("card_take")
+	_check(Game.card_carried, "separate card-table pickup hotspot takes the paper")
+	_main.focus_station("map")
+	await _frames()
+	await _surface_control("map", map.card_button)
+	_check(Game.card_mount == "map", "optional carried card can be pinned beside the map")
+	await _surface_control("map", map.card_button)
+	_check(Game.card_carried, "pinned map card can be taken again")
+
+	# Card-free manual radio operation; all tuning is actual pointer input.
+	_main.focus_station("radio")
+	await _frames()
 	var radio_view: RadioView = _main.views.radio
-	await _click_control(radio_view.clip_button)
-	_check(Game.card_inserted and not Game.card_carried, "actual radio clip button accepts the carried card")
-	_check(is_equal_approx(Game.radio.freq, initial_frequency), "clipping paper does not automatically tune the radio")
-
-	# Each tuning event passes through the GUI to main's station event routing.
-	await _click_text(radio_view, "UHF")
-	_check(Game.radio.active_set == "UHF", "actual set tab changes the active independent receiver")
+	var initial: float = Game.radio.freq
+	_check(not Game.card_inserted, "no reference card is attached to the radio")
+	var grid_input: LineEdit = radio_view.get("grid_input")
+	if not _check(grid_input != null, "radio exposes its manual grid field"):
+		return
+	await _surface_control("radio", grid_input)
+	await _key(KEY_A, true)
+	await _type_text("251-152")
+	await _key(KEY_ENTER)
+	_check(str(Game.card.grid) == "251-152", "manual radio grid field accepts typed coordinates")
+	_check(is_equal_approx(Game.radio.freq, initial), "entering a grid or carrying paper never tunes the radio")
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE))
+	_check(Game.radio.active_set == "UHF", "physical type cog selects the next receiver")
 	var before: float = Game.radio.freq
-	await _wheel_at(radio_view.viewport_point(RadioView.TUNE_CENTRE), 1)
-	_check(is_equal_approx(Game.radio.freq, before + 0.125), "coarse mouse wheel moves five UHF channels")
-	await _click_control(radio_view.fine_button)
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
+	_check(is_equal_approx(Game.radio.freq, before + 0.125), "coarse wheel moves five channels through the surface")
+	await _surface_control("radio", radio_view.fine_button)
 	before = Game.radio.freq
-	await _wheel_at(radio_view.viewport_point(RadioView.TUNE_CENTRE), 1)
-	_check(is_equal_approx(Game.radio.freq, before + 0.025), "clickable fine switch makes mouse wheel move one channel")
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
+	_check(is_equal_approx(Game.radio.freq, before + 0.025), "fine switch gives one channel per wheel step")
 	before = Game.radio.freq
-	var knob: Vector2 = radio_view.viewport_point(RadioView.TUNE_CENTRE)
-	await _drag_pointer(knob, knob + Vector2(50, 0) * radio_view.frame.scale.x)
-	_check(Game.radio.freq > before and Game.radio.freq <= before + 0.275, "real left-drag on tuning wheel changes frequency in fine channels")
+	await _surface_drag("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE), radio_view.viewport_point(RadioView.TUNE_CENTRE + Vector2(50, 0)))
+	_check(Game.radio.freq > before, "physical tuning knob responds to a left drag")
 	var saved_uhf: float = Game.radio.freq
-	await _click_text(radio_view, "VHF")
-	_check(Game.radio.active_set == "VHF" and is_equal_approx(Game.radio.freq, initial_frequency), "VHF selection preserves its own manually tuned frequency")
-	await _click_text(radio_view, "UHF")
-	_check(is_equal_approx(Game.radio.freq, saved_uhf), "UHF selection restores its independent tuning")
-	await _click_text(radio_view, "VHF")
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
+	_check(is_equal_approx(Game.radio.freq, initial), "switching sets preserves their independent tuning")
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE))
+	_check(is_equal_approx(Game.radio.freq, saved_uhf), "UHF restores the player's chosen frequency")
+	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
+	await _surface_drag("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), radio_view.viewport_point(RadioView.TYPE_CENTRE + Vector2(32, 0)))
+	_check(Game.radio.active_set != "VHF", "physical type cog also responds to left drag")
+	for detent in 5:
+		if Game.radio.active_set == "VHF": break
+		await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
 	for channel in 14:
-		await _wheel_at(radio_view.viewport_point(RadioView.TUNE_CENTRE), 1)
-	_check(is_equal_approx(Game.radio.freq, 124.350), "player can reach printed AIR frequency with mouse controls alone")
-	await _click_control(radio_view.generator_button)
-	_check(Game.radio.generator_on, "actual generator switch starts the set")
+		await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
+	_check(is_equal_approx(Game.radio.freq, 124.350), "mouse alone can tune the printed AIR channel")
+	await _surface_control("radio", radio_view.generator_button)
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
-	await _click_control(radio_view.flight_button)
-	_check(not str(Game.card.flight).is_empty(), "actual flight selector chooses an available aircraft")
-	var heading_from := radio_view.viewport_point(RadioView.HEADING_CENTRE + Vector2(0, -50))
-	var heading_to := radio_view.viewport_point(RadioView.HEADING_CENTRE + Vector2(50, 0))
-	await _drag_pointer(heading_from, heading_to)
-	_check(int(Game.card.heading) == 90, "actual heading dial drag selects an easterly run-in")
-	await _click_control(radio_view.transmit_button)
-	_check(Game.radio.phase == Radio.Phase.SENDING, "actual handset button transmits the prepared card")
+	_check(str(Game.card.flight) == "dive_bomber", "tuning the printed net contacts its aircraft")
+	await _surface_control("radio", radio_view.transmit_button)
+	_check(Game.radio.phase == Radio.Phase.SENDING, "physical handset transmits without an attached data card")
 	Game.radio.tick(Radio.SEND_TIME + 0.1)
 	await _frames()
-	_check(Game.radio.phase == Radio.Phase.READBACK, "manual test clock reaches pilot readback")
-	Game.note_range(1150.0)
+	await _surface_control("radio", radio_view.repeat_button)
+	_check(Game.radio.phase == Radio.Phase.SENDING, "SAY AGAIN remains clickable beside the lowered handboard")
+	Game.radio.tick(Radio.SEND_TIME + 0.1)
 	await _frames()
-	_check(not Game.card_inserted, "editing next-call notes invalidates the old paper attachment")
-	_check(radio_view.confirm_button.is_visible_in_tree() and radio_view.repeat_button.is_visible_in_tree(), "pending readback keeps mouse controls after draft paper is invalidated")
-	await _click_control(radio_view.confirm_button)
-	_check(Game.radio.phase == Radio.Phase.INBOUND, "actual correct button accepts the readback")
+	await _surface_control("radio", radio_view.confirm_button)
+	_check(Game.radio.phase == Radio.Phase.INBOUND, "physical readback control confirms the call")
 	Game.radio.tick(maxf(Game.radio.timer - Radio.RUN_IN_TIME + 0.1, 0.1))
 	await _frames()
-	await _click_control(radio_view.clear_button)
-	_check(Game.radio.cleared, "actual clearance lever button clears the run-in")
-	await _click_control(radio_view.abort_button)
-	_check(Game.radio.phase == Radio.Phase.IDLE, "actual abort button cancels the sortie")
-
-
-func _click_world_station(station_id: String, player_at: Vector3) -> void:
-	if _main.mode != "walk":
-		_failures.append("world click attempted outside walk: " + station_id)
-		return
-	var station: Dictionary = {}
-	for candidate: Dictionary in _main.tower.stations:
-		if str(candidate.id) == station_id:
-			station = candidate
-			break
-	if not _check(not station.is_empty(), "world station exists: " + station_id):
-		return
-	_main.player.position = player_at
-	_main.player.rotation = Vector3.ZERO
-	_main.player.camera.look_at(station.pos)
-	_main.player.camera.make_current()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _surface_control("radio", radio_view.clear_button)
+	_check(Game.radio.cleared, "physical clearance control clears the run-in")
+	await _surface_control("radio", radio_view.abort_button)
+	_check(Game.radio.phase == Radio.Phase.IDLE, "physical abort control remains usable")
+	_main.focus_station("map")
 	await _frames()
-	await _click_at(_main.player.camera.unproject_position(station.pos))
+	var saved_count := map.lines.size()
+	var saved_rotation: float = _main.player.rotation.y
+	var drag_from: Vector2 = _main.surfaces.map.viewport_point_on_screen(_main.player.camera, map.point_for_en(Vector2(510, 1020)))
+	_move(drag_from)
+	_main.player.active = true
+	_button(drag_from, MOUSE_BUTTON_RIGHT, true)
+	_move(drag_from + Vector2(40, 0), MOUSE_BUTTON_MASK_RIGHT)
+	_button(drag_from + Vector2(40, 0), MOUSE_BUTTON_RIGHT, false)
+	await _frames()
+	_check(not is_equal_approx(_main.player.rotation.y, saved_rotation), "right-drag turns the player while keeping the pointer visible")
+	_check(map.lines.size() == saved_count, "right-drag over a plotted line does not erase it as a click")
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _main.mode == "walk", "all interaction finishes in the room with visible pointer")
 
 
-func _click_text(parent: Node, value: String) -> void:
-	var button := _find_button(parent, value)
-	if _check(button != null, "visible button exists: " + value):
-		await _click_control(button)
+func _world_hotspot(station_id: String) -> void:
+	for station: Dictionary in _main.tower.stations:
+		if str(station.id) == station_id:
+			_main.player.focus_at(Vector3(station.pos.x, Tower.FLOOR_Y, station.pos.z - 1.1), station.pos)
+			await _frames()
+			await _click_at(_main.player.camera.unproject_position(station.pos))
+			return
+	_failures.append("world hotspot missing: " + station_id)
 
 
-func _find_button(parent: Node, value: String) -> Button:
-	if parent is Button and parent.text == value and parent.is_visible_in_tree():
-		return parent
-	for child in parent.get_children():
-		var found := _find_button(child, value)
-		if found != null:
-			return found
-	return null
+func _surface_control(id: String, control: Control, button: int = MOUSE_BUTTON_LEFT) -> void:
+	if not _check(control != null and control.is_visible_in_tree(), "surface control exists on " + id):
+		return
+	await _surface_click(id, control.get_global_transform_with_canvas() * (control.size * 0.5), button)
 
 
-func _find_text_edit(parent: Node) -> TextEdit:
-	if parent is TextEdit:
-		return parent
-	for child in parent.get_children():
-		var found := _find_text_edit(child)
-		if found != null:
-			return found
-	return null
+func _surface_click(id: String, point: Vector2, button: int = MOUSE_BUTTON_LEFT) -> void:
+	await _click_at(_main.surfaces[id].viewport_point_on_screen(_main.player.camera, point), button)
+
+
+func _surface_wheel(id: String, point: Vector2, direction: int = 1) -> void:
+	await _click_at(_main.surfaces[id].viewport_point_on_screen(_main.player.camera, point), MOUSE_BUTTON_WHEEL_UP if direction > 0 else MOUSE_BUTTON_WHEEL_DOWN)
+
+
+func _surface_drag(id: String, from: Vector2, to: Vector2) -> void:
+	var surface: WorldSurface = _main.surfaces[id]
+	var first := surface.viewport_point_on_screen(_main.player.camera, from)
+	var last := surface.viewport_point_on_screen(_main.player.camera, to)
+	_move(first)
+	_button(first, MOUSE_BUTTON_LEFT, true)
+	_move(last, MOUSE_BUTTON_MASK_LEFT)
+	_button(last, MOUSE_BUTTON_LEFT, false)
+	await _frames()
 
 
 func _click_control(control: Control) -> void:
-	if not _check(control != null and control.is_visible_in_tree(), "pointer target is a visible control"):
-		return
-	await _click_at(control.get_global_transform_with_canvas() * (control.size * 0.5))
+	if _check(control != null, "HUD/menu control exists"):
+		await _click_at(control.get_global_transform_with_canvas() * (control.size * 0.5))
 
 
-func _click_at(position: Vector2) -> void:
-	_move_pointer(position)
-	_button_event(position, MOUSE_BUTTON_LEFT, true)
-	_button_event(position, MOUSE_BUTTON_LEFT, false)
+func _click_at(point: Vector2, button: int = MOUSE_BUTTON_LEFT) -> void:
+	_move(point)
+	_button(point, button, true)
+	_button(point, button, false)
 	await _frames()
 
 
-func _wheel_at(position: Vector2, direction: int) -> void:
-	_move_pointer(position)
-	var wheel := MOUSE_BUTTON_WHEEL_UP if direction > 0 else MOUSE_BUTTON_WHEEL_DOWN
-	_button_event(position, wheel, true)
-	_button_event(position, wheel, false)
-	await _frames()
+func _move(point: Vector2, mask: int = 0) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	event.global_position = point
+	event.relative = point - _pointer
+	event.button_mask = mask
+	_pointer = point
+	Input.parse_input_event(event)
 
 
-func _drag_pointer(from: Vector2, to: Vector2) -> void:
-	_move_pointer(from)
-	_button_event(from, MOUSE_BUTTON_LEFT, true)
-	_move_pointer(to, MOUSE_BUTTON_MASK_LEFT)
-	_button_event(to, MOUSE_BUTTON_LEFT, false)
-	await _frames()
-
-
-func _move_pointer(position: Vector2, mask: int = 0) -> void:
-	var motion := InputEventMouseMotion.new()
-	motion.position = position
-	motion.global_position = position
-	motion.relative = position - _pointer
-	motion.button_mask = mask
-	_pointer = position
-	Input.parse_input_event(motion)
-
-
-func _button_event(position: Vector2, index: int, pressed: bool) -> void:
-	var button := InputEventMouseButton.new()
-	button.position = position
-	button.global_position = position
-	button.button_index = index
-	button.pressed = pressed
-	button.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed and index == MOUSE_BUTTON_LEFT else 0
-	Input.parse_input_event(button)
+func _button(point: Vector2, index: int, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = point
+	event.button_index = index
+	event.pressed = pressed
+	event.button_mask = (MOUSE_BUTTON_MASK_LEFT if index == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT if index == MOUSE_BUTTON_RIGHT else 0) if pressed else 0
+	Input.parse_input_event(event)
 
 
 func _type_text(value: String) -> void:
 	for character in value:
-		var key := InputEventKey.new()
-		key.unicode = character.unicode_at(0)
-		key.pressed = true
-		Input.parse_input_event(key)
-		key = key.duplicate()
-		key.pressed = false
-		Input.parse_input_event(key)
+		var event := InputEventKey.new()
+		event.unicode = character.unicode_at(0)
+		event.keycode = character.to_upper().unicode_at(0)
+		event.physical_keycode = event.keycode
+		event.pressed = true
+		Input.parse_input_event(event)
+		event = event.duplicate()
+		event.pressed = false
+		Input.parse_input_event(event)
+	await _frames()
+
+
+func _key(code: int, command: bool = false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.ctrl_pressed = command and OS.get_name() != "macOS"
+	event.meta_pressed = command and OS.get_name() == "macOS"
+	event.pressed = true
+	Input.parse_input_event(event)
+	event = event.duplicate()
+	event.pressed = false
+	Input.parse_input_event(event)
 	await _frames()

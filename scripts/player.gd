@@ -3,8 +3,11 @@ extends Node3D
 ## First-person body. The room is small and has no physics: the player is
 ## simply kept inside the walls.
 
+signal walked
+
 const SPEED := 2.5
-const BOUND := 2.4
+const BOUND_X := 4.15
+const BOUND_Z := 3.65
 const EYE_HEIGHT := 1.6
 const FOV_NORMAL := 70.0
 const FOV_BINOCULARS := 12.0
@@ -14,6 +17,11 @@ var camera: Camera3D
 var active := false
 var binoculars := false
 var tool_mode := "title"
+var compass_raised := false
+var handboard_raised := false
+var text_entry_active := false
+var focus_fov := FOV_NORMAL
+var handboard_surface_anchor: Node3D
 
 var _pitch := 0.0
 var _shake := 0.0
@@ -21,29 +29,19 @@ var _compass_rig: Node3D
 var _compass_needle: Node3D
 var _compass_card: Node3D
 var _handboard_rig: Node3D
-var _handboard_text: Label3D
 
 
 func _ready() -> void:
-	_compass_rig = _load_tool("res://assets/models/compass.glb", Vector3(0, -0.01, -0.38), Vector3(62, 0, 0))
+	_compass_rig = _load_tool("res://assets/models/compass.glb", Vector3(-0.25, 0.01, -0.60), Vector3(62, 0, 0))
 	if _compass_rig != null:
 		_compass_needle = _compass_rig.find_child("CompassNeedle", true, false) as Node3D
 		_compass_card = _compass_rig.find_child("CompassCard", true, false) as Node3D
-	_handboard_rig = _load_tool("res://assets/models/handboard.glb", Vector3(-0.34, -0.32, -0.59), Vector3(58, 0, -8))
-	if _handboard_rig != null:
-		var anchor := _handboard_rig.find_child("NoteTextAnchor", true, false) as Node3D
-		_handboard_text = Label3D.new()
-		_handboard_text.font_size = 28
-		_handboard_text.pixel_size = 0.0003
-		_handboard_text.outline_size = 0
-		_handboard_text.modulate = Color("253331")
-		_handboard_text.rotation_degrees.x = -90
-		(anchor if anchor != null else _handboard_rig).add_child(_handboard_text)
-		if anchor == null:
-			_handboard_text.position = Vector3(0, 0.02, 0)
-	Game.notepad_changed.connect(_refresh_handboard)
-	Game.card_changed.connect(_refresh_handboard)
-	_refresh_handboard()
+	_handboard_rig = _load_tool("res://assets/models/handboard.glb", Vector3(0.29, -0.10, -0.74), Vector3(62, 0, 0))
+	handboard_surface_anchor = Node3D.new()
+	handboard_surface_anchor.name = "WritablePaper"
+	handboard_surface_anchor.position = Vector3(0, 0.0105, 0.008)
+	handboard_surface_anchor.rotation_degrees.x = -90
+	_handboard_rig.add_child(handboard_surface_anchor)
 
 
 func _load_tool(path: String, at: Vector3, angles: Vector3) -> Node3D:
@@ -76,19 +74,33 @@ func _set_tool_layer(node: Node) -> void:
 		_set_tool_layer(child)
 
 
-func _refresh_handboard() -> void:
-	if _handboard_text == null:
-		return
-	var notes: Dictionary = Game.notepad
-	var lines: PackedStringArray = ["TOWER NINE / FIELD NOTES", "-----------------------"]
-	lines.append("BRG  %05.1f" % float(notes.bearing) if notes.has("bearing") else "BRG  --")
-	lines.append("RNG  %d m" % int(notes.range) if notes.has("range") else "RNG  --")
-	lines.append("AIR  %s" % str(notes.get("radio_set", "--")))
-	lines.append("FREQ %.3f" % float(notes.frequency) if notes.has("frequency") else "FREQ --")
-	lines.append("GRID %s" % str(Game.card.get("grid", "--")))
-	lines.append("")
-	lines.append(Game.field_notes_text.left(150))
-	_handboard_text.text = "\n".join(lines)
+func compass_position() -> Vector3:
+	return _compass_rig.global_position
+
+
+func reset_post() -> void:
+	position = Vector3(0, Tower.FLOOR_Y, 2.0)
+	camera.position.y = EYE_HEIGHT
+	look_heading(0, 0)
+	compass_raised = false
+	handboard_raised = false
+	focus_fov = FOV_NORMAL
+	camera.fov = FOV_NORMAL
+
+
+func focus_at(at: Vector3, target: Vector3, fov: float = FOV_NORMAL) -> void:
+	position = at
+	position.y = Tower.FLOOR_Y
+	camera.position.y = EYE_HEIGHT + at.y - Tower.FLOOR_Y
+	var direction := target - camera.global_position
+	look_heading(rad_to_deg(atan2(direction.x, -direction.z)), rad_to_deg(asin(direction.normalized().y)))
+	focus_fov = fov
+	camera.fov = fov
+
+
+func leave_focus() -> void:
+	camera.position.y = EYE_HEIGHT
+	focus_fov = FOV_NORMAL
 
 
 func look_heading(bearing_deg: float, pitch_deg: float = 0.0) -> void:
@@ -123,13 +135,14 @@ func shake(strength: float) -> void:
 
 func _process(delta: float) -> void:
 	if _compass_rig != null:
-		_compass_rig.visible = tool_mode == "compass"
+		_compass_rig.visible = tool_mode == "walk" and compass_raised and not binoculars
 		if _compass_needle != null:
 			_compass_needle.rotation.y = lerp_angle(_compass_needle.rotation.y, -rotation.y, minf(delta * 7, 1))
 		if _compass_card != null:
 			_compass_card.rotation.y = _compass_needle.rotation.y if _compass_needle != null else -rotation.y
 	if _handboard_rig != null:
 		_handboard_rig.visible = tool_mode == "walk" and not binoculars
+		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.44, -0.08, -0.66)
 	if _shake > 0.001:
 		camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.05
 		camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.05
@@ -138,13 +151,11 @@ func _process(delta: float) -> void:
 		camera.h_offset = 0.0
 		camera.v_offset = 0.0
 
-	binoculars = active and (
-		Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-		or Input.is_physical_key_pressed(KEY_B))
-	var target_fov := FOV_BINOCULARS if binoculars else FOV_NORMAL
+	binoculars = active and not text_entry_active and Input.is_physical_key_pressed(KEY_B)
+	var target_fov := FOV_BINOCULARS if binoculars else focus_fov
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 12.0, 1.0))
 
-	if not active:
+	if not active or text_entry_active:
 		return
 	var move := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W):
@@ -156,6 +167,8 @@ func _process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_D):
 		move.x += 1.0
 	if move != Vector3.ZERO:
+		leave_focus()
 		var step := (global_transform.basis * move.normalized()) * SPEED * delta
-		position.x = clampf(position.x + step.x, -BOUND, BOUND)
-		position.z = clampf(position.z + step.z, -BOUND, BOUND)
+		position.x = clampf(position.x + step.x, -BOUND_X, BOUND_X)
+		position.z = clampf(position.z + step.z, -BOUND_Z, BOUND_Z)
+		walked.emit()

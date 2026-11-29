@@ -6,6 +6,10 @@
     "frequency": 124.350,
     "radio_set": "VHF",
     "radio_mode": "AM",
+    "air_nets": [
+      {"flight": "dive_bomber", "set_id": "VHF", "frequency": 124.350, "mode": "AM"},
+      {"flight": "fighter", "set_id": "VHF", "frequency": 128.600, "mode": "AM"}
+    ],
     "ground_frequency": 47.3,
     "tuning_tolerance": 0.0125,
     "wind": {"from": 240, "speed": 3},
@@ -35,6 +39,11 @@
     "frequency": 251.500,
     "radio_set": "UHF",
     "radio_mode": "AM",
+    "air_nets": [
+      {"flight": "rocket", "set_id": "UHF", "frequency": 251.500, "mode": "AM"},
+      {"flight": "dive_bomber", "set_id": "VHF", "frequency": 130.450, "mode": "AM"},
+      {"flight": "level_bomber", "set_id": "UHF", "frequency": 263.750, "mode": "AM"}
+    ],
     "ground_frequency": 52.8,
     "tuning_tolerance": 0.0125,
     "wind": {"from": 300, "speed": 7},
@@ -63,6 +72,10 @@
     "frequency": 132.800,
     "radio_set": "VHF",
     "radio_mode": "AM",
+    "air_nets": [
+      {"flight": "fighter", "set_id": "VHF", "frequency": 132.800, "mode": "AM"},
+      {"flight": "rocket", "set_id": "UHF", "frequency": 257.800, "mode": "AM"}
+    ],
     "ground_frequency": 38.6,
     "tuning_tolerance": 0.0125,
     "wind": {"from": 90, "speed": 10},

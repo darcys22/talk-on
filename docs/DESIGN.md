@@ -7,8 +7,8 @@ Short version of the design doc, kept next to the code.
 1. **The procedure is the game.** One strike takes eight to ten manual
    steps. Nothing is automated, and skipping a step has a visible cost.
 2. **Everything has a physical source.** Measurements live on instruments,
-   handwritten notes, printed cards and radio displays. Small tool buttons
-   and station overlays currently make those objects usable with a mouse.
+   handwritten notes, printed cards and radio displays. Controls live on the
+   3D equipment. A persistent pointer operates them; right-drag looks around.
 3. **You never leave the room.** The tower is the only set. The war is
    something you see through glass and hear through a headset.
 4. **Slow machines create planning.** The radio warms up, aircraft take
@@ -26,9 +26,11 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 2. Find the target (binoculars, then the tripod scope).
 3. Copy the compass bearing and rangefinder distance to the handboard.
 4. Read the air (wind vane, anemometer, light).
-5. Choose aircraft and weapon (tasking board).
-6. Plot the grid, print a strike card, take it and clip it to the radio.
-7. Select the AIR set and mode, manually tune it, raise the pilot and read the card.
+5. Read the available flight channels on the wall orders.
+6. Measure a start-to-end line on the map and record its readings. Optionally
+   print a reference card at the separate card table and pin it to equipment.
+7. Turn the radio type cog and tune the desired flight's working channel.
+   Enter the grid, heading and mark directly on the radio; a card is optional.
 8. Check the readback.
 9. Mark and clear, or abort.
 10. Assess and correct.
@@ -43,14 +45,14 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 | Design element | In the prototype | Still to build |
 | --- | --- | --- |
-| Tower room | Imported textured Blender room/equipment, practical lighting, live wall papers | Mechanical control animations and more environmental detail |
-| Binoculars | Hold right mouse | Sway, focus |
-| Scope and rangefinder | Mouse traversal/range drum, split-line indicator, distance notes | True split-image optics and animated physical cranks |
-| Compass and handboard | Imported compass/needle, separately copied readings, editable field notes | Pencil animation and richer handwritten presentation |
-| Map table | Mouse pin/protractor/range, draft grid, physical printer output | Grease pencil marks, ruler, wipe |
-| Wind | Wall dials with needle wobble | Gusts, cloud base, daylight |
-| Radio | Five independent AM/FM/HF sets, manual tuning, generator/warm-up, volume/squelch, readback, clearance/abort | Ground-net conversations, antenna crank, valve/fuse faults, jamming |
-| Strike card | Immutable printed grid/measurements/frequency, take/clip flow; flight, heading and mark controls | Target description, friendly positions, danger-close line |
+| Tower room | 9×8m imported room, tall windows, larger wall typewriters/text, live world controls | Further mechanical animation and environmental detail |
+| Binoculars | Hold B; right mouse remains look/erase | Sway, focus |
+| Scope and rangefinder | Optical image on the real bench, traversing image/range cog, mounted magnetic compass, click readings | True split-image optics and animated physical cranks |
+| Compass and handboard | Always-visible physical notes beside equipment, click-to-record history, right-click erase, pencil text | Pencil animation and richer handwriting |
+| Map table | Arbitrary two-point lines with bearing/metres, endpoint grid copied to notes, optional pinned reference | Multiple sheets, grease-pencil colors, wipe |
+| Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
+| Radio | Five independent sets, type/frequency cogs, generator lever, signal/contact display, manually entered grid, tuned channel selects flight | Ground-net conversations, antenna/fuse faults, jamming |
+| Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Smoke | Red smoke that drifts with wind | Colours, flares at dusk |
 | Exposure | Mortar near-misses, tower knocked out | Cracked glass, cut phone line, antenna knocked off line |
@@ -72,7 +74,7 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 ## Suggested next steps in code
 
-- Animate the imported controls to follow their mouse-operated station panels.
+- Animate more imported controls alongside their interactive physical faces.
 - Add a guided first strike and test the workflow with new players.
 - Add pilot voice fragments over the existing radio/static soundscape.
 - Let the player give corrections from the smoke mark.

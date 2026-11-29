@@ -1,7 +1,8 @@
 class_name Radio
 extends RefCounted
 ## Five independent communications sets behind a shared generator.
-## AIR calls use the attached card; switching nets does not erase a flight.
+## AIR calls use the operator's manual settings; data cards are optional references.
+## Switching nets does not erase instructions already sent to a flight.
 
 enum Phase { IDLE, SENDING, READBACK, INBOUND, RUN_IN }
 
@@ -29,12 +30,13 @@ var target_set := "VHF"
 var target_mode := "AM"
 var ground_frequency := 47.3
 var tuning_tolerance := 0.0125
+var air_nets: Array[Dictionary] = []
 var phase: Phase = Phase.IDLE
 var timer := 0.0
 var pending: Dictionary = {}
 var cleared := false
 var go_arounds := 0
-var status := "Generator is off. Choose a set and prepare the AIR card."
+var status := "Generator is off. Choose a set and enter the target grid."
 
 var freq: float:
 	get:
@@ -78,12 +80,19 @@ func _reset_sets() -> void:
 		sets[target_set].receive_mode = target_mode
 
 
-func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mode: String = "AM", new_ground_frequency: float = 47.3, new_tolerance: float = 0.0125) -> void:
+func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mode: String = "AM", new_ground_frequency: float = 47.3, new_tolerance: float = 0.0125, new_air_nets: Array = []) -> void:
 	target_freq = new_target_freq
 	target_set = new_target_set if SET_DEFINITIONS.has(new_target_set) else "VHF"
 	target_mode = new_target_mode
 	ground_frequency = new_ground_frequency
 	tuning_tolerance = maxf(new_tolerance, 0.0001)
+	air_nets.clear()
+	for net: Dictionary in new_air_nets:
+		if str(net.get("flight", "")) != "" and SET_DEFINITIONS.has(str(net.get("set_id", ""))):
+			air_nets.append(net.duplicate(true))
+	if air_nets.is_empty():
+		air_nets.append({"flight": str(game.flights_left[0]) if not game.flights_left.is_empty() else "",
+			"set_id": target_set, "frequency": target_freq, "mode": target_mode})
 	_reset_sets()
 	active_set = "VHF"
 	generator_on = false
@@ -92,7 +101,8 @@ func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mo
 	pending = {}
 	cleared = false
 	go_arounds = 0
-	status = "Generator is off. Prepare and clip the AIR card."
+	status = "Generator is off. Choose a set and enter the target grid."
+	_sync_idle_contact()
 
 
 func default_mode_for(set_id: String) -> String:
@@ -104,6 +114,7 @@ func select_set(set_id: String) -> bool:
 		return false
 	active_set = set_id
 	status = "%s selected. Its tuning and controls were retained." % str(sets[set_id].name)
+	_sync_idle_contact()
 	return true
 
 
@@ -113,11 +124,13 @@ func set_mode(mode: String) -> bool:
 		status = "%s supports %s." % [sets[active_set].name, "/".join(PackedStringArray(sets[active_set].modes))]
 		return false
 	sets[active_set].mode = mode
+	_sync_idle_contact()
 	return true
 
 
 func set_volume(value: float) -> void:
 	sets[active_set].volume = clampf(value, 0.0, 1.0)
+	_sync_idle_contact()
 
 
 func toggle_squelch() -> void:
@@ -133,6 +146,7 @@ func toggle_set_power(set_id: String = "") -> void:
 	if not sets[set_id].power:
 		sets[set_id].warm = 0.0
 	status = "%s power %s." % [sets[set_id].name, "on" if sets[set_id].power else "off"]
+	_sync_idle_contact()
 
 
 func toggle_generator() -> void:
@@ -146,12 +160,14 @@ func toggle_generator() -> void:
 		status = "Generator off. AIR traffic cannot be heard."
 		game.say("RADIO", status)
 	# Pending instructions belong to the aircraft, not to this selector switch.
+	_sync_idle_contact()
 
 
 func set_frequency(value: float) -> void:
 	var definition: Dictionary = sets[active_set]
 	var channel := snappedf(value, float(definition.step))
 	sets[active_set].frequency = clampf(channel, float(definition.min), float(definition.max))
+	_sync_idle_contact()
 
 
 func tune(amount: float) -> void:
@@ -169,11 +185,59 @@ func is_ready() -> bool:
 func signal_strength() -> float:
 	if not is_ready():
 		return 0.0
-	var selected: Dictionary = sets[active_set]
-	if str(selected.mode) != str(selected.receive_mode):
+	var strength := 0.0
+	for net in air_nets:
+		if _net_available(net):
+			strength = maxf(strength, _net_signal(net))
+	if not pending.is_empty():
+		strength = maxf(strength, _net_signal({"set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency}))
+	# Ground traffic is audible on the two FM sets, but never selects an aircraft.
+	if active_set in ["FM1", "FM2"]:
+		strength = maxf(strength, _net_signal({"set_id": active_set, "mode": "FM", "frequency": ground_frequency}))
+	return strength
+
+
+func _net_signal(net: Dictionary) -> float:
+	if str(net.get("set_id", "")) != active_set or str(net.get("mode", "")) != str(sets[active_set].mode):
 		return 0.0
-	var tolerance := tuning_tolerance if active_set in ["VHF", "UHF"] else float(selected.step) * 0.5
-	return clampf(1.0 - absf(freq - float(selected.receive_frequency)) / (tolerance * 2.5), 0.0, 1.0)
+	return clampf(1.0 - absf(freq - float(net.get("frequency", 0.0))) / (tuning_tolerance * 2.5), 0.0, 1.0)
+
+
+func _net_available(net: Dictionary) -> bool:
+	return game.flights_left.has(str(net.get("flight", "")))
+
+
+func contact_data() -> Dictionary:
+	if not is_ready() or volume <= 0.01:
+		return {}
+	var candidates: Array[Dictionary] = air_nets.duplicate(true)
+	if not pending.is_empty():
+		candidates.push_front({"flight": pending.flight, "set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency})
+	for net in candidates:
+		var pending_contact := not pending.is_empty() and str(net.flight) == str(pending.flight)
+		if not _net_available(net) and not pending_contact:
+			continue
+		if absf(freq - float(net.frequency)) > tuning_tolerance or _net_signal(net) < MIN_SIGNAL:
+			continue
+		var data := net.duplicate(true)
+		var aircraft: Dictionary = game.aircraft.get(str(data.flight), {})
+		data["callsign"] = str(aircraft.get("callsign", data.flight))
+		data["name"] = str(aircraft.get("name", data.flight))
+		return data
+	return {}
+
+
+func contact_flight() -> String:
+	return str(contact_data().get("flight", ""))
+
+
+func _sync_idle_contact() -> void:
+	if phase != Phase.IDLE or game.card.is_empty():
+		return
+	var flight := contact_flight()
+	if str(game.card.get("flight", "")) != flight:
+		game.card.flight = flight
+		game.card_changed.emit()
 
 
 func callsign() -> String:
@@ -188,44 +252,44 @@ func _air_contact_problem(use_pending: bool = false) -> String:
 		return "%s is powered off." % sets[active_set].name
 	if warm < 1.0:
 		return "%s valves are still warming." % sets[active_set].name
-	var expected_set := target_set
-	var expected_mode := target_mode
-	var expected_frequency := target_freq
-	if use_pending and not pending.is_empty():
-		expected_set = str(pending.radio_set)
-		expected_mode = str(pending.mode)
-		expected_frequency = float(pending.frequency)
-	elif bool(game.card_inserted) and game.has_current_printed_card():
-		expected_set = str(game.printed_card.radio_set)
-		expected_mode = str(game.printed_card.mode)
-		expected_frequency = float(game.printed_card.frequency)
-	if expected_set != target_set or expected_mode != target_mode or absf(expected_frequency - target_freq) > tuning_tolerance:
-		return "The AIR card net/frequency does not match the printed orders."
-	if active_set != expected_set:
-		return "AIR contact is on %s. Select that set." % expected_set
-	if str(sets[active_set].mode) != expected_mode:
-		return "AIR contact requires %s mode." % expected_mode
 	if freq < float(sets[active_set].tx_min):
 		return "That VHF channel is receive-only. Transmit starts at 116.000 MHz."
 	if volume <= 0.01:
 		return "Turn up the selected set's volume to hear the flight."
-	if absf(freq - expected_frequency) > tuning_tolerance or signal_strength() < MIN_SIGNAL:
-		return "No AIR contact. Tune %s to %.3f MHz." % [expected_set, expected_frequency]
-	return ""
+	if use_pending and not pending.is_empty():
+		if active_set != str(pending.radio_set):
+			return "This flight is on %s. Select that set." % str(pending.radio_set)
+		if str(sets[active_set].mode) != str(pending.mode):
+			return "This flight requires %s mode." % str(pending.mode)
+		if absf(freq - float(pending.frequency)) > tuning_tolerance or _net_signal({"set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency}) < MIN_SIGNAL:
+			return "Return to %s %.3f MHz for %s." % [pending.radio_set, pending.frequency, callsign()]
+		return ""
+	if not contact_data().is_empty():
+		return ""
+	var nearest: Dictionary = {}
+	var smallest_error := INF
+	for net in air_nets:
+		if not _net_available(net) or str(net.set_id) != active_set:
+			continue
+		var error := absf(freq - float(net.frequency))
+		if error < smallest_error:
+			nearest = net
+			smallest_error = error
+	if nearest.is_empty():
+		return "No available flight on this set. Select a set listed in the AIR orders."
+	if smallest_error <= tuning_tolerance and str(sets[active_set].mode) != str(nearest.mode):
+		return "AIR contact requires %s mode." % str(nearest.mode)
+	return "No AIR contact. Tune %s to %.3f MHz." % [nearest.set_id, nearest.frequency]
 
 
 func transmit_problem() -> String:
-	if not bool(game.card_inserted) or not game.has_current_printed_card():
-		return "Clip a current printed AIR card to the radio first."
 	var problem := _air_contact_problem()
 	if problem != "":
 		return problem
 	if phase != Phase.IDLE:
 		return "Channel is busy."
-	if str(game.card.get("grid", "")) == "":
-		return "Strike card has no grid. Plot the target on the map."
-	if str(game.card.get("flight", "")) == "":
-		return "Strike card has no flight."
+	if not game.is_valid_grid(str(game.card.get("grid", ""))):
+		return "Enter a valid target grid (000-000) on the radio."
 	return ""
 
 
@@ -235,11 +299,14 @@ func transmit_card() -> bool:
 		status = problem
 		game.say("RADIO", problem)
 		return false
+	var contact := contact_data()
+	game.card.flight = str(contact.flight)
+	game.card_changed.emit()
 	pending = {
-		"flight": str(game.card.flight), "grid": str(game.card.grid),
+		"flight": str(contact.flight), "grid": str(game.card.grid),
 		"heard_grid": "", "heading": int(game.card.heading), "mark": bool(game.card.mark),
-		"radio_set": active_set, "mode": str(sets[active_set].mode), "frequency": freq,
-		"card_serial": int(game.printed_card.serial),
+		"radio_set": str(contact.set_id), "mode": str(contact.mode), "frequency": float(contact.frequency),
+		"card_serial": int(game.printed_card.get("serial", 0)) if game.card_inserted else 0,
 	}
 	go_arounds = 0
 	cleared = false
@@ -308,6 +375,7 @@ func abort() -> void:
 			status = "Call cancelled."
 	phase = Phase.IDLE
 	pending = {}
+	_sync_idle_contact()
 
 
 func tick(delta: float) -> void:
@@ -315,6 +383,7 @@ func tick(delta: float) -> void:
 		for id: String in sets:
 			if bool(sets[id].power) and float(sets[id].warm) < 1.0:
 				sets[id].warm = minf(float(sets[id].warm) + delta / WARM_TIME, 1.0)
+	_sync_idle_contact()
 	match phase:
 		Phase.SENDING:
 			timer -= delta
@@ -363,7 +432,7 @@ func _deliver_readback() -> void:
 		pending.heard_grid = garble(pending.grid, game.rng)
 	game.say(callsign(), "Copy grid %s, heading %03d. %s. Confirm." % [
 		pending.heard_grid, pending.heading, _mark_words()])
-	status = "Check the readback against your card."
+	status = "Check the readback against your entered target grid."
 
 
 func _aim() -> Dictionary:
@@ -398,6 +467,7 @@ func _end_run_in() -> void:
 		status = "Strike delivered. Assess it through the scope."
 		phase = Phase.IDLE
 		pending = {}
+		_sync_idle_contact()
 	elif go_arounds < 1:
 		go_arounds += 1
 		phase = Phase.INBOUND
@@ -411,6 +481,7 @@ func _end_run_in() -> void:
 		status = "Flight has gone home."
 		phase = Phase.IDLE
 		pending = {}
+		_sync_idle_contact()
 
 
 static func garble(grid: String, rng: RandomNumberGenerator) -> String:

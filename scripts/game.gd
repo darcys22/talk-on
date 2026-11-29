@@ -51,15 +51,19 @@ var targets: Array = []
 var friendlies: Array = []
 var card: Dictionary = {}
 var notepad: Dictionary = {}
+var recorded_entries: Array[Dictionary] = []
 var field_notes_text := ""
 var printed_card: Dictionary = {}
+var card_mount := ""
+var printed_card_stale := false
 var card_carried := false
 var card_inserted := false
-var card_status := "Record the bearing, range and AIR frequency on the handboard."
+var card_status := "Record a bearing, range and grid to print a reference data card."
 var last_impacts: Array = []
 
 var _draft_revision := 0
 var _print_serial := 0
+var _next_note_id := 0
 
 var _end_timer := -1.0
 var _end_reason := ""
@@ -113,6 +117,16 @@ static func en_of_grid(grid: String) -> Vector2:
 		parts[1].to_int() * 10.0 + GRID_ORIGIN.y)
 
 
+static func is_valid_grid(grid: String) -> bool:
+	var parts := grid.split("-")
+	if parts.size() != 2:
+		return false
+	for part in parts:
+		if part.length() != 3 or not part.is_valid_int() or part != str(part.to_int()).pad_zeros(3):
+			return false
+	return true
+
+
 static func en_from_polar(bearing_deg: float, range_m: float) -> Vector2:
 	return Strike.dir_from_bearing(bearing_deg) * range_m
 
@@ -153,6 +167,8 @@ func start_mission(index: int) -> void:
 	friendlies = _make_units(mission.get("friendlies", []), true)
 	last_impacts = []
 	notepad = {}
+	recorded_entries.clear()
+	_next_note_id = 0
 	field_notes_text = ""
 	_draft_revision = 0
 	_reset_card()
@@ -161,7 +177,8 @@ func start_mission(index: int) -> void:
 		str(mission.get("radio_set", "VHF")),
 		str(mission.get("radio_mode", "AM")),
 		float(mission.get("ground_frequency", 47.3)),
-		float(mission.get("tuning_tolerance", 0.0125)))
+		float(mission.get("tuning_tolerance", 0.0125)),
+		mission.get("air_nets", []))
 	_end_timer = -1.0
 	_end_reason = ""
 	running = true
@@ -268,12 +285,15 @@ func _reset_card() -> void:
 	card = {"grid": "", "flight": "", "heading": 0, "mark": false,
 		"frequency": 0.0, "radio_set": "", "mode": "AM"}
 	printed_card = {}
+	card_mount = ""
+	printed_card_stale = false
 	card_carried = false
 	card_inserted = false
-	card_status = "Record the bearing, range and AIR frequency on the handboard."
+	card_status = "Record a bearing, range and grid to print a reference data card."
 
 
 func set_card_grid(grid: String) -> void:
+	grid = grid.strip_edges()
 	if str(card.grid) == grid:
 		return
 	card.grid = grid
@@ -281,14 +301,8 @@ func set_card_grid(grid: String) -> void:
 
 
 func set_notepad(bearing: float, range_m: float) -> void:
-	var next := notepad.duplicate()
-	next["bearing"] = fposmod(bearing, 360.0)
-	next["range"] = maxf(range_m, 0.0)
-	if next == notepad:
-		return
-	notepad = next
-	_invalidate_printed_card()
-	notepad_changed.emit()
+	note_bearing(bearing)
+	note_range(range_m)
 
 
 func note_bearing(value: float) -> void:
@@ -297,9 +311,7 @@ func note_bearing(value: float) -> void:
 	var normalized := fposmod(value, 360.0)
 	if notepad.has("bearing") and is_equal_approx(float(notepad.bearing), normalized):
 		return
-	notepad["bearing"] = normalized
-	_invalidate_printed_card()
-	notepad_changed.emit()
+	_record_note("bearing", {"bearing": normalized})
 
 
 func note_range(value: float) -> void:
@@ -308,9 +320,7 @@ func note_range(value: float) -> void:
 	var distance := maxf(value, 0.0)
 	if notepad.has("range") and is_equal_approx(float(notepad.range), distance):
 		return
-	notepad["range"] = distance
-	_invalidate_printed_card()
-	notepad_changed.emit()
+	_record_note("range", {"range": distance})
 
 
 func note_frequency(value: float, set_id: String, mode: String = "") -> void:
@@ -322,10 +332,105 @@ func note_frequency(value: float, set_id: String, mode: String = "") -> void:
 		return
 	if notepad.get("frequency", -1.0) == value and notepad.get("radio_set", "") == set_id and notepad.get("mode", "") == selected_mode:
 		return
-	notepad["frequency"] = value
-	notepad["radio_set"] = set_id
-	notepad["set_id"] = set_id
-	notepad["mode"] = selected_mode
+	_record_note("frequency", {"frequency": value, "radio_set": set_id, "set_id": set_id, "mode": selected_mode})
+
+
+func note_plot(start_en: Vector2, end_en: Vector2) -> bool:
+	if not start_en.is_finite() or not end_en.is_finite() or start_en.distance_to(end_en) < 0.01:
+		return false
+	var offset := end_en - start_en
+	var plotted_grid := grid_of(end_en)
+	card.grid = plotted_grid
+	_record_note("plot", {"bearing": fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0),
+		"range": offset.length(), "grid": plotted_grid, "plot_start": start_en, "plot_end": end_en})
+	return true
+
+
+func note_reading(key: String, value: float, label: String = "", unit: String = "") -> void:
+	key = key.strip_edges()
+	if key == "" or is_nan(value) or is_inf(value):
+		return
+	if key == "bearing":
+		note_bearing(value)
+		return
+	if key == "range":
+		note_range(value)
+		return
+	if key in ["frequency", "radio_set", "set_id", "mode", "grid", "plot_start", "plot_end"]:
+		return
+	if key == "wind_direction":
+		value = fposmod(value, 360.0)
+	if notepad.has(key) and is_equal_approx(float(notepad[key]), value):
+		return
+	_record_note(key, {key: value}, label, unit)
+
+
+func _record_note(kind: String, values: Dictionary, label: String = "", unit: String = "") -> void:
+	_next_note_id += 1
+	var entry := {"id": _next_note_id, "kind": kind, "key": kind,
+		"value": values.get(kind, values.duplicate(true)), "values": values.duplicate(true), "label": label, "unit": unit}
+	entry["text"] = _entry_text(values, label, unit, kind)
+	recorded_entries.append(entry)
+	for key: String in values:
+		notepad[key] = values[key]
+	_invalidate_printed_card()
+	notepad_changed.emit()
+
+
+func _entry_text(values: Dictionary, label: String = "", unit: String = "", key: String = "") -> String:
+	var parts: PackedStringArray = []
+	if values.has("bearing"):
+		parts.append("BRG %05.1f°" % float(values.bearing))
+	if values.has("range"):
+		parts.append("RNG %d m" % int(round(float(values.range))))
+	if values.has("grid"):
+		parts.append("GRID " + str(values.grid))
+	if values.has("frequency"):
+		parts.append("%.3f MHz / %s / %s" % [float(values.frequency), str(values.get("radio_set", "")), str(values.get("mode", ""))])
+	if parts.is_empty() and values.has(key):
+		parts.append("%s %.1f%s" % [label if label != "" else key.replace("_", " ").capitalize(), float(values[key]), " " + unit if unit != "" else ""])
+	return "   /   ".join(parts)
+
+
+func remove_recorded_entry(entry_id: int) -> bool:
+	for index in recorded_entries.size():
+		if int(recorded_entries[index].id) == entry_id:
+			var affects_grid := (recorded_entries[index].values as Dictionary).has("grid")
+			recorded_entries.remove_at(index)
+			_rebuild_notepad(affects_grid)
+			return true
+	return false
+
+
+func clear_note(key: String) -> void:
+	var keys: Array[String] = [key]
+	if key in ["frequency", "radio_set", "set_id", "mode"]:
+		keys = ["frequency", "radio_set", "set_id", "mode"]
+	var changed := false
+	for index in range(recorded_entries.size() - 1, -1, -1):
+		var values: Dictionary = recorded_entries[index].values
+		for field in keys:
+			if values.has(field):
+				values.erase(field)
+				changed = true
+		var measurements := values.keys().filter(func(field: Variant) -> bool: return str(field) not in ["plot_start", "plot_end", "radio_set", "set_id", "mode"])
+		if measurements.is_empty():
+			recorded_entries.remove_at(index)
+		else:
+			recorded_entries[index].text = _entry_text(values, str(recorded_entries[index].get("label", "")), str(recorded_entries[index].get("unit", "")), str(recorded_entries[index].kind))
+			recorded_entries[index].value = values.get(str(recorded_entries[index].kind), values.duplicate(true))
+	if changed:
+		_rebuild_notepad(key == "grid")
+
+
+func _rebuild_notepad(update_grid: bool) -> void:
+	var previous_grid := str(notepad.get("grid", ""))
+	notepad = {}
+	for entry in recorded_entries:
+		for key: String in entry.values:
+			notepad[key] = entry.values[key]
+	if update_grid and str(card.grid) == previous_grid:
+		card.grid = str(notepad.get("grid", ""))
 	_invalidate_printed_card()
 	notepad_changed.emit()
 
@@ -341,20 +446,12 @@ func set_field_notes(text: String) -> void:
 
 func print_card_problem() -> String:
 	if not running:
-		return "Start a mission before preparing an AIR card."
+		return "Start a mission before preparing a data card."
 	if not notepad.has("bearing"):
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
 		return "Record a positive range from the scope."
-	if not notepad.has("frequency") or not notepad.has("radio_set"):
-		return "Write the AIR frequency and radio set from the orders."
-	var set_id := str(notepad.radio_set)
-	if not radio.sets.has(set_id):
-		return "Choose a valid radio set for the AIR frequency."
-	var definition: Dictionary = radio.sets[set_id]
-	if float(notepad.frequency) < float(definition.min) or float(notepad.frequency) > float(definition.max):
-		return "The noted frequency is outside that radio's band."
-	if str(card.grid) == "":
+	if not is_valid_grid(str(card.grid)):
 		return "Plot the recorded bearing and range on the map, then pencil the grid."
 	return ""
 
@@ -370,63 +467,83 @@ func print_strike_card() -> bool:
 		"serial": _print_serial, "revision": _draft_revision,
 		"mission_id": str(mission.get("id", mission_index)),
 		"grid": str(card.grid), "bearing": float(notepad.bearing),
-		"range": float(notepad.range), "frequency": float(notepad.frequency),
-		"radio_set": str(notepad.radio_set), "set_id": str(notepad.radio_set),
-		"mode": str(notepad.get("mode", radio.default_mode_for(str(notepad.radio_set)))),
+		"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
+		"radio_set": str(notepad.get("radio_set", "")), "set_id": str(notepad.get("radio_set", "")),
+		"mode": str(notepad.get("mode", "")),
+		"plot_start": notepad.get("plot_start", Vector2.ZERO),
+		"plot_end": notepad.get("plot_end", en_of_grid(str(card.grid))),
+		"entries": recorded_entries.duplicate(true),
+		"readings": notepad.duplicate(true),
 		"flight": str(card.flight), "heading": int(card.heading),
 		"mark": bool(card.mark), "notes": field_notes_text,
 	}
-	card_carried = false
-	card_inserted = false
-	card_status = "AIR card %03d printed. Take it from the orders printer." % _print_serial
+	_set_card_mount("printer")
+	printed_card_stale = false
+	card_status = "Data card %03d printed. Take it from the card table." % _print_serial
 	printed_card_changed.emit()
 	card_changed.emit()
 	return true
 
 
 func has_current_printed_card() -> bool:
-	return not printed_card.is_empty() and int(printed_card.get("revision", -1)) == _draft_revision and str(printed_card.get("mission_id", "")) == str(mission.get("id", mission_index))
+	return has_data_card() and not printed_card_stale
+
+
+func print_data_card() -> bool:
+	return print_strike_card()
+
+
+func has_data_card() -> bool:
+	return not printed_card.is_empty() and str(printed_card.get("mission_id", "")) == str(mission.get("id", mission_index))
+
+
+func has_reference_card() -> bool:
+	return has_data_card()
 
 
 func take_printed_card() -> bool:
-	if not has_current_printed_card() or card_inserted or card_carried:
-		card_status = "Print a current AIR card at the orders printer first."
-		printed_card_changed.emit()
-		return false
-	card_carried = true
-	card_status = "Carrying AIR card %03d. Clip it to the radio." % int(printed_card.serial)
-	printed_card_changed.emit()
-	return true
+	return take_data_card()
 
 
 func insert_strike_card() -> bool:
-	if not has_current_printed_card() or not card_carried:
-		card_status = "Take the printed AIR card from the orders printer first."
+	return attach_data_card("radio")
+
+
+func take_data_card() -> bool:
+	if not has_data_card() or card_carried:
+		card_status = "Print a data card at the card table, then take it."
 		printed_card_changed.emit()
 		return false
-	card_carried = false
-	card_inserted = true
-	card.grid = str(printed_card.grid)
-	card.frequency = float(printed_card.frequency)
-	card.radio_set = str(printed_card.radio_set)
-	card.mode = str(printed_card.mode)
-	card_status = "AIR card %03d clipped to the radio. Tune the set manually." % int(printed_card.serial)
+	_set_card_mount("")
+	card_status = "Carrying data card %03d. Pin it to the map or clip it to the radio." % int(printed_card.serial)
 	printed_card_changed.emit()
 	card_changed.emit()
 	return true
 
 
+func attach_data_card(mount: String) -> bool:
+	if mount not in ["map", "radio"] or not has_data_card() or not card_carried:
+		card_status = "Take a printed data card before attaching it."
+		printed_card_changed.emit()
+		return false
+	_set_card_mount(mount)
+	card_status = "Data card %03d %s as a reference." % [int(printed_card.serial), "pinned to the map" if mount == "map" else "clipped to the radio"]
+	printed_card_changed.emit()
+	card_changed.emit()
+	return true
+
+
+func _set_card_mount(mount: String) -> void:
+	card_mount = mount
+	card_carried = not printed_card.is_empty() and mount == ""
+	card_inserted = not printed_card.is_empty() and mount == "radio"
+
+
 func _invalidate_printed_card() -> void:
 	_draft_revision += 1
-	var had_card := not printed_card.is_empty() or card_carried or card_inserted
-	printed_card = {}
-	card_carried = false
-	card_inserted = false
-	card.frequency = 0.0
-	card.radio_set = ""
-	card.mode = "AM"
-	if had_card:
-		card_status = "Notes or plot changed. Print and carry a fresh AIR card."
+	if not printed_card.is_empty():
+		printed_card_stale = true
+		card_status = "Notes changed. The physical data card retains its earlier readings."
 	printed_card_changed.emit()
 	card_changed.emit()
 
@@ -469,8 +586,8 @@ func fire_smoke() -> String:
 		return "Nothing to mark."
 	if smoke_rounds <= 0:
 		return "Launcher is empty."
-	if str(card.grid) == "":
-		return "No grid on the strike card. Plot the target on the map first."
+	if not is_valid_grid(str(card.grid)):
+		return "Enter a valid target grid (000-000) before firing a smoke marker."
 	smoke_rounds -= 1
 	var en := en_of_grid(card.grid) + Vector2(rng.randfn(0.0, 12.0), rng.randfn(0.0, 12.0))
 	smoke = {"en": en, "age": 0.0}

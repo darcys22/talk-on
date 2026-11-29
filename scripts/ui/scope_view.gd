@@ -78,6 +78,8 @@ func handle_mouse(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		var p := panel_point(button.position)
 		if button.button_index == MOUSE_BUTTON_LEFT:
+			if button.pressed and Rect2(545, 642, 140, 35).has_point(p):
+				jot()
 			_dragging = button.pressed and p.distance_to(LENS_CENTRE) <= LENS_RADIUS
 			_range_drag = button.pressed and p.distance_to(RANGE_KNOB) <= 48
 		elif button.pressed:

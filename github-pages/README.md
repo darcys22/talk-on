@@ -34,7 +34,8 @@ python3 -m http.server 8000 --directory build/html
 Open <http://localhost:8000/>. A web server is required; opening `index.html`
 as a local file will not work. The export uses one thread and the Compatibility
 renderer, so it does not require cross-origin isolation headers or a service worker.
-Use a desktop keyboard and mouse. Click **TAKE YOUR POST**, then click the room
-to look around. Click an object to use it; the station controls use the mouse.
-**Esc** steps away or pauses. Click **COMPASS** or **HANDBOARD** to raise a tool.
+Use a desktop keyboard and mouse. Click **TAKE YOUR POST**. The pointer stays
+visible: right-drag to look and operate controls directly on the objects.
+**Esc** pauses. **C** raises the compass, **Tab** raises the handboard, and
+**M** looks over the physical map. The handboard stays beside the equipment.
 Sound starts after you take your post; the **SOUND** button mutes it.

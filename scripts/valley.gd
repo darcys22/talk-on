@@ -51,55 +51,65 @@ func _process(delta: float) -> void:
 # --- Scenery ---------------------------------------------------------------
 
 func _build_ground() -> void:
-	var ground := MeshInstance3D.new()
-	ground.name = "ValleyFloor"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(12000.0, 12000.0)
-	ground.mesh = plane
-	ground.material_override = ValleyAssets.material(GROUND)
-	add_child(ground)
-
-	var fields := Node3D.new()
-	fields.name = "FieldParcels"
-	add_child(fields)
-	var palette := [Color(0.40, 0.44, 0.29), Color(0.46, 0.46, 0.31), Color(0.36, 0.41, 0.28), Color(0.49, 0.45, 0.31), Color(0.33, 0.39, 0.27)]
-	# Flat parcels add distance cues without hiding any mission targets.
+	# Field, furrow, river and road colours share ONE continuous surface.
+	# At kilometre distances centimetre-separated overlays collapse into the
+	# same depth value, producing the old yellow flicker on the valley floor.
+	var east_lines: Array[float] = [-6000.0, 6000.0]
+	var north_lines: Array[float] = [-6000.0, 6000.0]
+	for col in 7:
+		var east := -1800.0 + col * 590.0
+		east_lines.append_array([east - 282.5, east + 282.5])
 	for row in 5:
-		for col in 7:
-			var centre := Vector2(-1800.0 + col * 590.0, 350.0 + row * 530.0)
-			var color: Color = palette[(row * 3 + col) % palette.size()]
-			ValleyAssets.box(fields, Vector3(565, 0.03, 490), Game.world_of(centre, 0.025), color)
-			for stripe in 3:
-				var at := centre + Vector2(0, -170.0 + stripe * 165.0)
-				ValleyAssets.box(fields, Vector3(555, 0.025, 1.5), Game.world_of(at, 0.055), color.darkened(0.07))
-
+		var north := 350.0 + row * 530.0
+		north_lines.append_array([north - 245.0, north + 245.0])
+		for stripe in 3:
+			var line := north - 170.0 + stripe * 165.0
+			north_lines.append_array([line - 0.75, line + 0.75])
 	var river_n := float(Game.valley.get("river_n", 1200.0))
-	var river := Node3D.new()
-	river.name = "RiverAndBanks"
-	add_child(river)
-	for side: float in [-1, 1]:
-		ValleyAssets.box(river, Vector3(7000, 0.16, 10), Game.world_of(Vector2(0, river_n + side * 25), 0.06), Color(0.43, 0.42, 0.31))
-		ValleyAssets.box(river, Vector3(7000, 0.14, 3), Game.world_of(Vector2(0, river_n + side * 19), 0.12), Color(0.28, 0.34, 0.28))
-	ValleyAssets.box(river, Vector3(7000, 0.06, 38), Game.world_of(Vector2(0, river_n), 0.15), Color(0.24, 0.38, 0.42))
-	for i in 5:
-		ValleyAssets.box(river, Vector3(7000, 0.025, 0.5), Game.world_of(Vector2(0, river_n - 15 + i * 7), 0.20), Color(0.35, 0.46, 0.47))
-
-	var roads := Node3D.new()
-	roads.name = "RoadNetwork"
-	add_child(roads)
+	for edge: float in [-30.0, -20.5, -20.0, -19.0, -17.5, 17.5, 19.0, 20.0, 20.5, 30.0]:
+		north_lines.append(river_n + edge)
+	for stripe in 5:
+		var line := river_n - 15.0 + stripe * 7.0
+		north_lines.append_array([line - 0.25, line + 0.25])
 	for road: Dictionary in Game.valley.get("roads", []):
 		var a := Vector2(float(road.from[0]), float(road.from[1]))
 		var b := Vector2(float(road.to[0]), float(road.to[1]))
-		var mid := (a + b) * 0.5
-		var direction := Game.world_of(b - a)
-		var verge := ValleyAssets.box(roads, Vector3(12, 0.09, a.distance_to(b)), Game.world_of(mid, 0.16), Color(0.42, 0.41, 0.31))
-		verge.rotation.y = atan2(direction.x, direction.z)
-		var surface := ValleyAssets.box(roads, Vector3(8, 0.12, a.distance_to(b)), Game.world_of(mid, 0.24), Color(0.58, 0.55, 0.44))
-		surface.rotation.y = verge.rotation.y
-		for side: float in [-1, 1]:
-			var offset := Vector3(side * 2.15, 0, 0).rotated(Vector3.UP, surface.rotation.y)
-			var rut := ValleyAssets.box(roads, Vector3(0.45, 0.025, a.distance_to(b)), surface.position + offset + Vector3.UP * 0.075, Color(0.47, 0.45, 0.35))
-			rut.rotation.y = surface.rotation.y
+		if absf(a.x - b.x) < 0.01:
+			north_lines.append_array([minf(a.y, b.y), maxf(a.y, b.y)])
+			for offset: float in [-6.0, -4.0, -2.375, -1.925, 1.925, 2.375, 4.0, 6.0]:
+				east_lines.append(a.x + offset)
+		elif absf(a.y - b.y) < 0.01:
+			east_lines.append_array([minf(a.x, b.x), maxf(a.x, b.x)])
+			for offset: float in [-6.0, -4.0, -2.375, -1.925, 1.925, 2.375, 4.0, 6.0]:
+				north_lines.append(a.y + offset)
+	east_lines.sort()
+	north_lines.sort()
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ix in east_lines.size() - 1:
+		var x0 := east_lines[ix]
+		var x1 := east_lines[ix + 1]
+		if x1 - x0 < 0.001:
+			continue
+		for iz in north_lines.size() - 1:
+			var n0 := north_lines[iz]
+			var n1 := north_lines[iz + 1]
+			if n1 - n0 < 0.001:
+				continue
+			var tint := _terrain_color(Vector2((x0 + x1) * 0.5, (n0 + n1) * 0.5))
+			# Godot's front faces use clockwise winding viewed from above.
+			for point: Vector2 in [Vector2(x0, n0), Vector2(x0, n1), Vector2(x1, n1), Vector2(x0, n0), Vector2(x1, n1), Vector2(x1, n0)]:
+				surface.set_normal(Vector3.UP)
+				surface.set_color(tint)
+				surface.add_vertex(Game.world_of(point))
+	var terrain := MeshInstance3D.new()
+	terrain.name = "ContiguousValleyTerrain"
+	terrain.mesh = surface.commit()
+	var ground_material := StandardMaterial3D.new()
+	ground_material.vertex_color_use_as_albedo = true
+	ground_material.roughness = 1.0
+	terrain.material_override = ground_material
+	add_child(terrain)
 	# Faceted overlapping ridges close the valley, well beyond all targets.
 	for layer in 2:
 		for i in 9:
@@ -116,6 +126,55 @@ func _build_ground() -> void:
 			hill.scale = Vector3(_scenery_rng.randf_range(600, 1050), _scenery_rng.randf_range(100, 250) + layer * 90, _scenery_rng.randf_range(420, 720))
 			hill.position = Game.world_of(Vector2(-3900.0 + i * 950.0, 3650.0 + layer * 850.0 + _scenery_rng.randf_range(-150, 150)), -40)
 			add_child(hill)
+
+
+func _terrain_color(at: Vector2) -> Color:
+	var tint := GROUND
+	var palette := [Color(0.40, 0.44, 0.29), Color(0.46, 0.46, 0.31), Color(0.36, 0.41, 0.28), Color(0.49, 0.45, 0.31), Color(0.33, 0.39, 0.27)]
+	for row in 5:
+		var north := 350.0 + row * 530.0
+		if absf(at.y - north) > 245.0:
+			continue
+		for col in 7:
+			var east := -1800.0 + col * 590.0
+			if absf(at.x - east) > 282.5:
+				continue
+			tint = palette[(row * 3 + col) % palette.size()]
+			for stripe in 3:
+				if absf(at.y - (north - 170.0 + stripe * 165.0)) <= 0.75:
+					tint = tint.darkened(0.07)
+					break
+			break
+		break
+	var river_n := float(Game.valley.get("river_n", 1200.0))
+	var bank_distance := absf(at.y - river_n)
+	if bank_distance >= 20.0 and bank_distance <= 30.0:
+		tint = Color(0.43, 0.42, 0.31)
+	if bank_distance <= 19.0:
+		tint = Color(0.24, 0.38, 0.42)
+		for stripe in 5:
+			if absf(at.y - (river_n - 15.0 + stripe * 7.0)) <= 0.25:
+				tint = Color(0.35, 0.46, 0.47)
+	if bank_distance >= 17.5 and bank_distance <= 20.5:
+		tint = Color(0.28, 0.34, 0.28)
+	for road: Dictionary in Game.valley.get("roads", []):
+		var a := Vector2(float(road.from[0]), float(road.from[1]))
+		var b := Vector2(float(road.to[0]), float(road.to[1]))
+		var direction := b - a
+		var length_squared := direction.length_squared()
+		if length_squared < 0.01:
+			continue
+		var along := (at - a).dot(direction) / length_squared
+		if along < 0.0 or along > 1.0:
+			continue
+		var distance := at.distance_to(a + direction * along)
+		if distance <= 6.0:
+			tint = Color(0.42, 0.41, 0.31)
+		if distance <= 4.0:
+			tint = Color(0.58, 0.55, 0.44)
+		if absf(distance - 2.15) <= 0.225:
+			tint = Color(0.47, 0.45, 0.35)
+	return tint
 
 
 func _build_landmarks() -> void:

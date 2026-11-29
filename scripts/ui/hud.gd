@@ -47,12 +47,15 @@ func _ready() -> void:
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(func(_i: int) -> void: _lines.clear())
 	_tools = HBoxContainer.new()
+	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tools.add_theme_constant_override("separation", 8)
 	add_child(_tools)
-	for item: String in ["handboard", "compass"]:
+	for item: String in ["map", "compass", "handboard"]:
 		var button := Button.new()
-		button.text = item.to_upper()
-		button.custom_minimum_size = Vector2(136, 38)
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "HANDBOARD [TAB]"}[item]
+		button.name = "Tool" + item.capitalize()
+		button.set_meta("tool_id", item)
+		button.custom_minimum_size = Vector2(178 if item == "handboard" else 144 if item == "compass" else 118, 38)
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_override("font", StationView.mono_font())
 		button.add_theme_font_size_override("font_size", 13)
@@ -63,12 +66,13 @@ func _ready() -> void:
 	_audio_button.custom_minimum_size = Vector2(104, 38)
 	_audio_button.focus_mode = Control.FOCUS_NONE
 	_audio_button.add_theme_font_override("font", StationView.mono_font())
+	_audio_button.add_theme_font_override("font", StationView.mono_font())
 	_audio_button.add_theme_font_size_override("font_size", 13)
 	_style_tool(_audio_button)
 	_audio_button.pressed.connect(func() -> void: mute_requested.emit())
 	add_child(_audio_button)
 	_card_label = _make_label(14)
-	_card_label.text = "STRIKE CARD IN HAND"
+	_card_label.text = "REFERENCE CARD IN HAND"
 	_card_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_card_label.offset_left = 24
 	_card_label.offset_bottom = -68

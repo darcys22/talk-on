@@ -4,15 +4,18 @@ extends Node3D
 ## Live paper, radio displays and instrument pivots remain ordinary Godot nodes.
 
 const FLOOR_Y := 30.0
-const HALF := 3.0
-const WALL_H := 2.8
-const SILL := 1.2
-const LINTEL := 2.0
+const HALF := 4.5
+const HALF_DEPTH := 4.0
+const WALL_H := 3.4
+const SILL := 0.9
+const LINTEL := 2.65
 const THICK := 0.3
 
 var stations: Array = []
 var scope_camera: Camera3D
 var _orders_label: Label3D
+var _orders_anchor: Node3D
+var _control_surfaces: Array[Dictionary] = []
 var _log_label: Label3D
 var _clock_label: Label3D
 var _wind_needle: Node3D
@@ -32,12 +35,12 @@ func _ready() -> void:
 	var room := _place("tower_room", Vector3(0, FLOOR_Y, 0))
 	room.name = "AuthoredObservationRoom"
 	_build_stations()
-	for at in [Vector3(0, 2.36, 0.55), Vector3(-1.65, 2.35, 2.15), Vector3(1.68, 2.35, 2.10)]:
+	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at + Vector3.UP * FLOOR_Y
 		lamp.light_color = Color(1.0, 0.85, 0.65)
 		lamp.light_energy = 0.55 if at.x == 0 else 0.65
-		lamp.omni_range = 5.0
+		lamp.omni_range = 6.0
 		add_child(lamp)
 
 
@@ -71,18 +74,25 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	_place("rangefinder", Vector3(0, FLOOR_Y, -2.45))
-	_add_station("scope", Vector3(0, FLOOR_Y + 1.4, -2.5), 0.45, "Rangefinder")
+	# Keep the rear eyecup behind the physical control glass at Z=-3.10.
+	_place("rangefinder", Vector3(0, FLOOR_Y, -3.63))
+	_place("scope_console", Vector3(0, FLOOR_Y, -3.22))
+	_add_station("scope", Vector3(0, FLOOR_Y + 1.47, -3.10), 0.85, "Optical rangefinder")
+	_control_surface("scope", Vector3(0, FLOOR_Y + 1.47, -3.10), Vector2(1.55, 0.871875))
 	scope_camera = Camera3D.new()
-	scope_camera.position = Vector3(0, FLOOR_Y + 1.6, -3.4)
+	scope_camera.position = Vector3(0, FLOOR_Y + 1.6, -4.35)
 	scope_camera.near = 0.5
 	scope_camera.far = 9000.0
 	scope_camera.fov = 4.0
 	add_child(scope_camera)
-	_place("map_table", Vector3(0, FLOOR_Y, -0.3))
-	_add_station("map", Vector3(0, FLOOR_Y + 0.92, -0.3), 0.7, "Plotting table")
-	var radio := _place("radio", Vector3(0, FLOOR_Y, 2.65), PI)
-	_add_station("radio", Vector3(0, FLOOR_Y + 1.0, 2.4), 0.9, "Radio rack")
+	var table := _place("map_table", Vector3(0, FLOOR_Y, -0.8))
+	table.scale = Vector3(1.6, 1.0, 2.1)
+	_add_station("map", Vector3(0, FLOOR_Y + 1.005, -0.8), 1.2, "Plotting table")
+	_control_surface("map", Vector3(0, FLOOR_Y + 1.005, -0.8), Vector2(2.24, 2.24 * 900.0 / 1240.0), Vector3(-PI * 0.5, 0, 0))
+	var radio := _place("radio", Vector3(0, FLOOR_Y, 3.60), PI)
+	radio.scale = Vector3.ONE * 1.4
+	_add_station("radio", Vector3(0, FLOOR_Y + 1.19, 2.81), 1.3, "Radio rack")
+	_control_surface("radio", Vector3(0, FLOOR_Y + 1.19, 2.81), Vector2(2.6, 2.6 * 680.0 / 1120.0), Vector3(0, PI, 0))
 	_signal_needle = radio.find_child("SignalNeedle", true, false) as Node3D
 	_signal_lens = radio.find_child("SignalLens", true, false) as MeshInstance3D
 	if _signal_lens != null:
@@ -100,40 +110,61 @@ func _build_stations() -> void:
 			display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			display.shaded = false
 			_radio_displays.append(display)
-	var orders := _place("wall_teleprinter", Vector3(-2.15, FLOOR_Y, 2.65), PI)
-	_orders_label = _paper(orders.find_child("PaperTextAnchor", true, false), 48, 0.00080, 1160)
+	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
+	orders.scale = Vector3.ONE * 1.35
+	_orders_anchor = orders.find_child("PaperTextAnchor", true, false) as Node3D
+	_orders_label = _paper(_orders_anchor, 52, 0.00084, 1120)
 	_left_ink(_orders_label)
-	_printed_card = orders.find_child("PrintedStrikeCard", true, false) as Node3D
+	_add_station("frequency_note", Vector3(-3.0, FLOOR_Y + 2.0, 3.61), 0.48, "Copy printed AIR frequency")
+	var card_table := _place("card_printer", Vector3(-2.65, FLOOR_Y, -0.65))
+	_printed_card = card_table.find_child("PrintedStrikeCard", true, false) as Node3D
 	if _printed_card != null:
-		_printed_card_label = _paper(_printed_card.find_child("CardTextAnchor", true, false), 20, 0.00040, 700)
+		_printed_card.hide()
+		_printed_card_label = _paper(_printed_card.find_child("CardTextAnchor", true, false), 22, 0.0004, 760)
 		_printed_card_label.rotation_degrees.x = -90
-	_add_station("card_printer", Vector3(-2.15, FLOOR_Y + 1.03, 2.20), 0.20, "Print / take AIR card")
-	_add_station("card_printer", Vector3(-2.53, FLOOR_Y + 1.03, 2.26), 0.10, "Print / take AIR card")
-	_add_station("frequency_note", Vector3(-2.00, FLOOR_Y + 1.90, 2.60), 0.36, "Copy printed AIR frequency")
-	var log_printer := _place("wall_teleprinter", Vector3(2.02, FLOOR_Y - 0.51, 2.65), PI)
-	_log_label = _paper(log_printer.find_child("PaperTextAnchor", true, false), 44, 0.00080, 1160)
+	var print_button := card_table.find_child("PrintButtonAnchor", true, false) as Node3D
+	var output_tray := card_table.find_child("OutputTrayAnchor", true, false) as Node3D
+	_add_station("card_print", print_button.global_position, 0.16, "PRINT DATA CARD")
+	_add_station("card_take", output_tray.global_position, 0.23, "COLLECT CARD")
+	var log_printer := _place("wall_teleprinter", Vector3(3.05, FLOOR_Y - 0.98, 3.68), PI)
+	log_printer.scale = Vector3.ONE * 1.35
+	_log_label = _paper(log_printer.find_child("PaperTextAnchor", true, false), 48, 0.00084, 1120)
 	_left_ink(_log_label)
-	var spare_card := log_printer.find_child("PrintedStrikeCard", true, false) as Node3D
-	if spare_card != null:
-		spare_card.hide()
-	var board := _place("radio_procedure_board", Vector3(1.98, FLOOR_Y + 2.22, 2.86), PI)
+	var board := _place("radio_procedure_board", Vector3(3.05, FLOOR_Y + 2.90, 3.91), PI)
+	board.scale = Vector3.ONE * 1.25
 	var instruction_anchor := board.find_child("InstructionTextAnchor", true, false) as Node3D
 	var heading := _paper(instruction_anchor, 52, 0.0010, 1270)
 	heading.text = "RADIO / OPERATOR'S DRILL"
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. NOTE COMPASS, RANGE + AIR FREQUENCY\n2. MOUSE-PLOT TARGET / PRINT + TAKE CARD\n3. CLIP CARD / CHOOSE SET + MODE\n4. GENERATOR + SET POWER / WARM VALVES\n5. DRAG WHEEL OR SCROLL TO TUNE\n   CLICK COARSE / FINE SWITCH\n6. DRAG BEARING DIAL / TURN FLIGHT SELECTOR\n7. KEY HANDSET / CHECK PILOT READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
-	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.25, 2.88), PI)
+	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. DRAG BIG COG OR SCROLL TO TUNE\n   CLICK COARSE / FINE SWITCH\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. ENTER GRID / KEY HANDSET / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
+	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_label = _paper(clock.find_child("ClockTextAnchor", true, false), 50, 0.00155, 500)
 	_clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_clock_label.modulate = Color(0.91, 0.68, 0.30)
 	_clock_label.shaded = false
-	_place("smoke_projector", Vector3(2.6, FLOOR_Y + 1.3, -0.8))
-	_add_station("launcher", Vector3(2.6, FLOOR_Y + 1.3, -0.8), 0.45, "Smoke projector")
-	var wind := _place("wind_instruments", Vector3(-2.94, FLOOR_Y + 0.85, -0.8), PI * 0.5)
+	_place("smoke_projector", Vector3(4.1, FLOOR_Y + 1.45, -1.2))
+	_add_station("launcher", Vector3(4.1, FLOOR_Y + 1.45, -1.2), 0.45, "Smoke projector")
+	var wind := _place("wind_instruments", Vector3(-4.42, FLOOR_Y + 2.97, -1.6), PI * 0.5)
+	wind.scale = Vector3.ONE * 1.6
 	_wind_needle = wind.find_child("DirectionNeedle", true, false) as Node3D
 	_speed_needle = wind.find_child("SpeedNeedle", true, false) as Node3D
+	_add_station("wind_direction", _wind_needle.global_position, 0.30, "Write wind direction on handboard")
+	_add_station("wind_speed", _speed_needle.global_position, 0.30, "Write wind speed on handboard")
+
+
+func _control_surface(id: String, at: Vector3, size: Vector2, angles: Vector3 = Vector3.ZERO) -> void:
+	var anchor := Node3D.new()
+	anchor.name = id.capitalize() + "ControlSurface"
+	anchor.position = at
+	anchor.rotation = angles
+	add_child(anchor)
+	_control_surfaces.append({"id": id, "anchor": anchor, "size": size})
+
+
+func get_control_surfaces() -> Array[Dictionary]:
+	return _control_surfaces
 
 
 func _process(delta: float) -> void:
@@ -172,39 +203,58 @@ func _update_paper() -> void:
 		lines.append(str(mission.get("title", "")).to_upper())
 		lines.append("")
 		for order: String in mission.get("orders", []):
-			lines.append_array(_wrap_ink(order, 40))
+			lines.append_array(_wrap_ink(order, 35))
 		lines.append("")
-		var air_line := lines.size()
-		var air_text := "AIR %.3f / %s / %s" % [float(mission.get("frequency", 0)), str(mission.get("radio_set", "VHF")), str(mission.get("radio_mode", "AM"))]
-		lines.append(air_text)
+		lines.append("AIR NETS / AVAILABLE FLIGHTS")
+		var air_nets: Array = mission.get("air_nets", [])
+		if air_nets.is_empty():
+			air_nets = [{"flight": "", "frequency": float(mission.get("frequency", 0)), "set_id": str(mission.get("radio_set", "VHF")), "mode": str(mission.get("radio_mode", "AM"))}]
+		stations = stations.filter(func(station: Dictionary) -> bool: return str(station.id) != "frequency_note")
 		var line_height := _orders_label.font.get_height(_orders_label.font_size) * _orders_label.pixel_size
-		var air_width := _orders_label.font.get_string_size(air_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _orders_label.font_size).x * _orders_label.pixel_size
-		var air_center_x := -2.15 + _orders_label.width * _orders_label.pixel_size * 0.5 - air_width * 0.5
-		for station: Dictionary in stations:
-			if station.id == "frequency_note":
-				station.pos = Vector3(air_center_x, FLOOR_Y + 2.26 - (air_line + 0.5) * line_height, 2.60)
-		lines.append("CLICK AIR LINE TO COPY TO HANDBOARD")
+		for net: Dictionary in air_nets:
+			var flight := str(net.get("flight", ""))
+			var callsign := str((Game.aircraft.get(flight, {}) as Dictionary).get("callsign", "AIR")).to_upper()
+			var available := Game.flights_left.count(flight)
+			var frequency := float(net.get("frequency", 0))
+			var set_id := str(net.get("set_id", "VHF"))
+			var radio_mode := str(net.get("mode", "AM"))
+			var air_text := "%s / %s / %.3f %s [%d]" % [callsign, set_id, frequency, radio_mode, available]
+			var air_line := lines.size()
+			lines.append(air_text)
+			var air_width := _orders_label.font.get_string_size(air_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _orders_label.font_size).x * _orders_label.pixel_size
+			var air_local_x := _orders_label.position.x + air_width * 0.5
+			var at := _orders_anchor.to_global(Vector3(air_local_x, -(air_line + 0.5) * line_height, 0)) - Vector3(0, 0, 0.015)
+			var line_rect := Rect2(Vector2(_orders_label.position.x, -(air_line + 1) * line_height), Vector2(air_width, line_height))
+			_add_station("frequency_note", at, 0.48, "Write %s AIR frequency" % callsign, {"frequency": frequency, "set_id": set_id, "radio_mode": radio_mode, "flight": flight, "hit_anchor": _orders_anchor, "hit_rect": line_rect})
+		lines.append("CLICK ANY AIR LINE TO RECORD ITS NET")
 		lines.append("YELLOW GROUND PANELS = OWN TROOPS")
-		var flights: PackedStringArray = []
-		for id: String in Game.flights_left:
-			flights.append(str((Game.aircraft.get(id, {}) as Dictionary).get("callsign", id)).to_upper())
-		lines.append("FLIGHTS: " + ", ".join(flights))
+
 	_orders_label.text = "\n".join(lines)
 	var log_lines: PackedStringArray = ["TOWER NINE / RADIO LOG", "--------------------------", ""]
 	var printed_log: PackedStringArray = []
 	for entry: Dictionary in Game.radio_log.slice(-5):
-		printed_log.append_array(_wrap_ink(str(entry.who) + ": " + str(entry.text), 42))
+		printed_log.append_array(_wrap_ink(str(entry.who) + ": " + str(entry.text), 38))
 	# Large type fills the physical continuous-paper sheet.
 	log_lines.append_array(printed_log.slice(maxi(0, printed_log.size() - 16)))
 	_log_label.text = "\n".join(log_lines)
 	var printed: Dictionary = Game.printed_card
 	if _printed_card != null:
-		_printed_card.visible = not printed.is_empty() and not Game.card_carried and not Game.card_inserted
+		_printed_card.visible = not printed.is_empty() and Game.card_mount == "printer"
 	if _clipped_card != null:
 		_clipped_card.visible = Game.card_inserted and not printed.is_empty()
-	var card_text := "AIR CARD / NOT PREPARED"
+	var card_text := "DATA CARD / NOT PRINTED"
 	if not printed.is_empty():
-		card_text = "AIR %03d / %s\nGRID %s\n%07.3f %s %s" % [int(printed.get("serial", 0)), str(printed.get("mission_id", "")), str(printed.get("grid", "")), float(printed.get("frequency", 0)), str(printed.get("radio_set", "")), str(printed.get("mode", "AM"))]
+		var snapshot: PackedStringArray = ["DATA CARD %03d" % int(printed.get("serial", 0)),
+			"GRID %s" % str(printed.get("grid", "--")),
+			"BRG %05.1f / RNG %d m" % [float(printed.get("bearing", 0)), int(printed.get("range", 0))],
+			"%07.3f %s %s" % [float(printed.get("frequency", 0)), str(printed.get("radio_set", "")), str(printed.get("mode", ""))]]
+		for entry: Dictionary in printed.get("entries", []).slice(-4):
+			if str(entry.get("kind", "")) not in ["bearing", "range", "plot", "frequency"]:
+				snapshot.append_array(_wrap_ink(str(entry.get("text", "")), 48))
+		var notes := str(printed.get("notes", "")).strip_edges()
+		if not notes.is_empty():
+			snapshot.append_array(_wrap_ink(notes, 48).slice(0, 3))
+		card_text = "\n".join(snapshot)
 	if _printed_card_label != null:
 		_printed_card_label.text = card_text
 	if _clipped_card_label != null:
@@ -229,11 +279,11 @@ func station_camera_transform(id: String) -> Transform3D:
 	add_child(camera)
 	match id:
 		"map":
-			camera.position = Vector3(0, FLOOR_Y + 1.68, 0.65)
-			camera.look_at(Vector3(0, FLOOR_Y + 0.95, -0.3))
+			camera.position = Vector3(0, FLOOR_Y + 1.70, 0.70)
+			camera.look_at(Vector3(0, FLOOR_Y + 1.005, -0.8))
 		"radio":
-			camera.position = Vector3(0, FLOOR_Y + 1.18, 1.20)
-			camera.look_at(Vector3(0, FLOOR_Y + 0.85, 2.65))
+			camera.position = Vector3(0, FLOOR_Y + 1.60, 1.10)
+			camera.look_at(Vector3(0, FLOOR_Y + 1.19, 3.60))
 		_:
 			camera.position = Vector3(0, FLOOR_Y + 1.6, 1.5)
 			camera.look_at(Vector3(0, FLOOR_Y + 1.4, -2.5))
@@ -260,5 +310,7 @@ func station_in_view(cam: Camera3D) -> Dictionary:
 	return best
 
 
-func _add_station(id: String, position: Vector3, radius: float, prompt: String) -> void:
-	stations.append({"id": id, "pos": position, "radius": radius, "prompt": prompt})
+func _add_station(id: String, position: Vector3, radius: float, prompt: String, metadata: Dictionary = {}) -> void:
+	var station := {"id": id, "pos": position, "radius": radius, "prompt": prompt}
+	station.merge(metadata)
+	stations.append(station)

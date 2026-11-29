@@ -17,8 +17,9 @@ and sound are original; Blender is only needed to rebuild the model sources.
 ## Play it
 
 Play in your browser at **<https://darcys22.github.io/talk-on/>**.
-Use a desktop keyboard and mouse: click **TAKE YOUR POST**, then click the room to
-look around. Click an object to use it. **Esc** steps away or pauses the game.
+Use a desktop keyboard and mouse: click **TAKE YOUR POST**. The pointer stays
+visible. Hold **right mouse and drag** to look; click the controls directly on
+the equipment. **Esc** pauses. There are no separate station screens.
 The **SOUND** button mutes or restores the soundscape.
 
 To run it in the Godot editor:
@@ -33,18 +34,19 @@ Or download a ready-made build from the **Actions** tab of this repository
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1 | Orders printer, rear left | Read its wall-mounted paper directly. Click the AIR frequency line to copy frequency, set and mode to your handboard. |
-| 2 | Rangefinder, front slit | Drag the view to find the target. Turn the range drum with the wheel or drag its knob until the split lines meet. Click **NOTE RANGE**. |
-| 3 | Compass | Click **COMPASS**, read the bearing at the fixed red index and click **WRITE BEARING**. The magnetic card rotates with north. From the scope, the compass keeps the sightline you were using. |
-| 4 | Handboard | Review your separate readings and write your own observations. Missing readings stay blank. |
-| 5 | Map table | Drag the red pin, turn the brass protractor rim and adjust range with the wheel. Click **PENCIL DRAFT GRID**. |
-| 6 | Orders printer | Click the output tray to print an AIR card, then click again to take it. Changed notes or a changed plot require a fresh card. |
-| 7 | Radio rack | Clip the carried card, choose its set and mode, start the generator, wait for the valves and manually tune the large dial. Select flight, attack heading and smoke mark. |
-| 8 | Radio | Click the handset to transmit. Compare the pilot's readback with the clipped card; click **CORRECT** or **SAY AGAIN**. |
-| 9 | Radio | Wait for run-in, then **CLEARED HOT** or **ABORT**. Return to the AIR set if you have switched nets. |
-| 10 | Rangefinder | Watch the strike and assess the result. The second wall printer keeps the radio conversation below the procedure board. |
+| 1 | Orders printer | Read the large wall paper. Each available flight has a callsign, radio type and assigned working frequency. Click a printed AIR line to jot it down. |
+| 2 | Optical bench | Drag the optical image to find the target. Turn the range drum until the split lines meet, then click the range readout or **NOTE RANGE**. Click the bench's magnetic compass to record its sighted bearing. |
+| 3 | Handboard | Recorded readings appear as a flowing observation list. Right-click a row to remove it; write additional notes in the pencil area. The board remains beside you while plotting and using the radio. |
+| 4 | Map table | Click a start point and end point to draw a measured line. The map shows its bearing and distance in metres. Select a line or click **RECORD GRID** to copy bearing, range and endpoint grid to the handboard. **NEW LINE** starts another; right-click a line erases it. |
+| 5 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
+| 6 | Radio rack | Turn the type cog, pull the generator lever and let the valves warm. Tune the big cog to a printed flight channel; the signal meter and callsign show which flight you have reached. No separate aircraft selector is needed. |
+| 7 | Radio | Enter the target grid, set heading and smoke mark, then key the handset. A reference card is optional and never fills the controls or tunes the radio. |
+| 8 | Radio | Check the pilot's readback against your entered grid and notes; click **CORRECT** or **SAY AGAIN**. |
+| 9 | Radio | During run-in, use **CLEARED HOT** or **ABORT**. If you switched nets, return to that flight's channel first. |
+| 10 | Optical bench | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
 
-The wind instruments are on the west wall. Smoke is optional: the east-wall
+The large wind instruments are high on the west wall near the roof. Click a
+dial to record it. Smoke is optional: the east-wall
 projector fires at the plotted grid, and the mark drifts with the wind. A
 pilot told to use smoke attacks the mark, wherever it has moved.
 
@@ -55,15 +57,20 @@ mortars find you. Friendly troops show yellow ground panels.
 
 | Key | Action |
 | --- | --- |
-| W A S D, mouse | Move and look |
-| Left click | Use the pointed object; click switches, cards and buttons |
-| Right mouse or B | Binoculars |
-| Esc / STEP AWAY | Lower a tool, leave a station or pause |
-| C / COMPASS | Raise compass (also available at the rangefinder) |
-| Tab / HANDBOARD | Read measurements and write notes |
+| W A S D | Walk (while not typing in a field) |
+| Right drag | Look around; never captures the pointer |
+| Left click | Operate the pointed control or record a reading |
+| Right click | Erase a handboard observation or map line |
+| B (hold) | Binoculars |
+| Esc | Pause; when typing, first release the text field |
+| C / COMPASS | Raise or lower your handheld compass; click its face to record |
+| Tab / HANDBOARD | Raise or lower the readable handboard |
+| M / MAP | Look over the actual plotting table; repeat to return |
+| R | Look at the actual radio rack |
 | Rangefinder: left drag | Traverse and elevate; Shift gives finer movement |
 | Rangefinder: wheel / knob drag | Turn range drum; Shift gives finer movement |
-| Map: left drag / wheel | Move pin, turn protractor, slide range |
+| Map: two left clicks | Draw a line between arbitrary start and end locations |
+| Radio: type cog drag / wheel | Choose VHF, UHF, FM1, FM2 or HF |
 | Radio: knob drag / wheel | Tune selected set; Shift wheel moves one channel |
 
 There are five independent sets, inspired by the radio complement documented
@@ -78,8 +85,13 @@ They are fictional analog counterparts, with simplified operation:
 | HF | ARC-220 / USB, LSB, AM | 2.000–29.999 |
 
 Each set keeps its own frequency, power, mode, volume and squelch. The printed
-AIR order identifies the set for that mission; other bands are available
+AIR orders identify the assigned channels for each available flight; other bands are available
 to tune, but this prototype does not simulate a complete traffic network.
+
+Assigning a separate working channel to each flight is a game simplification.
+Real JTACs communicate directly with assigned aircrew on agreed control nets;
+callsigns identify flights and a net can carry several participants. Frequencies
+are not permanent aircraft identifiers. See the [US Marine Corps handbook](https://www.trngcmd.marines.mil/Portals/207/Docs/TBS/MCWP%203-11.1A%20Commanders%20Tactical%20Notebook.pdf).
 
 ## Project layout
 
@@ -91,6 +103,7 @@ scripts/game.gd          Autoload "Game": missions, strike card, scoring
 scripts/radio.gd         Radio state machine and the pilot conversation
 scripts/strike.gd        Pure maths for where weapons land
 scripts/main.gd          Builds the world, routes input between views
+scripts/world_surface.gd Projects cursor rays into controls on physical objects
 scripts/player.gd        First-person body and binoculars
 scripts/tower.gd         The tower room and its stations
 scripts/valley.gd        Ground, landmarks, units, strike effects
@@ -137,7 +150,8 @@ godot --path . --rendering-method gl_compatibility --resolution 1440x900 \
 
 This saves tower, equipment, landscape, landmark, and vehicle PNGs and prints
 render statistics. Review tools and tests are excluded from exported games.
-`res://tools/capture_stations.tscn` provides matching station-interface views.
+`res://tools/capture_world.tscn` reviews the live map, radio, notes and equipment
+through the player's camera at two window sizes.
 
 ## Continuous integration
 

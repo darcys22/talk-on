@@ -17,6 +17,7 @@ import math
 import random
 import re
 import struct
+import sys
 from pathlib import Path
 
 import bpy
@@ -96,33 +97,7 @@ def make_textures() -> None:
     Image.fromarray(rough).save(TEXTURES / "workshop_orm.png", optimize=True)
     Image.fromarray(np.clip((normal * 0.5 + 0.5) * 255, 0, 255).astype(np.uint8)).save(TEXTURES / "workshop_normal.png", optimize=True)
 
-    faces = Image.new("RGB", (1024, 1024), (182, 173, 135))
-    face = ImageDraw.Draw(faces)
-    names = ["SIGNAL", "VALVES", "DIRECTION", "WIND", "PRESSURE", "VOLTAGE", "TUNING", "RESERVE"]
-    for i, title in enumerate(names):
-        ox, oy = (i % 4) * 256, (i // 4) * 256
-        face.ellipse((ox + 7, oy + 7, ox + 249, oy + 249), fill=(197, 187, 145), outline=(75, 66, 46), width=4)
-        for tick in range(61):
-            a = math.radians(140 + tick * 4.7)
-            r0 = 91 if tick % 5 else 84
-            face.line((ox + 128 + math.cos(a) * r0, oy + 128 + math.sin(a) * r0,
-                       ox + 128 + math.cos(a) * 105, oy + 128 + math.sin(a) * 105), fill=(34, 38, 30), width=2 if tick % 5 else 3)
-        for tick in range(0, 61, 10):
-            a = math.radians(140 + tick * 4.7)
-            face.text((ox + 128 + math.cos(a) * 70, oy + 128 + math.sin(a) * 70), str(tick * 2), font=font(16), fill=(42, 43, 34), anchor="mm")
-        face.text((ox + 128, oy + 166), title, font=font(19, True), fill=(45, 43, 33), anchor="mm")
-        face.text((ox + 128, oy + 188), "TOWER NINE", font=font(11), fill=(80, 73, 51), anchor="mm")
-    # Compass card: no digital degree readout. Read the engraved rose and needle.
-    ox, oy = 0, 512
-    face.rectangle((ox, oy, ox + 255, oy + 255), fill=(26, 34, 28))
-    for tick in range(72):
-        a = math.radians(tick * 5 - 90)
-        r0 = 106 if tick % 2 else 99
-        face.line((128 + math.cos(a) * r0, oy + 128 + math.sin(a) * r0,
-                   128 + math.cos(a) * 116, oy + 128 + math.sin(a) * 116), fill=(204, 194, 147), width=1 if tick % 2 else 2)
-    for letter, px, py in [("N", 128, 551), ("E", 218, 640), ("S", 128, 729), ("W", 38, 640)]:
-        face.text((px, py), letter, font=font(29, True), anchor="mm", fill=(210, 81, 47) if letter == "N" else (213, 202, 160))
-    faces.save(TEXTURES / "instrument_faces.png", optimize=True)
+    instrument_face_image().save(TEXTURES / "instrument_faces.png", optimize=True)
 
     card = Image.new("RGB", (512, 512), (24, 33, 27))
     card_ink = ImageDraw.Draw(card)
@@ -173,6 +148,95 @@ def make_textures() -> None:
     d.text((1450, 40), "N", font=font(28, True), fill=(88, 48, 35), anchor="mm")
     d.line((1450, 66, 1450, 120), fill=(88, 48, 35), width=3)
     chart.save(TEXTURES / "sector_chart.png", optimize=True)
+
+
+def draw_weather_face(draw, ox: int, oy: int, direction: bool) -> None:
+    """The engraved scales match Tower's exact needle angle functions."""
+    ink = (34, 38, 30)
+    if direction:
+        for degree in range(0, 360, 5):
+            angle = math.radians(degree - 90)
+            inner = 91 if degree % 30 == 0 else 99
+            draw.line((ox + 128 + math.cos(angle) * inner, oy + 128 + math.sin(angle) * inner,
+                       ox + 128 + math.cos(angle) * 108, oy + 128 + math.sin(angle) * 108),
+                      fill=ink, width=3 if degree % 30 == 0 else 1)
+        for degree in range(0, 360, 30):
+            angle = math.radians(degree - 90)
+            draw.text((ox + 128 + math.cos(angle) * 80, oy + 128 + math.sin(angle) * 80), str(degree),
+                      font=font(13, True), fill=ink, anchor="mm")
+        for letter, dx, dy in (("N", 0, -51), ("E", 51, 0), ("S", 0, 51), ("W", -51, 0)):
+            draw.text((ox + 128 + dx, oy + 128 + dy), letter, font=font(21, True), fill=ink, anchor="mm")
+        draw.text((ox + 128, oy + 127), "WIND", font=font(13, True), fill=ink, anchor="mm")
+        draw.text((ox + 128, oy + 147), "FROM", font=font(11), fill=ink, anchor="mm")
+    else:
+        # Needle is115-speed*11.5 degrees about+Z, hence155+speed*11.5 on the image.
+        for step in range(41):
+            speed = step * 0.5
+            angle = math.radians(155 + speed * 11.5)
+            inner = 83 if step % 10 == 0 else 91 if step % 2 == 0 else 99
+            draw.line((ox + 128 + math.cos(angle) * inner, oy + 128 + math.sin(angle) * inner,
+                       ox + 128 + math.cos(angle) * 108, oy + 128 + math.sin(angle) * 108),
+                      fill=ink, width=3 if step % 10 == 0 else 1)
+        for speed in (0, 5, 10, 15, 20):
+            angle = math.radians(155 + speed * 11.5)
+            draw.text((ox + 128 + math.cos(angle) * 68, oy + 128 + math.sin(angle) * 68), str(speed),
+                      font=font(18, True), fill=ink, anchor="mm")
+        draw.text((ox + 128, oy + 185), "WIND SPEED", font=font(16, True), fill=ink, anchor="mm")
+        draw.text((ox + 128, oy + 208), "m/s", font=font(16), fill=ink, anchor="mm")
+
+
+def instrument_face_image() -> Image.Image:
+    faces = Image.new("RGB", (1024, 1024), (182, 173, 135))
+    face = ImageDraw.Draw(faces)
+    names = ["SIGNAL", "VALVES", "DIRECTION", "WIND", "PRESSURE", "VOLTAGE", "TUNING", "RESERVE"]
+    for i, title in enumerate(names):
+        ox, oy = (i % 4) * 256, (i // 4) * 256
+        face.ellipse((ox + 7, oy + 7, ox + 249, oy + 249), fill=(197, 187, 145), outline=(75, 66, 46), width=4)
+        if i in (2, 3):
+            draw_weather_face(face, ox, oy, i == 2)
+            continue
+        for tick in range(61):
+            a = math.radians(140 + tick * 4.7)
+            r0 = 91 if tick % 5 else 84
+            face.line((ox + 128 + math.cos(a) * r0, oy + 128 + math.sin(a) * r0,
+                       ox + 128 + math.cos(a) * 105, oy + 128 + math.sin(a) * 105), fill=(34, 38, 30), width=2 if tick % 5 else 3)
+        for tick in range(0, 61, 10):
+            a = math.radians(140 + tick * 4.7)
+            face.text((ox + 128 + math.cos(a) * 70, oy + 128 + math.sin(a) * 70), str(tick * 2), font=font(16), fill=(42, 43, 34), anchor="mm")
+        face.text((ox + 128, oy + 166), title, font=font(19, True), fill=(45, 43, 33), anchor="mm")
+        face.text((ox + 128, oy + 188), "TOWER NINE", font=font(11), fill=(80, 73, 51), anchor="mm")
+    # Compass card: no digital degree readout. Read the engraved rose and needle.
+    ox, oy = 0, 512
+    face.rectangle((ox, oy, ox + 255, oy + 255), fill=(26, 34, 28))
+    for tick in range(72):
+        a = math.radians(tick * 5 - 90)
+        r0 = 106 if tick % 2 else 99
+        face.line((128 + math.cos(a) * r0, oy + 128 + math.sin(a) * r0,
+                   128 + math.cos(a) * 116, oy + 128 + math.sin(a) * 116), fill=(204, 194, 147), width=1 if tick % 2 else 2)
+    for letter, px, py in [("N", 128, 551), ("E", 218, 640), ("S", 128, 729), ("W", 38, 640)]:
+        face.text((px, py), letter, font=font(29, True), anchor="mm", fill=(210, 81, 47) if letter == "N" else (213, 202, 160))
+    return faces
+
+
+def refresh_instrument_art() -> None:
+    """Update the shared dial PNG and editable packed source without mesh export."""
+    path = TEXTURES / "instrument_faces.png"
+    temporary = TEXTURES / ".instrument_faces.updated.png"
+    instrument_face_image().save(temporary, optimize=True)
+    temporary.replace(path)
+    source = SOURCE / "talk_on_workshop.blend"
+    if source.exists():
+        bpy.ops.wm.open_mainfile(filepath=str(source))
+        previous = [image for image in bpy.data.images if Path(image.filepath).name == path.name]
+        replacement = bpy.data.images.load(str(path), check_existing=False)
+        for image in previous:
+            image.user_remap(replacement)
+            bpy.data.images.remove(image)
+        replacement.name = "instrument_faces"
+        replacement.pack()
+        bpy.context.preferences.filepaths.save_version = 0
+        bpy.ops.wm.save_as_mainfile(filepath=str(source), compress=True)
+    print("WIND INSTRUMENT ART UPDATED / GLBs unchanged")
 
 
 def image_material(name: str, filename: str, roughness: float = 0.65, emission: float = 0) -> bpy.types.Material:
@@ -585,25 +649,53 @@ def build_printer():
     # Broad continuous paper rises from the roller, with a slightly curled top.
     verts = []
     for row in range(13):
-        y = 1.43 + row * (0.88 / 12)
+        y = 1.43 + row * (1.04 / 12)
         z = -0.005 + 0.025 * math.sin(row / 12 * math.pi / 2)
         for x in (-0.50, 0.50):
             verts.append((x, y, z))
     paper = mesh(root, "Exposed continuous paper", verts, [(i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2) for i in range(12)], PAPER, 0)
     # Text is live Godot Label3D at this anchor, printed on the paper surface.
-    group("PaperTextAnchor", root, (0, 2.26, 0.036))
+    group("PaperTextAnchor", root, (0, 2.42, 0.036))
     for x in (-0.48, 0.48):
-        for row in range(25):
+        for row in range(30):
             rod(root, "Tractor feed perforation", (x, 1.46 + row * 0.033, 0.023), (x, 1.46 + row * 0.033, 0.025), 0.003, IRON, 8)
     for i in range(8):
         box(root, "Recorder ventilation slot", (0.025, 0.13, 0.005), (-0.24 + i * 0.066, 1.22, 0.216), IRON, 0.003)
     plaque(root, "FIELD MESSAGE RECORDER / 09", (0, 1.04, 0.453), 0.61, 0.045)
     tube(root, "Armoured teleprinter cable", [(0.44, 1.08, -0.10), (0.49, 0.87, -0.10), (0.41, 0.66, -0.12), (0.40, 0.41, -0.14)], 0.013, RUBBER)
-    box(root, "Printed card delivery tray", (0.45, 0.025, 0.26), (0, 0.983, 0.46), IRON, 0.012)
-    output = group("PrintedStrikeCard", root, (0, 1.004, 0.47), True)
-    box(output, "Fresh paper strike card", (0.35, 0.003, 0.19), (0, 0, 0), PAPER, 0.001)
-    group("CardTextAnchor", output, (0, 0.004, 0))
-    box(root, "Card print push button", (0.055, 0.035, 0.055), (0.38, 1.03, 0.39), RED, 0.01)
+    return root
+
+
+def build_card_printer():
+    root = group("DedicatedDataCardPrinter")
+    for x in (-0.44, 0.44):
+        for z in (-0.27, 0.27):
+            box(root, "Card table timber leg", (0.085, 0.82, 0.085), (x, 0.41, z), WOOD, 0.012)
+            box(root, "Card table cast foot", (0.11, 0.08, 0.11), (x, 0.05, z), IRON, 0.014)
+    box(root, "Card table slab", (1.08, 0.08, 0.80), (0, 0.84, 0.08), WOOD, 0.024)
+    box(root, "Cast card printer housing", (0.88, 0.41, 0.63), (0, 1.08, 0.02), OLIVE, 0.045)
+    box(root, "Steel card-printer faceplate", (0.81, 0.29, 0.025), (0, 1.10, 0.35), IRON, 0.012)
+    for x in (-0.30, 0.30):
+        for i in range(6):
+            box(root, "Card printer air vent", (0.015, 0.025, 0.32), (x, 1.07 + i * 0.028, -0.08), IRON, 0.003)
+    box(root, "Card stock feed cassette", (0.42, 0.11, 0.37), (0.10, 1.32, -0.04), BAKELITE, 0.014)
+    for i in range(5):
+        box(root, "Stacked blank card stock", (0.36, 0.003, 0.27), (0.10, 1.38 + i * 0.003, -0.04), PAPER, 0.001)
+    rod(root, "Card print push-button collar", (-0.32, 1.28, 0.16), (-0.32, 1.31, 0.16), 0.085, BRASS, 32)
+    rod(root, "Large red PRINT push-button", (-0.32, 1.31, 0.16), (-0.32, 1.35, 0.16), 0.066, RED, 32)
+    group("PrintButtonAnchor", root, (-0.32, 1.365, 0.16))
+    plaque(root, "PRINT DATA CARD", (0, 1.12, 0.38), 0.72, 0.11)
+    box(root, "Card output slot", (0.48, 0.055, 0.018), (0.10, 1.015, 0.381), BAKELITE, 0.006)
+    box(root, "Separate data-card delivery tray", (0.56, 0.035, 0.50), (0.10, 0.985, 0.65), IRON, 0.013)
+    for side in (-1, 1):
+        box(root, "Card tray raised edge", (0.018, 0.075, 0.48), (0.10 + side * 0.27, 1.018, 0.65), OLIVE, 0.004)
+    output = group("PrintedStrikeCard", root, (0.10, 1.010, 0.64), True)
+    box(output, "Fresh printed data card", (0.35, 0.003, 0.24), (0, 0, 0), PAPER, 0.001)
+    group("CardTextAnchor", output, (0, 0.005, -0.09))
+    group("OutputTrayAnchor", root, (0.10, 1.055, 0.64))
+    plaque(root, "COLLECT CARD", (0.10, 0.974, 0.914), 0.46, 0.065)
+    bolts(root, (0, 1.10, 0), 0.75, 0.24, 0.385, 0.012)
+    tube(root, "Printer armoured power lead", [(-0.42, 1.08, -0.20), (-0.51, 0.74, -0.28), (-0.46, 0.12, -0.27)], 0.014, RUBBER)
     return root
 
 
@@ -681,63 +773,78 @@ def build_board():
     return root
 
 
+def build_scope_console():
+    root = group("OpticalRangefinderBench")
+    # A physical, machined optical bench surrounds the live optical image.
+    for x in (-0.81, 0.81):
+        rod(root, "Optics bench cast support", (x, 0.12, -0.08), (x, 1.47, -0.08), 0.045, IRON, 16)
+        box(root, "Broad bolted bench foot", (0.24, 0.10, 0.52), (x, 0.05, -0.08), OLIVE, 0.025)
+        rod(root, "Bench height clamp", (x, 0.72, -0.10), (x, 0.83, -0.10), 0.068, BRASS, 24)
+    box(root, "Recessed optics backplate", (1.76, 1.08, 0.14), (0, 1.47, 0), IRON, 0.045)
+    box(root, "Dark optical display glass", (1.59, 0.92, 0.012), (0, 1.47, 0.078), BAKELITE, 0.018)
+    for x in (-0.84, 0.84):
+        box(root, "Machined optics frame side", (0.10, 1.03, 0.055), (x, 1.47, 0.083), OLIVE, 0.022)
+    for y in (0.965, 1.975):
+        box(root, "Optical bench frame crossrail", (1.77, 0.10, 0.055), (0, y, 0.083), OLIVE, 0.022)
+    bolts(root, (0, 1.47, 0), 1.67, 0.94, 0.116, 0.013)
+    plaque(root, "OPTICAL RANGEFINDER / FIELD VIEW", (0, 2.075, 0.085), 1.1, 0.08)
+    tube(root, "Armoured optical coupling", [(-0.84, 0.96, -0.07), (-0.94, 0.75, -0.17), (-0.60, 0.33, -0.36), (-0.34, 0.28, -0.42)], 0.022, RUBBER)
+    return root
+
+
 def build_room():
     root = group("RivetedObservationPost")
-    # Steel undercarriage, concrete/plaster masses and separately edited panels.
-    box(root, "Concrete tower shaft", (5, 30, 5), (0, -15.15, 0), CONCRETE, 0.06)
-    box(root, "Floor structural slab", (6.6, 0.30, 6.6), (0, -0.15, 0), CONCRETE, 0.03)
-    box(root, "Ceiling slab", (6.6, 0.22, 6.6), (0, 2.91, 0), CONCRETE, 0.025)
-    box(root, "Rear solid bulkhead", (6.6, 2.8, 0.3), (0, 1.4, 3.15), CONCRETE, 0.02)
+    # Interior is 9 x 8 metres. Broad 1.75m-high windows retain roof machinery.
+    box(root, "Concrete tower shaft", (6.4, 30, 6), (0, -15.15, 0), CONCRETE, 0.06)
+    box(root, "Floor structural slab", (9.6, 0.30, 8.6), (0, -0.15, 0), CONCRETE, 0.03)
+    box(root, "Ceiling slab", (9.6, 0.22, 8.6), (0, 3.51, 0), CONCRETE, 0.025)
+    box(root, "Rear solid bulkhead", (9.6, 3.4, 0.3), (0, 1.7, 4.15), CONCRETE, 0.02)
     for side in (-1, 1):
-        box(root, "Side lower wall", (0.3, 1.2, 6.6), (side * 3.15, 0.6, 0), CONCRETE, 0.02)
-        box(root, "Side upper wall", (0.3, 0.8, 6.6), (side * 3.15, 2.4, 0), CONCRETE, 0.02)
-    box(root, "Front lower wall", (6.6, 1.2, 0.3), (0, 0.6, -3.15), CONCRETE, 0.02)
-    box(root, "Front upper wall", (6.6, 0.8, 0.3), (0, 2.4, -3.15), CONCRETE, 0.02)
-    for x in (-3.0, 3.0):
-        for z in (-3.0, 3.0):
-            box(root, "Steel corner column", (0.16, 2.8, 0.16), (x, 1.4, z), IRON, 0.018)
-    # Repeated metal plates with their own seams, edge bevels and fasteners.
-    for row in range(6):
-        for col in range(6):
-            box(root, "Pressed steel floor tile", (0.982, 0.022, 0.982), (-2.5 + col, 0.014, -2.5 + row), FLOOR, 0.006)
-    for z in (-2.96, 2.96):
-        for x in range(-2, 3):
-            box(root, "Lower enamel wall panel", (0.98, 0.93, 0.04), (x, 0.54, z), OLIVE, 0.012)
+        box(root, "Side lower wall", (0.3, 0.9, 8.6), (side * 4.65, 0.45, 0), CONCRETE, 0.02)
+        box(root, "Side upper wall", (0.3, 0.75, 8.6), (side * 4.65, 3.025, 0), CONCRETE, 0.02)
+    box(root, "Front lower wall", (9.6, 0.9, 0.3), (0, 0.45, -4.15), CONCRETE, 0.02)
+    box(root, "Front upper wall", (9.6, 0.75, 0.3), (0, 3.025, -4.15), CONCRETE, 0.02)
+    for x in (-4.5, 4.5):
+        for z in (-4.0, 4.0):
+            box(root, "Steel corner column", (0.16, 3.4, 0.16), (x, 1.7, z), IRON, 0.018)
+    for row in range(8):
+        for col in range(9):
+            box(root, "Pressed steel floor tile", (0.982, 0.022, 0.982), (-4 + col, 0.014, -3.5 + row), FLOOR, 0.006)
+    for z in (-3.96, 3.96):
+        for x in range(-4, 5):
+            box(root, "Lower enamel wall panel", (0.98, 0.70, 0.04), (x, 0.43, z), OLIVE, 0.012)
             for sx in (-0.45, 0.45):
                 rod(root, "Wall panel rivet", (x + sx, 0.13, z - 0.03), (x + sx, 0.13, z + 0.03), 0.009, STEEL, 8)
     for side in (-1, 1):
-        for z in range(-2, 3):
-            box(root, "Side enamel wall panel", (0.04, 0.93, 0.98), (side * 2.96, 0.54, z), OLIVE, 0.012)
-        box(root, "Timber side window sill", (0.34, 0.065, 6.05), (side * 2.98, 1.2, 0), WOOD, 0.015)
-        for z in (-2.0, 0.0, 2.0):
-            box(root, "Steel window mullion", (0.055, 0.8, 0.065), (side * 3.02, 1.6, z), IRON, 0.007)
-    box(root, "Timber front sill", (6.08, 0.065, 0.34), (0, 1.2, -2.99), WOOD, 0.015)
-    for x in (-2, 2):
-        box(root, "Front mullion", (0.055, 0.8, 0.055), (x, 1.6, -3.02), IRON, 0.007)
-    # Heavy ceiling ribs, cable trays, bundled pipework, elbows and unions.
-    for x in (-2.2, 0, 2.2):
-        box(root, "Deep ceiling rib", (0.12, 0.16, 6.05), (x, 2.70, 0), IRON, 0.012)
-    for z in (-2.2, 2.2):
-        box(root, "Cross ceiling rib", (6.05, 0.09, 0.12), (0, 2.76, z), IRON, 0.009)
-    for y in (2.12, 2.27, 2.42):
-        tube(root, "Back wall service pipe", [(-2.9, y, 2.88), (-1.7, y, 2.88), (-1.55, y + 0.08, 2.88), (0.9, y + 0.08, 2.88)], 0.022, IRON)
-        for x in (-1.8, -0.8, 0.3):
-            rod(root, "Pipe coupling", (x - 0.025, y + 0.08, 2.88), (x + 0.025, y + 0.08, 2.88), 0.032, BRASS)
-    for x in (-2.83, 2.83):
-        tube(root, "Floor to ceiling riser", [(x, 0.08, 2.83), (x, 2.35, 2.83), (x, 2.53, 2.65), (x, 2.53, 1.4)], 0.037, IRON)
-        for y in (0.3, 1.05, 1.9):
-            rod(root, "Riser clamped union", (x, y - 0.025, 2.83), (x, y + 0.025, 2.83), 0.051, BRASS)
-    tube(root, "Armoured ceiling cable", [(-2.7, 2.6, 2.77), (-2.7, 2.6, 0.3), (-0.1, 2.6, 0.3), (-0.1, 2.6, -2.5)], 0.019, RUBBER)
-    # Wall extraction grille and service hatches give the room a machine-built feel.
-    box(root, "Ventilation box", (0.12, 0.36, 0.72), (-2.91, 2.35, -0.7), OLIVE, 0.023)
+        for z in range(-3, 4):
+            box(root, "Side enamel wall panel", (0.04, 0.70, 0.98), (side * 4.46, 0.43, z), OLIVE, 0.012)
+        box(root, "Timber side window sill", (0.34, 0.065, 8.05), (side * 4.48, 0.9, 0), WOOD, 0.015)
+        for z in (-2.7, 0, 2.7):
+            box(root, "Steel window mullion", (0.055, 1.75, 0.065), (side * 4.52, 1.775, z), IRON, 0.007)
+    box(root, "Timber front sill", (9.08, 0.065, 0.34), (0, 0.9, -3.99), WOOD, 0.015)
+    for x in (-3, 0, 3):
+        box(root, "Front mullion", (0.055, 1.75, 0.055), (x, 1.775, -4.02), IRON, 0.007)
+    for x in (-3.2, 0, 3.2):
+        box(root, "Deep ceiling rib", (0.12, 0.16, 8.05), (x, 3.30, 0), IRON, 0.012)
+    for z in (-2.8, 0, 2.8):
+        box(root, "Cross ceiling rib", (9.05, 0.09, 0.12), (0, 3.35, z), IRON, 0.009)
+    for y in (2.78, 2.94, 3.10):
+        tube(root, "Back wall service pipe", [(-4.4, y, 3.88), (-2.2, y, 3.88), (-2.0, y + 0.08, 3.88), (1.6, y + 0.08, 3.88)], 0.022, IRON)
+        for x in (-3.6, -1.7, 0.3):
+            rod(root, "Pipe coupling", (x - 0.025, y + 0.08, 3.88), (x + 0.025, y + 0.08, 3.88), 0.032, BRASS)
+    for x in (-4.33, 4.33):
+        tube(root, "Floor to ceiling riser", [(x, 0.08, 3.83), (x, 2.95, 3.83), (x, 3.13, 3.65), (x, 3.13, 1.4)], 0.037, IRON)
+        for y in (0.3, 1.35, 2.5):
+            rod(root, "Riser clamped union", (x, y - 0.025, 3.83), (x, y + 0.025, 3.83), 0.051, BRASS)
+    tube(root, "Armoured ceiling cable", [(-4.0, 3.20, 3.77), (-4.0, 3.20, 0.3), (-0.1, 3.20, 0.3), (-0.1, 3.20, -3.5)], 0.019, RUBBER)
+    box(root, "Ventilation box", (0.12, 0.36, 0.72), (-4.41, 2.99, -0.4), OLIVE, 0.023)
     for i in range(10):
-        box(root, "Vent grille slat", (0.02, 0.018, 0.64), (-2.83, 2.20 + i * 0.03, -0.7), IRON, 0.003)
-    box(root, "Sealed access hatch", (0.62, 1.22, 0.06), (-1.33, 0.65, 2.90), OLIVE, 0.022)
+        box(root, "Vent grille slat", (0.02, 0.018, 0.64), (-4.33, 2.84 + i * 0.03, -0.4), IRON, 0.003)
+    box(root, "Sealed access hatch", (0.62, 1.22, 0.06), (-1.80, 0.65, 3.90), OLIVE, 0.022)
     for y in (0.16, 1.14):
-        rod(root, "Hatch hinge", (-1.66, y, 2.86), (-1.66, y + 0.12, 2.86), 0.019, STEEL)
-    handwheel(root, "Hatch locking wheel", (-1.30, 0.77, 2.84), 0.10, RED)
-    # Caged ceiling lanterns: actual shades/cage/glass meshes, Godot adds light.
-    for at in ((0, 2.48, 0.55), (-1.65, 2.47, 2.15), (1.68, 2.47, 2.10)):
+        rod(root, "Hatch hinge", (-2.13, y, 3.86), (-2.13, y + 0.12, 3.86), 0.019, STEEL)
+    handwheel(root, "Hatch locking wheel", (-1.77, 0.77, 3.84), 0.10, RED)
+    for at in ((0, 3.05, 0.55), (-1.95, 3.13, 3.0), (1.95, 3.13, 3.0), (-2.5, 3.05, -1.6)):
         fixture = group("CagedLantern", root, at)
         rod(fixture, "Lantern crown", (0, 0.08, 0), (0, 0.14, 0), 0.13, IRON, 32)
         lens = ball(fixture, "Warm lantern glass", (0, 0, 0), (0.085, 0.13, 0.085), PAPER)
@@ -748,8 +855,7 @@ def build_room():
             a = i * math.tau / 6
             rod(fixture, "Lantern guard", (math.cos(a) * 0.11, -0.14, math.sin(a) * 0.11), (math.cos(a) * 0.11, 0.1, math.sin(a) * 0.11), 0.008, IRON, 8)
         torus(fixture, "Lantern cage foot", (0, -0.14, 0), 0.11, 0.012, IRON, "y")
-    # Stowage chest, loose cases and leather field bag, placed clear of paths.
-    for index, at in enumerate(((2.37, 0.23, 1.77), (2.37, 0.67, 1.77))):
+    for at in ((3.87, 0.23, 2.35), (3.87, 0.67, 2.35)):
         box(root, "Signal stores chest", (0.70, 0.43, 0.51), at, WOOD, 0.025)
         for x in (-0.25, 0.25):
             box(root, "Chest iron band", (0.04, 0.44, 0.53), (at[0] + x, at[1], at[2]), IRON, 0.007)
@@ -1192,9 +1298,9 @@ def main():
     make_materials()
     builders = {
         "radio": build_radio, "rangefinder": build_scope, "map_table": build_table,
-        "wall_teleprinter": build_printer, "wind_instruments": build_wind,
+        "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
         "compass": build_compass, "handboard": build_handboard, "smoke_projector": build_launcher,
-        "mission_clock": build_clock, "radio_procedure_board": build_board,
+        "mission_clock": build_clock, "radio_procedure_board": build_board, "scope_console": build_scope_console,
         "tower_room": build_room, "barn": build_barn, "church": build_church,
         "bridge": build_bridge, "water_tower": build_water_tower,
         "factory": build_factory, "farm": build_farm, "truck": build_truck,
@@ -1220,4 +1326,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--refresh-instruments" in sys.argv:
+        refresh_instrument_art()
+    else:
+        main()

@@ -19,6 +19,7 @@ const DISPLAY_FONT: Font = preload("res://assets/ui/fonts/Cousine-Bold.ttf")
 
 var design_size := Vector2(1120, 650)
 var frame: Control
+var in_world := false
 
 
 static func mono_font() -> Font:
@@ -31,7 +32,7 @@ static func display_font() -> Font:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP if in_world else Control.MOUSE_FILTER_IGNORE
 	frame = Control.new()
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(frame)
@@ -44,7 +45,8 @@ func _ready() -> void:
 func _layout() -> void:
 	if frame == null:
 		return
-	var factor := minf((size.x - 28.0) / design_size.x, (size.y - 28.0) / design_size.y)
+	var margin := 0.0 if in_world else 28.0
+	var factor := minf((size.x - margin) / design_size.x, (size.y - margin) / design_size.y)
 	factor = clampf(factor, 0.3, 1.3)
 	frame.scale = Vector2.ONE * factor
 	frame.size = design_size
@@ -68,6 +70,11 @@ func handle_mouse(_event: InputEvent) -> void:
 	pass
 
 
+func _gui_input(event: InputEvent) -> void:
+	if in_world:
+		handle_mouse(event)
+
+
 func panel_point(viewport_position: Vector2) -> Vector2:
 	return frame.get_global_transform_with_canvas().affine_inverse() * viewport_position
 
@@ -77,7 +84,7 @@ func viewport_point(panel_position: Vector2) -> Vector2:
 
 
 func begin_panel(dim_background: bool = true) -> void:
-	if dim_background:
+	if dim_background and not in_world:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.02, 0.017, 0.42))
 	draw_set_transform(frame.position, 0.0, frame.scale)
 
@@ -183,7 +190,9 @@ func make_button(value: String, rect: Rect2, callback: Callable, color: Color = 
 
 
 func leave_button(rect: Rect2 = Rect2(930, 590, 160, 40)) -> Button:
-	return make_button("STEP AWAY", rect, func() -> void: exit_requested.emit(), STEEL, true)
+	var button := make_button("STEP AWAY", rect, func() -> void: exit_requested.emit(), STEEL, true)
+	button.visible = not in_world
+	return button
 
 
 func make_text(value: String, rect: Rect2, font_size: int = 18, color: Color = PAPER) -> Label:
