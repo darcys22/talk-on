@@ -17,6 +17,10 @@ const CLIPS := {
 const AMBIENCE_BUS := "TalkOnAmbience"
 const EFFECTS_BUS := "TalkOnEffects"
 const CONFIG_PATH := "user://sound.cfg"
+const AIRCRAFT_DB := -20.0
+const IMPACT_DB := -20.0
+const WHISTLE_DB := -32.0
+const FLIGHT_TAIL := 4.0
 
 ## Public handles for audio smoke checks and future mix settings.
 var streams: Dictionary = {}
@@ -28,6 +32,8 @@ var _generator_gain := 0.0
 var _flight_active := false
 var _flight_elapsed := 0.0
 var _flight_duration := 0.0
+var _flight_deadline_ms := 0
+var _one_shot_deadlines: Dictionary = {}
 var _flight_start := Vector3.ZERO
 var _flight_direction := Vector3.ZERO
 var _flight_aim := Vector2.ZERO
@@ -54,10 +60,10 @@ func _ready() -> void:
 	_make_player("teleprinter", EFFECTS_BUS, -21.0)
 	_make_player("printer", EFFECTS_BUS, -27.0)
 	_make_player("squelch", EFFECTS_BUS, -22.0)
-	_make_spatial("aircraft", -10.0, 1400.0, true)
-	_make_spatial("whistle", -12.0, 1300.0)
+	_make_spatial("aircraft", AIRCRAFT_DB, 4000.0, true)
+	_make_spatial("whistle", WHISTLE_DB, 2600.0)
 	for i in 4:
-		var voice := _make_spatial("impact", -10.0, 1600.0)
+		var voice := _make_spatial("impact", IMPACT_DB, 4000.0)
 		voice.name = "Impact%d" % i
 		_impact_players.append(voice)
 	_random.seed = 909
@@ -85,7 +91,7 @@ func start_session() -> void:
 		if not player.playing:
 			player.play()
 	if first_start:
-		(players.teleprinter as AudioStreamPlayer).play()
+		_play_one_shot(players.teleprinter)
 
 
 func click() -> void:
@@ -94,14 +100,48 @@ func click() -> void:
 	_last_click_ms = Time.get_ticks_msec()
 	var player: AudioStreamPlayer = players.click
 	player.pitch_scale = _random.randf_range(0.96, 1.04)
-	player.play()
+	_play_one_shot(player)
 
 
 func paper() -> void:
 	if not session_started or Time.get_ticks_msec() - _last_paper_ms < 160:
 		return
 	_last_paper_ms = Time.get_ticks_msec()
-	(players.paper as AudioStreamPlayer).play()
+	_play_one_shot(players.paper)
+
+
+func _play_one_shot(player: Node) -> void:
+	player.call("stop")
+	var stream: AudioStream = player.get("stream")
+	var duration := stream.get_length() / maxf(float(player.get("pitch_scale")), 0.01)
+	_one_shot_deadlines[player] = Time.get_ticks_msec() + ceili((duration + 0.10) * 1000)
+	player.call("play")
+
+
+func _expire_one_shots() -> void:
+	var now := Time.get_ticks_msec()
+	for player: Node in _one_shot_deadlines.keys():
+		if now >= int(_one_shot_deadlines[player]):
+			# Do not trust web Sample's playing/finished state to enforce the end.
+			player.call("stop")
+			_one_shot_deadlines.erase(player)
+	if _flight_active and now >= _flight_deadline_ms:
+		(players.aircraft as AudioStreamPlayer3D).stop()
+		_flight_active = false
+
+
+func _stop_transients() -> void:
+	_flight_active = false
+	_whistle_started = true
+	_flight_deadline_ms = 0
+	for player: Node in _one_shot_deadlines:
+		player.call("stop")
+	_one_shot_deadlines.clear()
+	if not players.is_empty():
+		(players.aircraft as AudioStreamPlayer3D).stop()
+		(players.whistle as AudioStreamPlayer3D).stop()
+		for voice in _impact_players:
+			voice.stop()
 
 
 func set_muted(value: bool, persist: bool = true) -> void:
@@ -144,11 +184,13 @@ func _release_players() -> void:
 	players.clear()
 	streams.clear()
 	_impact_players.clear()
+	_one_shot_deadlines.clear()
 
 
 func _process(delta: float) -> void:
 	if not session_started:
 		return
+	_expire_one_shots()
 	var duck := 0.25 if Game.paused else 1.0
 	(players.wind as AudioStreamPlayer).volume_db = -24.0 + linear_to_db(duck)
 	var generator_target := 1.0 if Game.radio.generator_on and Game.running else 0.0
@@ -161,11 +203,10 @@ func _process(delta: float) -> void:
 	var receiving := Game.radio.is_ready() and (talking or not squelch)
 	var static_gain := (1.0 - Game.radio.signal_strength() * 0.65) * Game.radio.volume if receiving else 0.0
 	(players.static as AudioStreamPlayer).volume_db = -32.0 + linear_to_db(maxf(static_gain * duck, 0.0001))
-	for key: String in ["aircraft", "whistle"]:
-		(players[key] as AudioStreamPlayer3D).stream_paused = Game.paused
-	for impact_player in _impact_players:
-		impact_player.stream_paused = Game.paused
 	if Game.paused:
+		# Cancel finite effects instead of pausing a looping WebAudio sample,
+		# which can restart its source when resumed in Godot4.7.2.
+		_stop_transients()
 		return
 	_tick_flight(delta)
 	_tick_bomb_whistle()
@@ -177,11 +218,11 @@ func _tick_flight(delta: float) -> void:
 	_flight_elapsed += delta
 	var plane: AudioStreamPlayer3D = players.aircraft
 	plane.position = _flight_start + _flight_direction * 150.0 * _flight_elapsed
-	var approach := smoothstep(0.0, 2.0, _flight_elapsed)
-	var depart := 1.0 - smoothstep(_flight_duration + 1.0, _flight_duration + 9.0, _flight_elapsed)
-	plane.volume_db = -10.0 + linear_to_db(maxf(approach * depart, 0.0001))
-	plane.pitch_scale = lerpf(1.12, 0.87, smoothstep(_flight_duration - 2.0, _flight_duration + 3.0, _flight_elapsed))
-	if _flight_elapsed > _flight_duration + 9.0:
+	var approach := smoothstep(0.0, 3.0, _flight_elapsed)
+	var depart := 1.0 - smoothstep(_flight_duration, _flight_duration + FLIGHT_TAIL, _flight_elapsed)
+	plane.volume_db = AIRCRAFT_DB + linear_to_db(maxf(approach * depart, 0.0001))
+	plane.pitch_scale = lerpf(1.02, 0.98, smoothstep(_flight_duration - 2.0, _flight_duration + 4.0, _flight_elapsed))
+	if _flight_elapsed > _flight_duration + FLIGHT_TAIL:
 		plane.stop()
 		_flight_active = false
 
@@ -198,7 +239,8 @@ func _tick_bomb_whistle() -> void:
 	_whistle_started = true
 	var player: AudioStreamPlayer3D = players.whistle
 	player.position = Game.world_of(_flight_aim, 75.0)
-	player.play()
+	player.volume_db = WHISTLE_DB
+	_play_one_shot(player)
 
 
 func _on_aircraft_run(aim: Vector2, heading: float, duration: float) -> void:
@@ -208,6 +250,7 @@ func _on_aircraft_run(aim: Vector2, heading: float, duration: float) -> void:
 	_flight_direction = Game.world_of(Strike.dir_from_bearing(heading))
 	_flight_start = Game.world_of(aim, 160.0) - _flight_direction * 150.0 * duration
 	_flight_duration = maxf(duration, 0.01)
+	_flight_deadline_ms = Time.get_ticks_msec() + ceili((_flight_duration + FLIGHT_TAIL) * 1000)
 	_flight_elapsed = 0.0
 	_flight_active = true
 	_whistle_started = false
@@ -222,45 +265,50 @@ func _on_impacts(points: Array, _radius: float) -> void:
 		return
 	(players.whistle as AudioStreamPlayer3D).stop()
 	var count := mini(points.size(), 3)
+	var started: Array[AudioStreamPlayer3D] = []
 	for i in count:
 		var voice := _impact_players[_impact_voice % _impact_players.size()]
 		_impact_voice += 1
 		voice.position = Game.world_of(points[i], 2.0)
-		voice.pitch_scale = _random.randf_range(0.91, 1.05)
-		voice.volume_db = -10.0 - 3.0 * log(float(count)) / log(2.0)
-		voice.play()
+		voice.pitch_scale = _random.randf_range(0.97, 1.02)
+		voice.volume_db = -80.0
+		_play_one_shot(voice)
+		started.append(voice)
+	var active_count := 0
+	for voice in _impact_players:
+		if _one_shot_deadlines.has(voice):
+			active_count += 1
+	# Sample playback on web has no bus limiter. Give the entire impact group
+	# one fixed amplitude budget, including tails from an earlier stick.
+	var group_db := IMPACT_DB - linear_to_db(float(maxi(active_count, 1)))
+	for voice in _impact_players:
+		if voice in started:
+			voice.volume_db = group_db
+		elif _one_shot_deadlines.has(voice):
+			# Never turn up a decaying tail when another voice finishes.
+			voice.volume_db = minf(voice.volume_db, group_db)
 
 
 func _on_log_line(who: String, _message: String) -> void:
 	if not session_started:
 		return
 	if who == "TELEPRINTER":
-		(players.teleprinter as AudioStreamPlayer).play()
+		_play_one_shot(players.teleprinter)
 	elif who == "YOU" or who in ["ANVIL", "MAGPIE", "HORNET", "DROVER"]:
-		(players.squelch as AudioStreamPlayer).play()
+		_play_one_shot(players.squelch)
 	if who not in ["TELEPRINTER", "NOTEPAD", "STRIKE CARD"] and Time.get_ticks_msec() - _last_printer_ms > 240:
 		_last_printer_ms = Time.get_ticks_msec()
-		(players.printer as AudioStreamPlayer).play()
+		_play_one_shot(players.printer)
 
 
 func _on_mission_started(_index: int) -> void:
-	_flight_active = false
+	_stop_transients()
 	_whistle_started = false
 	_generator_gain = 0.0
-	if players.is_empty():
-		return
-	(players.aircraft as AudioStreamPlayer3D).stop()
-	(players.whistle as AudioStreamPlayer3D).stop()
-	for voice in _impact_players:
-		voice.stop()
 
 
 func _on_mission_ended(_result: Dictionary) -> void:
-	_flight_active = false
-	if players.is_empty():
-		return
-	(players.aircraft as AudioStreamPlayer3D).stop()
-	(players.whistle as AudioStreamPlayer3D).stop()
+	_stop_transients()
 
 
 func _ensure_bus(bus_name: String) -> void:
@@ -288,26 +336,37 @@ func _loop_stream(source: AudioStreamWAV) -> AudioStreamWAV:
 	return stream
 
 
+func _one_shot_stream(source: AudioStreamWAV) -> AudioStreamWAV:
+	var stream := source.duplicate() as AudioStreamWAV
+	stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return stream
+
+
 func _make_player(key: String, bus_name: String, volume: float, loop: bool = false) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.name = key.to_pascal_case()
 	player.bus = bus_name
-	player.stream = _loop_stream(streams[key]) if loop else streams[key]
+	player.stream = _loop_stream(streams[key]) if loop else _one_shot_stream(streams[key])
 	player.volume_db = volume
 	add_child(player)
 	players[key] = player
 	return player
 
 
-func _make_spatial(key: String, volume: float, hearing_distance: float, loop: bool = false) -> AudioStreamPlayer3D:
+func _make_spatial(key: String, volume: float, audible_distance: float, loop: bool = false) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.name = key.to_pascal_case()
 	player.bus = EFFECTS_BUS
-	player.stream = _loop_stream(streams[key]) if loop else streams[key]
+	player.stream = _loop_stream(streams[key]) if loop else _one_shot_stream(streams[key])
 	player.volume_db = volume
-	player.unit_size = hearing_distance
-	player.max_distance = 9000.0
-	player.attenuation_filter_cutoff_hz = 7000.0
+	# Inverse attenuation adds unit_size/distance gain BEFORE max_db clamps.
+	# Large unit sizes previously turned a -10dB plane into a +3dB source.
+	# Linear falloff retains stereo/distance and can only make it quieter.
+	player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	player.max_db = volume
+	player.max_distance = audible_distance
+	player.panning_strength = 0.65
+	player.attenuation_filter_cutoff_hz = 2800.0
 	add_child(player)
 	players[key] = player
 	return player
