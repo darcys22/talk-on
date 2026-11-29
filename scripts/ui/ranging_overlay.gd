@@ -121,4 +121,8 @@ func _engraved_line(a: Vector2, b: Vector2, width: float, color: Color = INK) ->
 func _text(value: String, baseline: Vector2, font_size: float, color: Color) -> void:
 	var pixels := maxi(9, int(round(font_size)))
 	var dimensions := FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
-	draw_string(FONT, baseline - Vector2(dimensions.x * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+	var at := baseline - Vector2(dimensions.x * 0.5, 0)
+	var outline := Color(0.92, 0.94, 0.80, 0.95) if color.get_luminance() < 0.45 else Color(0.02, 0.03, 0.02, 0.95)
+	var stroke := maxi(1, int(round(float(pixels) / 20.0)))
+	draw_string_outline(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, stroke, outline)
+	draw_string(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
