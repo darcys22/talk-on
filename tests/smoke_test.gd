@@ -33,7 +33,7 @@ func _frames(count: int) -> void:
 func _run() -> void:
 	_test_static_batch()
 	# --- Data and coordinate maths ---
-	_check(Game.missions.size() >= 3, "three missions load")
+	_check(TestSession.MISSION_IDS.size() >= 3, "three missions load")
 	_check(Game.aircraft.has("dive_bomber"), "aircraft data loads")
 	_check(Game.landmarks.size() >= 5, "landmarks load")
 	var en := Vector2(510.0, 1020.0)
@@ -51,7 +51,7 @@ func _run() -> void:
 	add_child(main)
 	await _frames(3)
 	_check(main.mode == "title", "starts on the title card")
-	main.start_mission(0)
+	TestSession.start(0, main)
 	await _frames(2)
 	_check(Game.running, "mission is running")
 	_check(Game.targets.size() == 4, "mission one has four targets")
@@ -230,13 +230,13 @@ func _run() -> void:
 	ReviewPose.at_station(main, "map") # Test fixture only; players walk to this table.
 	await _frames(2)
 	_check(not main.player.map_raised, "working at the physical plotting table keeps the held reference map stowed")
-	Game.set_card_grid("222-111")
+	Game.set_target_grid("222-111")
 	var plotted := Vector2(510, 1020)
 	map.select_tool("measure")
 	_map_drag(map, Vector2.ZERO, plotted)
 	_check(map.lines.size() == 1 and (map.lines[0].end as Vector2).distance_to(plotted) < 0.1, "dragging draws a measured line from the tower to the target")
 	map.plot_button.pressed.emit()
-	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and str(Game.card.grid) == "222-111", "map records the endpoint grid on the handboard without changing manual radio digits")
+	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and str(Game.target_order.grid) == "222-111", "map records the endpoint grid on the handboard without changing manual radio digits")
 	_check(is_equal_approx(float(Game.notepad.range), plotted.length()), "map records the measured line's distance")
 
 	# --- One full strike ---
@@ -246,7 +246,7 @@ func _run() -> void:
 	for unit: Dictionary in Game.targets:
 		centre += unit.en
 	centre /= Game.targets.size()
-	Game.set_card_grid(Game.grid_of(centre))
+	Game.set_target_grid(Game.grid_of(centre))
 	main._use_station({"id": "card_print"})
 	_check((Game.has_data_card() and not Game.printed_card_stale) and Game.card_mount == "printer", "card table produces a physical reference snapshot")
 	main.tower._process(0.3)
@@ -261,55 +261,55 @@ func _run() -> void:
 	_check(not Game.card_inserted and Game.card_mount == "map", "no physical reference card is attached to the radio")
 	var mechanism: MechanicalRadio = main.mechanical_radio
 	mechanism._step("HeadingCoarseWheel", 9)
-	_check(int(Game.card.heading) == 90, "coarse physical heading wheel sets090")
+	_check(int(Game.target_order.heading) == 90, "coarse physical heading wheel sets090")
 	mechanism._step("HeadingFineWheel", 1)
-	_check(int(Game.card.heading) == 91, "fine physical heading wheel moves exactly one degree")
+	_check(int(Game.target_order.heading) == 91, "fine physical heading wheel moves exactly one degree")
 	mechanism._step("HeadingFineWheel", -1)
 
 	var radio: Radio = Game.radio
-	_check(not radio.transmit_card(), "cold radio refuses to transmit")
+	_check(not radio.transmit_target(), "cold radio refuses to transmit")
 	_mechanism_click(mechanism, "GeneratorLever")
 	Game.tick(Radio.WARM_TIME + 0.5)
 	_check(radio.is_ready(), "valves warm up")
 	radio.set_frequency(108.0) # Receive-only frequency cannot accidentally match a randomized AIR channel.
 	_check(radio.transmit_problem() != "", "untuned radio has no contact")
 	radio.select_radio("R1")
-	radio.set_type(radio.target_set)
-	radio.set_mode(radio.target_mode)
+	radio.set_type(str(radio.air_nets[0].set_id))
+	radio.set_mode(str(radio.air_nets[0].mode))
 	radio.set_frequency(124.0)
 	mechanism._step("CoarseTuneWheel", 1)
 	_check(is_equal_approx(radio.freq, 125.0), "coarse physical frequency wheel changes whole megahertz")
 	mechanism._step("CoarseTuneWheel", -1)
-	radio.set_frequency(radio.target_freq)
-	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "tuning the assigned AIR channel selects the dive bomber")
+	radio.set_frequency(float(radio.air_nets[0].frequency))
+	_check(radio.contact_flight() == "dive_bomber", "tuning the assigned AIR channel selects the dive bomber")
 	_mechanism_click(mechanism, "Handset")
-	_check(radio.phase == Radio.Phase.SENDING and not Game.card_inserted, "physical handset transmits manual target settings with no card on the radio")
-	_check(str(radio.pending.flight) == "dive_bomber", "the tuned contact is the aircraft actually called")
+	_check(radio.current_conversation().phase == Radio.Phase.SENDING and not Game.card_inserted, "physical handset transmits manual target settings with no card on the radio")
+	_check(str(radio.current_conversation().pending.flight) == "dive_bomber", "the tuned contact is the aircraft actually called")
 	_check(Game.transmissions == 1, "transmission is counted")
 	Game.tick(Radio.SEND_TIME + 0.1)
-	_check(radio.phase == Radio.Phase.READBACK, "pilot reads back")
-	radio.pending.heard_grid = radio.pending.grid
+	_check(radio.current_conversation().phase == Radio.Phase.READBACK, "pilot reads back")
+	radio.current_conversation().pending.heard_grid = radio.current_conversation().pending.grid
 	_mechanism_click(mechanism, "ConfirmButton")
-	_check(radio.phase == Radio.Phase.INBOUND, "flight is inbound")
+	_check(radio.current_conversation().phase == Radio.Phase.INBOUND, "flight is inbound")
 	_check(Game.flights_left.has("dive_bomber"), "the training flight stays available for another practice sortie")
 	var guard := 0
-	while radio.phase != Radio.Phase.RUN_IN and guard < 400:
+	while radio.current_conversation().phase != Radio.Phase.RUN_IN and guard < 400:
 		Game.tick(0.5)
 		guard += 1
-	_check(radio.phase == Radio.Phase.RUN_IN, "flight runs in")
+	_check(radio.current_conversation().phase == Radio.Phase.RUN_IN, "flight runs in")
 	_mechanism_click(mechanism, "ClearLever")
 	guard = 0
-	while radio.phase != Radio.Phase.IDLE and guard < 400:
+	while not radio.current_conversation().is_empty() and guard < 400:
 		Game.tick(0.5)
 		guard += 1
-	_check(radio.phase == Radio.Phase.IDLE, "strike completes")
+	_check(radio.current_conversation().is_empty(), "strike completes")
 	_check(Game.last_impacts.size() == 1, "one bomb lands")
 	_check(Game.targets_alive() < 4, "the bomb destroys at least one truck")
 	_check(Game.friendlies_alive() == 2, "no friendly losses")
 	await _frames(3)
 
 	# --- Operational exposure and mission end ---
-	main.start_mission(1)
+	TestSession.start(1, main)
 	Game.paused = true
 	Game.add_exposure(200.0, false)
 	guard = 0
@@ -321,13 +321,13 @@ func _run() -> void:
 	_check(main.mode == "debrief", "debrief opens")
 
 	# --- Every mission starts cleanly ---
-	main.start_mission(0)
+	TestSession.start(0, main)
 	main.player.position = Vector3(-3.7, Tower.FLOOR_Y, -2.1)
 	main.player.look_heading(0, -1.5)
 	ranging.toggle_rangefinder()
 	_check(ranging.deploy(), "rangefinder can be deployed away from the initial post")
-	for i in Game.missions.size():
-		main.start_mission(i)
+	for i in TestSession.MISSION_IDS.size():
+		TestSession.start(i, main)
 		await _frames(3)
 		_check(Game.running and not Game.targets.is_empty(), "mission %d starts" % (i + 1))
 		_check(Game.notepad.is_empty() and Game.recorded_entries.is_empty() and Game.card_mount == "", "mission %d clears notes and physical reference state" % (i + 1))

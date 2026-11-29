@@ -40,7 +40,7 @@ func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	await _frames()
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	await _frames()
 	var workshop: WorkshopControls = _main.workshop
 	_check(workshop.binding_errors.is_empty(), "all authored hinge, clamp and printer mechanisms bind: " + str(workshop.binding_errors))
@@ -52,8 +52,8 @@ func _run() -> void:
 	var paper_pose := surface.global_transform
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
 	var notes := Game.recorded_entries.duplicate(true)
-	var manual_grid := str(Game.card.grid)
-	_check(Game.print_strike_card() and Game.take_data_card() and Game.attach_data_card("map", Vector2(0.3, 0.7)), "the plotting paper holds a physical printed reference before adjustment")
+	var manual_grid := str(Game.target_order.grid)
+	_check(Game.print_reference_card() and Game.take_data_card() and Game.attach_data_card("map", Vector2(0.3, 0.7)), "the plotting paper holds a physical printed reference before adjustment")
 	await _frames()
 	var reference: Node3D = _main.card_drag.card
 	var reference_pose := reference.global_transform
@@ -72,7 +72,7 @@ func _run() -> void:
 	_check(not reference.global_transform.is_equal_approx(reference_pose) and surface.to_local(reference.global_position).distance_to(reference_local) < 0.001, "the pinned physical card moves with the tilted paper without sliding")
 	_check(Game.printed_card == snapshot, "tilting the board never rewrites the printed reference")
 	_check(_main.player.transform.is_equal_approx(observer) and _main.player.camera.transform.is_equal_approx(eye), "adjusting the board never moves the observer or camera")
-	_check(Game.recorded_entries == notes and str(Game.card.grid) == manual_grid, "changing board angle preserves observations and manual radio settings")
+	_check(Game.recorded_entries == notes and str(Game.target_order.grid) == manual_grid, "changing board angle preserves observations and manual radio settings")
 	await _drag("TiltLeft", Vector2(0, -200))
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MAX_TILT), "the upper physical angle stop limits a large upward pull")
 	_aim_control("TiltRight", Vector3(2.6, Tower.FLOOR_Y, 0.8))
@@ -106,7 +106,7 @@ func _run() -> void:
 	await _radio_note("SideNoteR4")
 	_check(Game.recorded_entries.back().kind == "radio_memory_R4", "the duplicated side label also records a specific preset")
 	_check(Game.radio.active_radio == active_radio and Game.radio.sets == bank_states, "reading either preset label never selects, tunes or modifies a radio")
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	await _frames()
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.DEFAULT_TILT), "a new mission restores the default drafting angle")
 

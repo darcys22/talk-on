@@ -15,6 +15,16 @@ const DISTANCE_INK := Color("9a4936")
 const SNAP_PIXELS := 12.0
 const ORIGIN_GRIP := Vector2(-15, 15)
 
+var chart_bounds := MAP_BOUNDS
+var _east_min: float:
+	get: return chart_bounds.position.x
+var _east_max: float:
+	get: return chart_bounds.end.x
+var _north_min: float:
+	get: return chart_bounds.position.y
+var _north_max: float:
+	get: return chart_bounds.end.y
+
 var reference_only := false
 var lines: Array[Dictionary] = []
 var bearing_rays: Array[Dictionary] = []
@@ -43,10 +53,24 @@ var _drag_snapshot: Dictionary = {}
 func _ready() -> void:
 	super._ready()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if reference_only else Control.MOUSE_FILTER_STOP
-	Game.mission_started.connect(func(_index: int) -> void: clear_plot())
+	_load_chart_bounds()
+	Game.mission_started.connect(func(_assignment: Dictionary) -> void:
+		_load_chart_bounds()
+		clear_plot()
+	)
 	if not reference_only:
 		Game.data_card_changed.connect(_refresh_card_guard)
 		_refresh_card_guard()
+
+
+func _load_chart_bounds() -> void:
+	chart_bounds = MAP_BOUNDS
+	var values: Array = Game.valley.get("map_bounds", [])
+	if values.size() == 4:
+		var proposed := Rect2(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
+		if proposed.position.is_finite() and proposed.size.is_finite() and proposed.size.x > 0 and proposed.size.y > 0:
+			chart_bounds = proposed
+	queue_redraw()
 
 
 func _build() -> void:
@@ -223,15 +247,15 @@ func _update_drag(point: Vector2) -> void:
 		"line_move":
 			var low: Vector2 = _drag_snapshot.start.min(_drag_snapshot.end)
 			var high: Vector2 = _drag_snapshot.start.max(_drag_snapshot.end)
-			shift.x = clampf(shift.x, E_MIN - low.x, E_MAX - high.x)
-			shift.y = clampf(shift.y, N_MIN - low.y, N_MAX - high.y)
+			shift.x = clampf(shift.x, _east_min - low.x, _east_max - high.x)
+			shift.y = clampf(shift.y, _north_min - low.y, _north_max - high.y)
 			lines[_drag_index].start = _drag_snapshot.start + shift
 			lines[_drag_index].end = _drag_snapshot.end + shift
 	queue_redraw()
 
 
 func _clamp_en(point: Vector2) -> Vector2:
-	return Vector2(clampf(point.x, E_MIN, E_MAX), clampf(point.y, N_MIN, N_MAX))
+	return Vector2(clampf(point.x, _east_min, _east_max), clampf(point.y, _north_min, _north_max))
 
 
 func _finish_drag() -> void:
@@ -411,7 +435,7 @@ func _hit_origin_grip(point: Vector2, marks: Array[Dictionary]) -> int:
 
 func _map_scale() -> float:
 	var area := _map_area()
-	return minf(area.size.x / MAP_BOUNDS.size.x, area.size.y / MAP_BOUNDS.size.y)
+	return minf(area.size.x / chart_bounds.size.x, area.size.y / chart_bounds.size.y)
 
 
 func _map_area() -> Rect2:
@@ -420,20 +444,20 @@ func _map_area() -> Rect2:
 
 func _map_origin() -> Vector2:
 	var area := _map_area()
-	return area.position + (area.size - MAP_BOUNDS.size * _map_scale()) * 0.5
+	return area.position + (area.size - chart_bounds.size * _map_scale()) * 0.5
 
 
 func _chart_rect() -> Rect2:
-	return Rect2(_map_origin(), MAP_BOUNDS.size * _map_scale())
+	return Rect2(_map_origin(), chart_bounds.size * _map_scale())
 
 
 func _to_map(en: Vector2) -> Vector2:
-	return _map_origin() + Vector2(en.x - E_MIN, N_MAX - en.y) * _map_scale()
+	return _map_origin() + Vector2(en.x - _east_min, _north_max - en.y) * _map_scale()
 
 
 func _from_map(point: Vector2) -> Vector2:
 	var value := (point - _map_origin()) / _map_scale()
-	return Vector2(clampf(value.x + E_MIN, E_MIN, E_MAX), clampf(N_MAX - value.y, N_MIN, N_MAX))
+	return Vector2(clampf(value.x + _east_min, _east_min, _east_max), clampf(_north_max - value.y, _north_min, _north_max))
 
 
 func _snap_point(en: Vector2) -> Vector2:
@@ -516,9 +540,9 @@ func _ray_end(ray: Dictionary) -> Vector2:
 	var direction := Game.en_from_polar(float(ray.bearing), 1.0)
 	var distance := INF
 	if absf(direction.x) > 0.00001:
-		distance = minf(distance, ((E_MAX if direction.x > 0 else E_MIN) - origin.x) / direction.x)
+		distance = minf(distance, ((_east_max if direction.x > 0 else _east_min) - origin.x) / direction.x)
 	if absf(direction.y) > 0.00001:
-		distance = minf(distance, ((N_MAX if direction.y > 0 else N_MIN) - origin.y) / direction.y)
+		distance = minf(distance, ((_north_max if direction.y > 0 else _north_min) - origin.y) / direction.y)
 	return origin + direction * maxf(distance, 0.0)
 
 
@@ -537,7 +561,7 @@ func intersection_points() -> Array[Dictionary]:
 				if distance < 0:
 					continue
 				var point: Vector2 = ray.origin + direction * distance
-				if point.x < E_MIN or point.x > E_MAX or point.y < N_MIN or point.y > N_MAX:
+				if point.x < _east_min or point.x > _east_max or point.y < _north_min or point.y > _north_max:
 					continue
 				var duplicate := false
 				for previous: Dictionary in result:
@@ -597,7 +621,7 @@ func _draw() -> void:
 	if frame == null: return
 	begin_panel(false)
 	paper(Rect2(Vector2.ZERO, PANEL))
-	legend("RIVER SECTOR / FIELD MAP", Vector2(44, 34), 28, INK)
+	legend(str(Game.current_post.get("sector", "River Sector")).to_upper() + " / FIELD MAP", Vector2(44, 34), 28, INK)
 	if reference_only:
 		legend("100 METRE GRID", Vector2(80, 104), 24, INK)
 		_draw_map_grid()
@@ -618,26 +642,35 @@ func _draw_map_grid() -> void:
 	var grid_font := 32 if reference_only else 24
 	draw_rect(chart, Color(0.95, 0.92, 0.78, 0.22))
 	draw_rect(chart, INK, false, 1.5)
-	for e in range(int(E_MIN), int(E_MAX) + 1, 100):
+	for e in range(int(ceil(_east_min / 100.0)) * 100, int(_east_max) + 1, 100):
 		var major := e % 500 == 0
-		draw_line(_to_map(Vector2(e, N_MIN)), _to_map(Vector2(e, N_MAX)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
+		draw_line(_to_map(Vector2(e, _north_min)), _to_map(Vector2(e, _north_max)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			centered("%03d" % int((e - Game.GRID_ORIGIN.x) / 10), _to_map(Vector2(e, N_MIN)) + Vector2(-34 if reference_only else -25, 37 if reference_only else 29), 68 if reference_only else 50, grid_font, INK)
-	for n in range(int(N_MIN), int(N_MAX) + 1, 100):
+			centered("%03d" % int((e - Game.grid_origin.x) / 10), _to_map(Vector2(e, _north_min)) + Vector2(-34 if reference_only else -25, 37 if reference_only else 29), 68 if reference_only else 50, grid_font, INK)
+	for n in range(int(ceil(_north_min / 100.0)) * 100, int(_north_max) + 1, 100):
 		var major := n % 500 == 0
-		draw_line(_to_map(Vector2(E_MIN, n)), _to_map(Vector2(E_MAX, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
+		draw_line(_to_map(Vector2(_east_min, n)), _to_map(Vector2(_east_max, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			legend("%03d" % int((n - Game.GRID_ORIGIN.y) / 10), _to_map(Vector2(E_MIN, n)) + Vector2(7, -6), grid_font, INK)
+			legend("%03d" % int((n - Game.grid_origin.y) / 10), _to_map(Vector2(_east_min, n)) + Vector2(7, -6), grid_font, INK)
 	for index in 5:
 		var contour := PackedVector2Array()
+		var terrain: Dictionary = Game.valley.get("terrain", {})
+		var terrain_heading := deg_to_rad(float(terrain.get("heading_degrees", 0)))
 		for point in 26:
-			contour.append(_to_map(Vector2(-1500 + point * 120, 2130 + index * 52 + sin(point * 0.58 + index * 0.7) * 72)))
-		draw_polyline(contour, Color(0.34, 0.33, 0.22, 0.25), 1, true)
+			var local := Vector2(-1500 + point * 120, 2130 + index * 52 + sin(point * 0.58 + index * 0.7) * 72)
+			contour.append(_to_map(local.rotated(-terrain_heading)))
+		for point in range(1, contour.size()):
+			_chart_stroke(contour[point - 1], contour[point], Color(0.34, 0.33, 0.22, 0.25), 1)
 	var river_n := float(Game.valley.get("river_n", 1200))
-	draw_line(_to_map(Vector2(E_MIN, river_n)), _to_map(Vector2(E_MAX, river_n)), Color("6d8e94"), 8)
-	draw_line(_to_map(Vector2(E_MIN, river_n)), _to_map(Vector2(E_MAX, river_n)), Color("a0b2ae"), 3)
+	var river_from: Array = Game.valley.get("river_from", [_east_min, river_n])
+	var river_to: Array = Game.valley.get("river_to", [_east_max, river_n])
+	var river_a := _to_map(Vector2(float(river_from[0]), float(river_from[1])))
+	var river_b := _to_map(Vector2(float(river_to[0]), float(river_to[1])))
+	var river_width := maxf(3.0, float(Game.valley.get("river_width", 38.0)) * _map_scale())
+	_chart_stroke(river_a, river_b, Color("6d8e94"), river_width)
+	_chart_stroke(river_a, river_b, Color("a0b2ae"), maxf(1, river_width * 0.35))
 	for road: Dictionary in Game.valley.get("roads", []):
-		draw_line(_to_map(Vector2(float(road.from[0]), float(road.from[1]))), _to_map(Vector2(float(road.to[0]), float(road.to[1]))), Color("96794e"), 5)
+		_chart_stroke(_to_map(Vector2(float(road.from[0]), float(road.from[1]))), _to_map(Vector2(float(road.to[0]), float(road.to[1]))), Color("96794e"), 5)
 
 
 func _draw_landmarks() -> void:
@@ -648,11 +681,14 @@ func _draw_landmarks() -> void:
 		legend(str(landmark.name), point + Vector2(9, -7), landmark_font, INK)
 	var tower := _to_map(Vector2.ZERO)
 	draw_circle(tower, 7, RED)
-	legend("TOWER 09", tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
-	var north := Vector2(1120, 94) if reference_only else Vector2(_chart_rect().end.x - 12, _chart_rect().position.y + 25)
-	legend("N", north - Vector2(41, 0), 32 if reference_only else 24, INK)
-	draw_line(north + Vector2(0, 4), north - Vector2(0, 18), INK, 2)
-	draw_colored_polygon(PackedVector2Array([north - Vector2(0, 25), north + Vector2(-6, -13), north + Vector2(6, -13)]), INK)
+	legend("TOWER " + str(Game.current_post.get("number", "09")), tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
+	var north := Vector2(1120, 168) if reference_only else Vector2(1162, 125)
+	draw_circle(north, 29, Color(PAPER, 0.92))
+	draw_arc(north, 27, 0, TAU, 48, INK, 1.5, true)
+	legend("N", north + Vector2(-10, -36), 32, INK)
+	draw_line(north + Vector2(0, 20), north - Vector2(0, 21), INK, 2)
+	draw_line(north + Vector2(-20, 0), north + Vector2(20, 0), Color(INK, 0.6), 1)
+	draw_colored_polygon(PackedVector2Array([north - Vector2(0, 23), north + Vector2(-7, -8), north + Vector2(7, -8)]), INK)
 
 
 func _draw_lines() -> void:

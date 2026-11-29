@@ -23,22 +23,14 @@ const WHISTLE_DB := -32.0
 const FLIGHT_TAIL := 4.0
 const MAX_FLIGHT_VOICES := 4
 
-## Public handles for audio smoke checks and future mix settings.
+## Source clips and named room/UI channels. Spatial voices belong to their pools.
 var streams: Dictionary = {}
 var players: Dictionary = {}
 var session_started := false
 
 var _muted := false
 var _generator_gain := 0.0
-var _flight_active := false
-var _flight_elapsed := 0.0
-var _flight_duration := 0.0
-var _flight_deadline_ms := 0
 var _one_shot_deadlines: Dictionary = {}
-var _flight_start := Vector3.ZERO
-var _flight_direction := Vector3.ZERO
-var _flight_aim := Vector2.ZERO
-var _whistle_started := false
 var _last_click_ms := -1000
 var _last_paper_ms := -1000
 var _last_printer_ms := -1000
@@ -64,8 +56,7 @@ func _ready() -> void:
 	_make_player("teleprinter", EFFECTS_BUS, -21.0)
 	_make_player("printer", EFFECTS_BUS, -27.0)
 	_make_player("squelch", EFFECTS_BUS, -22.0)
-	_flight_players.append(_make_spatial("aircraft", AIRCRAFT_DB, 4000.0, true))
-	_whistle_players.append(_make_spatial("whistle", WHISTLE_DB, 2600.0))
+	_add_flight_voice()
 	for i in 4:
 		var voice := _make_spatial("impact", IMPACT_DB, 4000.0)
 		voice.name = "Impact%d" % i
@@ -75,13 +66,12 @@ func _ready() -> void:
 	if config.load(CONFIG_PATH) == OK:
 		_muted = bool(config.get_value("mix", "muted", false))
 	_apply_mute()
-	Game.aircraft_run.connect(_on_aircraft_run)
 	Game.aircraft_run_started.connect(_on_aircraft_run_started)
 	Game.aircraft_run_cancelled.connect(_on_aircraft_run_cancelled)
 	Game.impacts.connect(_on_impacts)
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(_on_mission_started)
-	Game.mission_ended.connect(_on_mission_ended)
+	Game.session_stopped.connect(_stop_transients)
 
 
 func start_session() -> void:
@@ -131,27 +121,18 @@ func _expire_one_shots() -> void:
 			# Do not trust web Sample's playing/finished state to enforce the end.
 			player.call("stop")
 			_one_shot_deadlines.erase(player)
-	if _flight_active and now >= _flight_deadline_ms:
-		(players.aircraft as AudioStreamPlayer3D).stop()
-		_flight_active = false
 	for call_id: String in _flights.keys():
 		if now >= int(_flights[call_id].deadline):
 			_on_aircraft_run_cancelled(call_id)
 
 
 func _stop_transients() -> void:
-	_flight_active = false
-	_whistle_started = true
-	_flight_deadline_ms = 0
 	for call_id: String in _flights.keys(): _on_aircraft_run_cancelled(call_id)
 	for player: Node in _one_shot_deadlines:
 		player.call("stop")
 	_one_shot_deadlines.clear()
-	if not players.is_empty():
-		(players.aircraft as AudioStreamPlayer3D).stop()
-		(players.whistle as AudioStreamPlayer3D).stop()
-		for voice in _impact_players:
-			voice.stop()
+	for voice in _impact_players:
+		voice.stop()
 
 
 func set_muted(value: bool, persist: bool = true) -> void:
@@ -183,7 +164,6 @@ func _exit_tree() -> void:
 
 func _release_players(free_players: bool = false) -> void:
 	session_started = false
-	_flight_active = false
 	for child in get_children():
 		if child is AudioStreamPlayer:
 			child.stop()
@@ -224,65 +204,21 @@ func _process(delta: float) -> void:
 		# which can restart its source when resumed in Godot4.7.2.
 		_stop_transients()
 		return
-	_tick_flight(delta)
-	_tick_bomb_whistle()
-	_tick_concurrent_flights(delta)
-
-
-func _tick_flight(delta: float) -> void:
-	if not _flight_active:
-		return
-	_flight_elapsed += delta
-	var plane: AudioStreamPlayer3D = players.aircraft
-	plane.position = _flight_start + _flight_direction * 150.0 * _flight_elapsed
-	var approach := smoothstep(0.0, 3.0, _flight_elapsed)
-	var depart := 1.0 - smoothstep(_flight_duration, _flight_duration + FLIGHT_TAIL, _flight_elapsed)
-	plane.volume_db = AIRCRAFT_DB + linear_to_db(maxf(approach * depart, 0.0001))
-	plane.pitch_scale = lerpf(1.02, 0.98, smoothstep(_flight_duration - 2.0, _flight_duration + 4.0, _flight_elapsed))
-	if _flight_elapsed > _flight_duration + FLIGHT_TAIL:
-		plane.stop()
-		_flight_active = false
-
-
-func _tick_bomb_whistle() -> void:
-	# The old three-argument signal is retained for isolated playback fixtures.
-	# Production calls have individual voices, handled below.
-	if not _flight_active or not _flights.is_empty(): return
-	var radio: Radio = Game.radio
-	if radio.phase not in [Radio.Phase.RUN_IN, Radio.Phase.INBOUND]:
-		(players.whistle as AudioStreamPlayer3D).stop()
-	if _whistle_started or radio.phase != Radio.Phase.RUN_IN or not radio.cleared:
-		return
-	var aircraft: Dictionary = Game.aircraft.get(radio.pending.get("flight", ""), {})
-	if aircraft.get("weapon", "") not in ["bomb", "stick"] or radio.timer > 2.25:
-		return
-	_whistle_started = true
-	var player: AudioStreamPlayer3D = players.whistle
-	player.position = Game.world_of(_flight_aim, 75.0)
-	player.volume_db = WHISTLE_DB
-	_play_one_shot(player)
-
-
-func _on_aircraft_run(aim: Vector2, heading: float, duration: float) -> void:
-	if not session_started:
-		return
-	if not _flights.is_empty(): return
-	_flight_aim = aim
-	_flight_direction = Game.world_of(Strike.dir_from_bearing(heading))
-	_flight_start = Game.world_of(aim, 160.0) - _flight_direction * 150.0 * duration
-	_flight_duration = maxf(duration, 0.01)
-	_flight_deadline_ms = Time.get_ticks_msec() + ceili((_flight_duration + FLIGHT_TAIL) * 1000)
-	_flight_elapsed = 0.0
-	_flight_active = true
-	_whistle_started = false
-	var player: AudioStreamPlayer3D = players.aircraft
-	player.position = _flight_start
-	player.volume_db = -80.0
-	player.play()
+	_tick_flights(delta)
 
 
 func active_flights() -> Dictionary:
 	return _flights
+
+
+func _add_flight_voice() -> void:
+	var index := _flight_players.size()
+	var plane := _make_spatial("aircraft", AIRCRAFT_DB, 4000.0, true)
+	plane.name = "AircraftFlight%d" % index
+	_flight_players.append(plane)
+	var whistle := _make_spatial("whistle", WHISTLE_DB, 2600.0)
+	whistle.name = "WhistleFlight%d" % index
+	_whistle_players.append(whistle)
 
 
 func _on_aircraft_run_started(call_id: String, flight: String, aim: Vector2, heading: float, duration: float) -> void:
@@ -293,19 +229,10 @@ func _on_aircraft_run_started(call_id: String, flight: String, aim: Vector2, hea
 	var used: Array[int] = []
 	for entry: Dictionary in _flights.values(): used.append(int(entry.voice))
 	var index := 0
-	while index in used or (index == 0 and _flight_active): index += 1
+	while index in used: index += 1
 	if index >= MAX_FLIGHT_VOICES: return
 	if index >= _flight_players.size():
-		var primary_plane: AudioStreamPlayer3D = players.aircraft
-		var primary_whistle: AudioStreamPlayer3D = players.whistle
-		var extra := _make_spatial("aircraft", AIRCRAFT_DB, 4000.0, true)
-		extra.name = "AircraftFlight%d" % index
-		_flight_players.append(extra)
-		extra = _make_spatial("whistle", WHISTLE_DB, 2600.0)
-		extra.name = "WhistleFlight%d" % index
-		_whistle_players.append(extra)
-		players.aircraft = primary_plane
-		players.whistle = primary_whistle
+		_add_flight_voice()
 	var direction := Game.world_of(Strike.dir_from_bearing(heading))
 	var flight_duration := maxf(duration, 0.01)
 	var group_db := AIRCRAFT_DB - linear_to_db(float(_flights.size() + 1))
@@ -324,7 +251,7 @@ func _on_aircraft_run_started(call_id: String, flight: String, aim: Vector2, hea
 	player.play()
 
 
-func _tick_concurrent_flights(delta: float) -> void:
+func _tick_flights(delta: float) -> void:
 	for call_id: String in _flights.keys():
 		var entry: Dictionary = _flights[call_id]
 		entry.elapsed += delta
@@ -366,7 +293,6 @@ func _on_aircraft_run_cancelled(call_id: String) -> void:
 func _on_impacts(points: Array, _radius: float) -> void:
 	if not session_started or points.is_empty():
 		return
-	if _flights.is_empty(): (players.whistle as AudioStreamPlayer3D).stop()
 	var count := mini(points.size(), 3)
 	var started: Array[AudioStreamPlayer3D] = []
 	for i in count:
@@ -404,14 +330,9 @@ func _on_log_line(who: String, _message: String) -> void:
 		_play_one_shot(players.printer)
 
 
-func _on_mission_started(_index: int) -> void:
+func _on_mission_started(_assignment: Dictionary) -> void:
 	_stop_transients()
-	_whistle_started = false
 	_generator_gain = 0.0
-
-
-func _on_mission_ended(_result: Dictionary) -> void:
-	_stop_transients()
 
 
 func _ensure_bus(bus_name: String) -> void:
@@ -471,5 +392,4 @@ func _make_spatial(key: String, volume: float, audible_distance: float, loop: bo
 	player.panning_strength = 0.65
 	player.attenuation_filter_cutoff_hz = 2800.0
 	add_child(player)
-	players[key] = player
 	return player

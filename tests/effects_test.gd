@@ -20,7 +20,7 @@ func _advance_tweens(seconds: float) -> void:
 func _ready() -> void:
 	var valley := Valley.new()
 	add_child(valley)
-	Game.start_mission(0)
+	TestSession.start(0)
 	Game.paused = true
 	await get_tree().process_frame
 	var ground := valley.get_node("StrikeEffects/GroundMarks")
@@ -45,11 +45,11 @@ func _ready() -> void:
 	Game.objectives_changed.emit()
 	await get_tree().process_frame
 	_check(ground.get_children() == saved_marks, "new training objectives retain earlier ground scars")
-	Game.aircraft_run.emit(Vector2.ZERO, 90.0, 2.0)
+	Game.aircraft_run_started.emit("effect-test", "fighter", Vector2.ZERO, 90.0, 2.0)
 	valley._process(17.0)
-	_check(not (valley.get("_plane") as Node3D).visible, "the authored aircraft also retires after its departure window")
+	_check((valley.get("_planes") as Dictionary).is_empty(), "the authored aircraft also retires after its departure window")
 	Game.impacts.emit([Vector2.ZERO], 20.0)
-	Game.start_mission(1)
+	TestSession.start(1)
 	Game.paused = true
 	await get_tree().process_frame
 	await get_tree().process_frame

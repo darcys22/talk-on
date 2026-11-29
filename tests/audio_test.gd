@@ -67,7 +67,12 @@ func _run() -> void:
 	AudioServer.add_bus_effect(0, _capture)
 	var gains := {"wind": -24.0, "generator": -25.0, "static": -32.0, "click": -17.0, "paper": -20.0, "teleprinter": -21.0, "squelch": -22.0, "aircraft": Sound.AIRCRAFT_DB, "whistle": Sound.WHISTLE_DB, "impact": Sound.IMPACT_DB}
 	for key: String in gains:
-		var player: Node = Sound.players[key]
+		var player: Node
+		match key:
+			"aircraft": player = Sound.get("_flight_players")[0]
+			"whistle": player = Sound.get("_whistle_players")[0]
+			"impact": player = Sound.get("_impact_players")[0]
+			_: player = Sound.players[key]
 		player.set("volume_db", gains[key])
 		if player is AudioStreamPlayer3D:
 			player.position = Vector3(0, 0, -10)
@@ -103,7 +108,7 @@ func _stop_voices() -> void:
 
 
 func _test_full_flight(camera: Camera3D) -> void:
-	Game.start_mission(0)
+	TestSession.start(1)
 	Game.set_process(false) # Keep the test independent of mission deadlines.
 	Game.paused = false
 	_stop_voices()
@@ -113,21 +118,31 @@ func _test_full_flight(camera: Camera3D) -> void:
 	var ambient := _metrics(await _read_mix(0.50))
 	var radio: Radio = Game.radio
 	radio.generator_on = true
-	radio.warm = 1.0
-	radio.phase = Radio.Phase.RUN_IN
-	radio.pending = {"flight": "level_bomber", "radio_set": radio.target_set,
-		"frequency": radio.target_freq, "mode": radio.target_mode}
-	radio.cleared = true
-	radio.timer = Radio.RUN_IN_TIME
+	for id: String in radio.sets: radio.sets[id].warm = 1.0
+	for net: Dictionary in radio.air_nets:
+		if str(net.flight) == "level_bomber":
+			radio.set_type(str(net.set_id))
+			radio.set_mode(str(net.mode))
+			radio.freq = float(net.frequency)
+	var aim := Vector2(120, 1000)
+	Game.set_target_grid(Game.grid_of(aim))
+	Game.set_attack_heading(0)
+	_check(radio.transmit_target(), "the full-flight sound check calls a real aircraft on its assigned channel")
+	radio.tick(Radio.SEND_TIME + 0.1)
+	var call := radio.current_conversation()
+	if call.is_empty(): return
+	call.pending.heard_grid = call.pending.grid # Operator checked this readback.
+	radio.confirm_readback()
+	radio.tick(float(call.timer) - Radio.RUN_IN_TIME)
+	radio.clear_hot()
+	_check(int(call.phase) == Radio.Phase.RUN_IN and bool(call.cleared), "actual confirmation and clearance start an identified production run")
 	Sound.start_session()
 	Sound.set_process(true)
 	camera.position = Vector3(0, 31.7, 0)
-	# A real12s run passes close to the tower, then releases a three-bomb stick
-	# at the valley target. These are the game's actual signals and automation.
-	var aim := Vector2(120, 1000)
-	Game.aircraft_run.emit(aim, 0.0, Radio.RUN_IN_TIME)
+	# The real12s run passes the tower and releases the actual bomber's stick.
 	var mixed := PackedVector2Array()
 	var started := Time.get_ticks_msec()
+	var previous_elapsed := 0.0
 	var impacted := false
 	var stressed := false
 	var drain_time := maxf(Sound.FLIGHT_TAIL, (Sound.streams.impact as AudioStream).get_length() / 0.97 + 1.0) + 0.4
@@ -136,17 +151,16 @@ func _test_full_flight(camera: Camera3D) -> void:
 		var elapsed := (Time.get_ticks_msec() - started) / 1000.0
 		if elapsed > Radio.RUN_IN_TIME + drain_time:
 			break
-		radio.timer = maxf(Radio.RUN_IN_TIME - elapsed, 0)
-		if not impacted and elapsed >= Radio.RUN_IN_TIME:
+		radio.tick(elapsed - previous_elapsed)
+		previous_elapsed = elapsed
+		if not impacted and not radio.has_active_calls():
 			impacted = true
-			radio.phase = Radio.Phase.IDLE
-			Game.impacts.emit([aim, aim + Vector2(0, 45), aim + Vector2(0, 90)], 45.0)
 			Sound.click()
 			Sound.paper()
 		if not stressed and elapsed >= Radio.RUN_IN_TIME + 1.0:
 			stressed = true
-			# Deliberately stress the allocation near overlapping impacts, while
-			# the plane is still departing. This must remain quiet even at2m.
+			# Stress allocation near overlapping impact tails, while the plane
+			# departs. This must remain quiet even at2m.
 			camera.position = Game.world_of(aim, 4.0)
 			Game.impacts.emit([aim, aim, aim], 45.0)
 			Game.impacts.emit([aim, aim, aim], 45.0)
@@ -157,6 +171,7 @@ func _test_full_flight(camera: Camera3D) -> void:
 			_check(group_gain <= db_to_linear(Sound.IMPACT_DB) + 0.000001, "overlapping bomb tails share one fixed gain budget")
 		mixed.append_array(await _read_mix(0.10))
 	var metrics := _metrics(mixed)
+	_check(impacted and Game.last_impacts.size() == int(Game.aircraft.level_bomber.count), "the actual cleared bomber resolves its complete weapon stick")
 	_check(mixed.size() > AudioServer.get_mix_rate() * Radio.RUN_IN_TIME, "full runtime approach, weapons release and departure reach the mixer")
 	_check(metrics.peak < 0.22 and metrics.rms100 < 0.055, "full flight plus overlapping bombs stays below peak and100ms RMS limits")
 	_check(metrics.rms100 < ambient.rms100 * 8.0, "flyover cannot jump more than18dB above wind ambience")
@@ -185,7 +200,7 @@ func _assert_silent_tail(context: String) -> void:
 	_capture.clear_buffer()
 	var tail := await _read_mix(0.25)
 	_check(tail.size() > 0 and _metrics(tail).peak < 0.000001, "actual effect output is silent after " + context)
-	_check(not bool(Sound.get("_flight_active")), "flight timer ends after " + context)
+	_check(Sound.active_flights().is_empty(), "identified flight timers end after " + context)
 	for child in Sound.get_children():
 		if child is AudioStreamPlayer3D:
 			_check(not child.playing, "spatial playback ends after " + context)
@@ -194,10 +209,12 @@ func _assert_silent_tail(context: String) -> void:
 
 func _test_finite_endpoints() -> void:
 	for child in Sound.get_children():
-		if (child is AudioStreamPlayer or child is AudioStreamPlayer3D) and child.name not in ["Wind", "Generator", "Static", "Aircraft"]:
-			_check((child.get("stream") as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_DISABLED, "one-shot stream is explicitly finite: " + str(child.name))
+		if not (child is AudioStreamPlayer or child is AudioStreamPlayer3D): continue
+		if child.name in ["Wind", "Generator", "Static"]: continue
+		if child is AudioStreamPlayer3D and child in Sound.get("_flight_players"): continue
+		_check((child.get("stream") as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_DISABLED, "one-shot stream is explicitly finite: " + str(child.name))
 	Sound.set_process(true)
-	Game.radio.phase = Radio.Phase.IDLE
+	Game.radio.cancel_all()
 	Game.paused = false
 	var aim := Vector2(120, 1000)
 	# An accidental loop flag must still stop at the event's finite deadline.
@@ -210,22 +227,26 @@ func _test_finite_endpoints() -> void:
 	await _assert_silent_tail("the one-shot deadline, even with an accidental loop flag")
 	for voice: AudioStreamPlayer3D in Sound.get("_impact_players"):
 		(voice.stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_DISABLED
-	Game.aircraft_run.emit(aim, 0, 1.0)
+	Game.aircraft_run_started.emit("audio-pause", "level_bomber", aim, 0.0, 1.0)
 	Game.impacts.emit([aim, aim, aim], 45.0)
 	await get_tree().create_timer(0.1).timeout
 	Game.paused = true
 	await get_tree().create_timer(0.1).timeout
 	Game.paused = false
 	await _assert_silent_tail("pause and unpause without restarting stale effects")
-	Game.aircraft_run.emit(aim, 0, 1.0)
+	Game.aircraft_run_started.emit("audio-reset", "level_bomber", aim, 0.0, 1.0)
 	Game.impacts.emit([aim], 45.0)
-	Game.start_mission(0)
+	TestSession.start(0)
 	Game.paused = false
 	_stop_nonspatial() # New printed orders may make their own finite paper cue.
 	await _assert_silent_tail("mission reset")
-	Game.aircraft_run.emit(aim, 0, 1.0)
+	TestSession.start(1)
+	Game.paused = false
+	Game.aircraft_run_started.emit("audio-end", "level_bomber", aim, 0.0, 1.0)
 	Game.impacts.emit([aim], 45.0)
-	Game.mission_ended.emit({})
+	Game.time_left = 0.0
+	Game.tick(0.1)
+	Game.tick(1.1)
 	_stop_nonspatial()
 	await _assert_silent_tail("mission end")
 	Sound.set_process(false)

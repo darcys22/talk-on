@@ -1192,7 +1192,7 @@ def build_table():
         rod(deck, "Map clip hinge pin", (x - 0.075, 0.026, -1.430), (x + 0.075, 0.026, -1.430), 0.004, BRASS, 16)
     rod(deck, "Hexagonal plotting pencil in edge tray", (-2.00, 0.032, 0.93), (-2.00, 0.032, 1.36), 0.007, RED, 6)
     rod(deck, "Exposed graphite pencil point", (-2.00, 0.032, 1.36), (-2.00, 0.032, 1.39), 0.007, WOOD, 6, 0)
-    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 1.043), 1.04, 0.065)
+    plaque(root, "FIELD PLOTTER / PATTERN 09", (0, 0.66, 1.043), 1.04, 0.065)
     return root
 
 

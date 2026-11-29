@@ -194,7 +194,7 @@ func _run() -> void:
 	add_child(_main)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	Game.paused = true
 	_player = _main.player
 	_ranging = _main.ranging
@@ -283,7 +283,7 @@ func _run() -> void:
 	if not _walk_to(roof_centre, "reaching the roof before restart"):
 		return
 	_check(_ranging.deploy(), "a roof instrument is deployed before the mission reset")
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	Game.paused = true
 	_check(is_equal_approx(_player.position.y, Tower.FLOOR_Y) and is_equal_approx(_player.camera.global_position.y, Tower.FLOOR_Y + Player.EYE_HEIGHT), "mission reset returns the observer to the downstairs post")
 	_check(not _ranging.deployed and _ranging.equipped == "" and not _ranging.optics_active and not _ranging.tripod.visible, "mission reset stows the upstairs instrument and tripod")

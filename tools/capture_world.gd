@@ -49,7 +49,7 @@ func _capture() -> void:
 		_suffix = "_%dx%d" % [dimensions.x, dimensions.y]
 		_main.set_mode("title")
 		await _save("00_startup_instructions")
-		_main.start_mission(0)
+		TestSession.start(0, _main)
 		Sound.set_muted(true, false)
 		_main.valley.set_process(false)
 		await _save("01_room_equipment")
@@ -81,7 +81,7 @@ func _capture() -> void:
 		Game.radio.select_radio("R1")
 		Game.radio.set_type("VHF")
 		Game.radio.set_frequency(float(Game.mission.frequency))
-		Game.set_card_grid("251-152") # Fixture for the six manually operated drums.
+		Game.set_target_grid("251-152") # Fixture for the six manually operated drums.
 		Game.set_attack_heading(127)
 		Game.take_data_card()
 		Game.attach_data_card("radio")
@@ -90,7 +90,7 @@ func _capture() -> void:
 		await _save("06_receiver_handwheels_closeup")
 		ReviewPose.at_station(_main, "transmit")
 		await _save("07_integrated_radio_front")
-		Game.radio.transmit_card()
+		Game.radio.transmit_target()
 		Game.radio.tick(Radio.SEND_TIME + 0.1)
 		await _save("08_radio_front_no_pilot_display")
 		_main._open_tool("handboard")
@@ -159,7 +159,7 @@ func _capture() -> void:
 		_main._open_tool("lower_binoculars")
 		await _save("19_binoculars_stowed_room")
 		_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
-		Game.print_strike_card()
+		Game.print_reference_card()
 		await _save("20_card_printing_table")
 		Game.take_data_card()
 		Game.attach_data_card("handboard", Vector2(0.5, 0.76))
@@ -172,7 +172,7 @@ func _capture() -> void:
 		Game.note_radio_memory("R2")
 		Game.radio.select_radio("R1")
 		Game.reference_card_kind = "radio"
-		Game.print_strike_card()
+		Game.print_reference_card()
 		Game.take_data_card()
 		Game.attach_data_card("handboard", Vector2(0.5, 0.24))
 		await _save("20e_field_and_radio_reference_cards")
@@ -232,7 +232,7 @@ func _prepare_map() -> void:
 	Game.note_reading("wind_direction", 240, "Wind from", "deg")
 	Game.note_reading("wind_speed", 4.5, "Wind speed", "m/s")
 	Game.set_field_notes("Truck column east of the red barn.\nOwn troops hold the south end of bridge.\nCheck pilot grid before clearance.")
-	Game.print_strike_card()
+	Game.print_reference_card()
 	Game.take_data_card()
 	Game.attach_data_card("map")
 
@@ -317,7 +317,7 @@ func _review_roof() -> void:
 
 
 func _review_concurrent_aircraft() -> void:
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	Sound.set_muted(true, false)
 	_main.valley.set_process(false)
 	var ascent := (Tower.stair_top() - Tower.stair_base()).normalized()

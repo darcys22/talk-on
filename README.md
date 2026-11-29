@@ -1,285 +1,190 @@
 # TALK-ON
 
-A first-person forward air controller (JTAC) simulator in the style of
-*Iron Nest: Heavy Turret Simulator*. You are alone in an observation tower.
-You find the target, fix its position, and talk an aircraft onto it over a
-heavy analog radio. Every strike is a manual procedure and the game never
-does a step for you.
+A first-person air-control game about observing a battlefield, plotting a target
+and operating a room full of physical instruments. You work from an observation
+post and its roof. The compass, map, notes, radios and printed references are
+part of the job; aircraft act only on the instructions you give them.
 
-This is a playable **prototype**: one tower with a walkable observation roof, one valley, three missions and
-the full strike loop. It now includes original textured Blender models,
-ambient wind, generator and radio noise, aircraft, bomb and machinery sounds.
-Pilot conversations are still text; there are no recorded voices yet.
+**[Play in your browser](https://darcys22.github.io/talk-on/)** ·
+[Windows/Linux builds](https://github.com/darcys22/talk-on/actions) ·
+[Game design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md)
 
-Built with **Godot 4.7** (GDScript, Compatibility renderer). All shipped art
-and sound are original; Blender is only needed to rebuild the model sources.
+![The country atlas and assignment dossier](docs/images/campaign-atlas.png)
 
-## Play it
+## Start at Post 09
 
-Play in your browser at **<https://darcys22.github.io/talk-on/>**.
-Use a desktop keyboard and mouse: click **START TRAINING**. The pointer stays
-visible. Hold **right mouse and drag** to look; click the controls directly on
-the equipment. **Esc** pauses. There are no separate station screens.
-The **MUTE / UNMUTE** button controls sound and confirms when it is enabled.
+Select **Post 09 / River Sector**, choose **First light**, then **START TRAINING**.
+This untimed introduction teaches three target groups without resetting your
+notes or equipment between lessons. Finish it to open the other posts and
+procedural assignments. The **OPERATOR'S GUIDE** on the atlas explains the
+controls; the drill sheet above the radio explains that machine's operating order.
 
-To run it in the Godot editor:
+The atlas has three posts, each with three assignments:
 
-1. Install [Godot 4.7](https://godotengine.org/download) (standard build).
-2. Open `project.godot` in the editor and press **F5**.
-
-Or download a ready-made build from the **Actions** tab of this repository
-(each run attaches Windows, Linux and HTML builds), or from **Releases**.
-
-## How a strike works
-
-| Step | Where | What you do |
+| Post | Setting | Assignments |
 | --- | --- | --- |
-| 1 | Orders and clock | Read the wall orders. Click an AIR line to record its callsign's type and frequency. Click the wall clock to write its **HH:MM:SS** reading on your handboard. |
-| 2 | Rangefinder | **R** equips the stereo rangefinder in carry mode. **P** places its tripod and immediately opens the sight; it can only be used when placed. Align the split reticle with the coarse/fine range wheels. **R** leaves the eyepiece so you can see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
-| 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. **V** also fully stows them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
-| 4 | Handboard | Start with blank paper. Instrument readings and clicked radio-log lines flow through the full sheet; scroll for more space and click the remaining paper to write your own notes. Right-click a recorded reading to erase it. **Q** raises your wristwatch; click its face to note the same time of day shown by the wall clock. The board stays beside you while plotting and using the radio. |
-| 5 | Plotting table | **M** raises a reference map without moving you. Walk to the larger sloped drafting table. Choose a small pencil label along its near edge: **BEARING** drags from an origin toward your bearing; **CIRCLE** drags from a centre out to your range. Read the changing figures beside your stroke. Drag a line or circle to adjust it, or its small square grip to move its origin. **POINT** marks their crossing and writes the fix on the handboard. **MEASURE** draws a measured line with one drag. Plotting never fills radio digits. |
-| 6 | Card printer, optional | Choose **FIELD** or **RADIOS** with the physical selector, then press **PRINT DATA CARD**. FIELD snapshots bearing/range/grid; RADIOS prints the preset labels you recorded, without requiring a plot. Multiple cards coexist. Drag each onto your handboard, plotting paper or radio; right-click discards only that card. Printed snapshots do not change when you edit notes or tune radios. |
-| 7 | Radio right side | Pull **MAIN POWER** and let the valves warm. The right receiver face holds the **R1–R5** selector, type and tuning wheels. Program separate flight channels and switch between them. Matching lights on the front and side show the active radio. Click an **R-number** on either face to note that slot's saved channel and assigned callsign; recording never selects or tunes it. |
-| 8 | Radio front | On the integrated radio front, turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
-| 9 | Wall radio log | Read the pilot’s replies on the typewriter under the clock. Click any printed line to copy it verbatim to your notes. Check the readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
-| 10 | Optics | Watch the strike and assess the result. The wall typewriter under the clock is the only conversation and strike-progress display; the cabinet has no countdown or pilot readout. |
+| 09 — River Sector | Farms, crossroads and a river bridge | First light; Armour at the crossroads; Danger close |
+| 14 — Quarry Ridge | Slate ground, quarry roads and a narrow watercourse | Quarry supply road; Ridge armour; Chapel counterattack |
+| 22 — Estuary Watch | Tidal water, a causeway and a coastal approach | Estuary supply run; Causeway armour; Coastal danger close |
 
-With the rangefinder carried, **P** places its tripod on clear floor and enters
-the sight. **R** leaves the sight while the tripod stays in place; press **R**
-nearby or click its eyepiece to use it again. Its pan and elevation mounts have
-separate coarse and fine handwheels, and its aim stays fixed when you walk away.
-Approach within arm's reach to use it. Leaving its sight preserves your body's
-position and facing. Binoculars always open along your current view.
-Press **P** while viewing or nearby to pick it up; it returns to carry mode.
-**R** then stows it. Furniture blocks placement; use a clear aisle.
+Success opens the next assignment at that post. Posts have different physical
+orientations, geography, wind and mission conditions. The map, compass and
+printed grid use the actual world's north throughout.
 
-Walk up the internal stairs to reach the roof's clear observation deck. The
-stairs climb across the front wall, with a clear east-side approach and a
-wide aisle between the flight and plotting table. The
-lower room has narrower windows; neither floors nor tools have a teleport
-shortcut. The rangefinder can be set up on either flat deck and retains its
-deployed height and aim. The resting notepad sits low in the bottom-right;
-Tab raises it for reading and writing.
+**RANDOM FIELD ASSIGNMENT** creates a seeded post with a new facing direction,
+landmark layout, target formation, wind and flight channels. Restarting repeats
+the same assignment seed. Leaving a post returns to the atlas without awarding
+completion. Progress is stored locally in `user://campaign.cfg`; browser progress
+belongs to that browser's site storage.
 
-Hold either side clamp on the plotting table and drag up or down to tilt its
-deck between 15° and 55°. Scroll trims one degree; Shift makes fine adjustments.
-The paper, plotted constructions and pinned cards follow the hinged deck;
-the base and your viewing position stay in place. Its rebuilt 4.2-metre deck
-holds a 3.8-metre map sheet, almost twice the previous plotting area. The large
-working surface follows the proportions of the [Iron Nest map-table reference](https://steamcommunity.com/sharedfiles/filedetails/?id=3673768517).
+## Work a strike
 
-Different aircraft have independent radio conversations and attack runs. You
-can send one flight, switch to a separately programmed channel and call another.
-Return to the correct frequency, radio type and mode for its readback, clearance
-or abort. Selecting a different preset does not stop an aircraft already inbound.
-Two presets tuned to one aircraft still share that aircraft's single call.
-Unanswered readbacks expire; aircraft without clearance go around once, then
-return home, releasing their channel. Printed notes remain references only.
+1. **Read the orders.** Click an AIR frequency to note it. Click the wall clock,
+   or raise your watch with **Q** and click its dial, to note the time of day.
+2. **Observe.** Walk upstairs for a clear view. **B** opens binoculars immediately;
+   **C** raises the sighting compass. Click a compass reading to write it down.
+3. **Range precisely.** **R** carries the rangefinder. **P** places it and opens
+   its sight. Use its actual coarse/fine wheels; **R** leaves it standing where
+   you put it. Click its range and compass windows to record their readings.
+4. **Plot.** Walk to the large drafting table. Drag a **BEARING** ray and a
+   **CIRCLE** from known origins, then mark their crossing with **POINT**.
+   **MEASURE** draws a line showing bearing and distance. Notes stay available.
+5. **Tune a flight.** Pull **MAIN POWER**, wait for warmth, select a numbered
+   radio on the cabinet's right side, choose its type/mode and tune the frequency.
+6. **Enter the order yourself.** Turn the six grid drums and the heading wheels
+   on the front. Key the handset or press **TRANSMIT**.
+7. **Check the wall log.** Confirm a matching pilot readback; use **REPEAT** if it
+   is wrong. Readback confirmation dispatches the aircraft. It does not clear weapons.
+8. **Clear the approach.** Return to that aircraft's channel. During its run-in,
+   use **CLEARED HOT** to authorize release. **ABORT** remains available before release.
+9. **Observe the result.** Watch through your optics, assess the strike and correct
+   your next order. Conversation and strike progress appear on the wall printer.
 
-The large wind instruments are on a mast at the roof's west edge, with a stitched
-windsock above them. It blows away from the wind's source and hangs in calm air.
-Click a dial to record it. Keep the receiver volume audible to hear the flight.
-Opening squelch lets background radio hiss through; it does not tune a channel.
+Separate aircraft have separate conversations and attack runs. You can work
+Anvil on one programmed radio and Magpie on another at the same time. Responses,
+clearance and abort require the right type, mode and frequency. Two presets tuned
+to one aircraft are aliases of that aircraft's single call. Unanswered readbacks
+expire; aircraft without clearance go around once, then return home. Other
+channels remain usable. Completion waits for outstanding calls to resolve.
 
-The opening assignment is an **untimed three-lesson tutorial**. Destroy the trucks,
-then new orders introduce tanks, tripod ranging and radio presets, followed by infantry,
-wind and attack heading. You stay at your equipment with notes and tuning intact.
-Practice sorties are unlimited, and radio use cannot trigger mortar punishment.
-Hints follow your current observations and the pilot conversation.
+## Controls and equipment
 
-After training, operational assignments have finite sorties and time limits.
-Every transmission then helps the enemy locate the tower. Friendly troops show
-yellow ground panels. The physical wall clock always shows time of day.
+The pointer remains visible. **Hold right mouse and drag to look**; interact
+with controls directly on the 3D objects. No station shortcut moves your body.
 
-## Controls
-
-| Key | Action |
+| Control | Action |
 | --- | --- |
-| W A S D | Walk (while not typing in a field) |
-| Right drag | Look around; never captures the pointer |
-| Left click | Operate the pointed control or record a reading |
-| Hold left + pull | Turn the grabbed wheel from any point on its face; release to stop |
-| Right click | Erase a handboard observation or map line |
-| B / BINOCULARS | Look through binoculars; B or V fully stows them |
-| R / RANGEFINDER | Equip or stow a carried RF; enter or leave a nearby placed RF |
-| V | Fully stow binoculars |
-| P / PLACE / PICK UP | Place RF and immediately view; pick up a placed RF, including from its sight |
-| Esc | Pause; when typing, first release the text field |
-| C / COMPASS | Look through or lower the handheld sighting compass; click its bearing to note |
-| Tab / HANDBOARD | Raise or lower the readable handboard |
-| M / MAP | Raise or lower the handheld reference map; it has no plotting controls |
-| Rangefinder: hold left + pull / scroll | Turn the physical coarse or fine range wheel |
-| Rangefinder: lowered numeric windows | Click range or built-in compass bearing to record that reading |
-| Tripod: separate pan/elevation wheels | Coarse and fine angular adjustment |
-| Optics: right drag / wheel / click | Aim, adjust range drum (Shift for fine), record reading |
-| Plotting table: BEARING / CIRCLE | Drag to draw or adjust; drag the small square to move the origin |
-| Plotting table: MEASURE / POINT | Drag a measured line; click a crossing to record its grid |
-| Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
-| Radio: right-side selector | Select an independent programmed radio R1–R5; both faces' lamps follow |
-| Radio: click R-number | Record that slot's saved channel and callsign on the handboard |
-| Radio log: click a printed line | Copy that exact line onto your handboard |
-| Q / WATCH | Raise or lower the worn watch; click its dial to note the time |
-| Printer: FIELD / RADIOS | Select a field-data card or a radio-preset card before printing |
-| Plotting table: side clamps | Drag up/down to change board angle; scroll for trim |
-| Radio: right-side type wheel | Configure the selected radio as VHF, UHF, FM or HF |
-| Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
-| Radio: six digit wheels | Enter the operating grid independently of map notes |
+| WASD | Walk, including continuously up and down the internal stairs |
+| Right-drag | Look around; in an optic, aim the instrument |
+| Left-drag a wheel | Operate the mechanism; use its separate coarse/fine wheels |
+| Mouse wheel over a mechanism | Step that mechanism |
+| B / V | Raise or fully stow binoculars / lower binoculars |
+| C | Raise or lower the sighting compass |
+| R | Carry/stow the rangefinder, or enter/leave a nearby placed instrument |
+| P | Place and immediately view the rangefinder, or pick it up again |
+| Tab | Raise/lower your handboard |
+| M | Raise a read-only handheld reference map |
+| Q | Raise/lower your worn watch; click its face to record a time snapshot |
+| Escape | Pause; return, retry the same assignment or leave for the atlas |
 
-There are five independent programmable radios, inspired by the radio complement documented
-in the [official DCS AH-64D manual](https://www.digitalcombatsimulator.com/upload/iblock/c22/hyhtbs5kqjyjauapanut3az7bbs3p3b1/DCS_AH-64D_Quick_Start_Manual_EN.pdf).
-They are fictional analog counterparts, with simplified operation:
+The rangefinder works optically only when placed. Walk within arm's reach to
+use it; a distant R/P cannot move you to it. Its retained aim, range drum and
+magnetic bearing stay with the tripod when you leave. Binoculars follow your
+current gaze instead.
 
-| Set | Type | Band (MHz) |
-| --- | --- | --- |
-| VHF | ARC-186 / AM | 108.000–151.975 (transmission from 116.000) |
-| UHF | ARC-164 / AM | 225.000–399.975 |
-| FM | ARC-201 / FM | 30.000–87.975 |
-| HF | ARC-220 / USB, LSB, AM | 2.000–29.999 |
+The 4.2-metre drafting deck holds a 3.8-metre map sheet. Drag either side clamp
+up/down to tilt it from 15° to 55°; the paper, marks and attached cards follow.
+The near-edge pencil choices stay small so most of the sheet is available for
+plotting. Right-click erases a plotted construction. The held map cannot plot.
 
-Each numbered radio keeps its own type, frequency, mode, volume and squelch.
-R1 and R2 initially use VHF, so you can preset two flight channels together.
-Flight channels are distinct randomized VHF/AM frequencies on valid 25 kHz
-steps, assigned once when new orders arrive and stable for that assignment.
-**MAIN POWER**
-starts the station and powers the receivers; there is no second power switch
-to operate during the normal procedure. The printed
-AIR orders identify the assigned channels for each available flight; other bands are available
-to tune, but this prototype does not simulate a complete traffic network.
+Readings, clock snapshots and clicked radio-log rows flow through the full
+handboard page, alongside free writing. Scroll for more space. Right-click an
+individual recorded note to erase it. Clicking a printed log row copies exactly
+that visible row; it does not enter anything into the radio.
 
-Assigning a separate working channel to each flight is a game simplification.
-Real JTACs communicate directly with assigned aircrew on agreed control nets;
-callsigns identify flights and a net can carry several participants. Frequencies
-are not permanent aircraft identifiers. See the [US Marine Corps handbook](https://www.trngcmd.marines.mil/Portals/207/Docs/TBS/MCWP%203-11.1A%20Commanders%20Tactical%20Notebook.pdf).
+**Reference cards are optional.** The separate printer beside the orders has a
+physical **FIELD / RADIOS** selector. FIELD prints recorded bearing/range/grid;
+RADIOS prints the saved presets you noted by clicking R1–R5. Multiple small cards
+coexist. Drag each freely around the handboard, chart or radio face; right-click
+only that card to discard it. Printed snapshots never change when notes or tuning
+change, and never fill or gate the manual target order.
 
-## Project layout
+The roof wind bank has direction/velocity dials and a stitched windsock above it.
+The sock points downwind and droops in calm air. Click the dials to record them.
+The watch and wall clock share a time-of-day clock, not a countdown.
 
-```
-project.godot            Godot project file
-export_presets.cfg       Windows, Linux and Web export presets (used by CI)
-scenes/main.tscn         The only scene; everything else is built in code
-scripts/game.gd          Autoload "Game": missions, strike card, scoring
-scripts/radio.gd         Radio state machine and the pilot conversation
-scripts/strike.gd        Pure maths for where weapons land
-scripts/main.gd          Builds the world, routes input between views
-scripts/world_surface.gd Projects cursor rays into controls on physical objects
-scripts/mechanical_radio.gd  Animates and operates authored radio mechanisms
-scripts/workshop_controls.gd  Articulated drafting-table clamps and printer selector
-scripts/ranging_tool.gd  Portable optics, tripod deployment and coarse/fine wheels
-scripts/player.gd        First-person body and carried reference tools
-scripts/tower.gd         The tower room and its stations
-scripts/valley.gd        Ground, landmarks, units, strike effects
-scripts/art/            Imported-model placement, materials and effects
-assets/models/          Committed Godot-ready Blender/glTF models
-assets/textures/        Original PBR atlas, instrument and paper textures
-assets/audio/           Original generated WAV effects and loops
-art_source/             Editable Blender gallery (excluded from game exports)
-scripts/audio/          Soundscape and spatial effects
-scripts/ui/              Paper maps, field notes, optical engravings and menus
-data/missions.json       Missions: orders, targets, friendlies, wind, flights
-data/aircraft.json       Flights: arrival time, weapon, blast, accuracy
-data/valley.json         Landmarks, roads and the river
-tests/                  Strike, procedure, mouse, machinery, tutorial and audio tests
-tools/                   CI helper scripts
-github-pages/           Pages deployment files and local web preview instructions
-docs/DESIGN.md           Design summary and roadmap
-```
+The five independent radio memories can each retain VHF, UHF, FM or HF tuning,
+mode, power, volume and squelch. The selector is on the right receiver face;
+matching lamps on both faces show the active memory. Click an R-number to note
+its saved channel and callsign. Squelch controls background hiss, not tuning.
+The front groups the target-grid drums, attack heading, handset, confirm/repeat,
+clearance and abort. Pilot messages and countdowns do not appear on the cabinet.
 
-New missions and aircraft are data only: edit the JSON files, no code needed.
-AIR frequency templates are replaced by fresh assigned channels when orders arrive.
-All tuning numbers are game placeholders, not real-world figures.
+Aircraft, distant bombs, wind, machinery, paper and controls have quiet original
+sounds. The HUD has **MUTE / UNMUTE**. Identified flybys and finite effects have
+explicit stop deadlines; multiple aircraft share a fixed sound budget.
 
-## Art and objects
+## Run or build locally
 
-The art uses an industrial field-station palette: chipped olive enamel,
-bakelite, brass, timber, aged paper and concrete. The objects include beveled
-casings, rivets, hand wheels, recessed instruments, cabling and mechanical
-assemblies. The room, equipment, handheld tools, landmarks, vehicles and
-aircraft are authored in Blender and imported as GLB scenes. Live paper,
-radio displays and moving needles are connected to the game in Godot.
-Machinery uses independently animated model parts: spoked handwheels with
-crank handles, shafts, levers, digit drums and recessed readout housings. The
-radio and optics have no flat station-control panels. The project asset
-requirements are recorded in `AGENTS.md`.
-
-Rebuild original art with `uv run tools/build_assets.py`; it writes the GLBs,
-textures and editable `art_source/talk_on_workshop.blend` gallery. Rebuild the
-ten sound files with `uv run tools/build_audio.py`. Neither tool is required
-to play or export the committed project.
-The bundled Cousine fonts use the [SIL Open Font License](assets/ui/fonts/OFL.txt).
-Reference cards use Barlow Condensed under its [SIL Open Font License](assets/ui/fonts/BarlowCondensed-OFL.txt).
-
-To render repeatable views of the real scene for art review:
+Use **Godot 4.7.2**. Open `project.godot` and run the main scene, or:
 
 ```sh
-godot --path . --rendering-method gl_compatibility --resolution 1440x900 \
-  res://tools/capture_art.tscn -- --output-dir=/tmp/talk-on-art
+godot --path .
 ```
 
-This saves tower, equipment, landscape, landmark, and vehicle PNGs and prints
-render statistics. Review tools and tests are excluded from exported games.
-`res://tools/capture_world.tscn` reviews the live map, radio, notes and equipment
-through the player's camera at two window sizes.
+The committed models and sound files are ready to import. Blender, Python and
+asset-generation tools are not needed to play or export the game.
 
-## Continuous integration
+Run the same regression checks used by GitHub:
 
-`.github/workflows/build.yml` runs on every push and pull request:
-
-1. **Test**: downloads Godot, imports the project and runs the headless
-   tests, which load the real scene, exercise compass/range/map/printer/card
-   interactions, check independent radios, fly one complete strike, exercise all
-   training lessons, check airborne-effect cleanup and measure actual mixer output.
-   All fourteen suites must pass, including concurrent radio calls and strikes,
-   stair clearances, radio-reference cards, full-page notes and log clicks,
-   articulated plotting controls, the worn watch and rooftop equipment.
-2. **Export**: builds Windows, Linux and Web releases and attaches them to the
-   run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
-   preset generates `build/html/<commit>/index.html` and the supporting engine
-   files. `build/html/index.html` redirects to that version so browser caches
-   cannot mix game files from different deployments.
-3. **Pages**: on `main`, deploys the HTML build to GitHub Pages. Pull requests
-   and tags build the HTML artifact without replacing the live site.
-4. **Release**: when you push a tag such as `v0.1.0`, zips all three builds and
-   publishes them as a GitHub release.
-
-See [`github-pages/README.md`](github-pages/README.md) for Pages setup and
-local browser preview instructions. This repository and the Pages game are public.
-
-To use a newer Godot, change `GODOT_VERSION` at the top of the workflow.
-
-Run the same checks locally (Linux or macOS, Godot on your PATH):
-
-```
-bash tools/ci_check.sh
+```sh
+bash tools/ci_check.sh /path/to/godot
 ```
 
-## Pushing this to GitHub
+The checks cover campaign locks/persistence, seeded content and grids, rotated
+posts/stairs/roof/optics, native menu and paper input, simultaneous radio calls,
+physical mechanisms/cards, training progression, effect cleanup and actual audio
+mixer peaks, RMS and silent tails. Fixtures use isolated progress profiles and
+the same assignment entry point as the game.
 
-Create an empty repository on GitHub (no README, no licence), then:
+Export presets are **Windows Desktop**, **Linux** and **Web**. Every push to main
+runs the checks, exports all three builds and deploys the Web build to GitHub
+Pages. Browser files live together under a commit-specific directory; the root
+page redirects there to prevent old and new game files mixing in browser caches.
+Tagging `v*` additionally publishes the downloadable builds as a release.
 
+## Source and authored assets
+
+See [Architecture](docs/ARCHITECTURE.md) for runtime ownership, coordinates,
+lifecycle and extension points, and [AGENTS.md](AGENTS.md) before changing code.
+The [design document](docs/DESIGN.md) describes implemented rules, progression,
+visual direction and the remaining scope.
+
+Equipment is original Blender-authored geometry with independently moving
+parts, housings, fasteners, wear and readable details. Editable models and packed
+materials live in `art_source/talk_on_workshop.blend`; the runtime imports GLBs.
+The country atlas is an editable SVG. [Art source notes](art_source/README.md)
+record the model anchors and authoring contracts.
+
+```sh
+uv run tools/build_assets.py
+uv run tools/build_audio.py
 ```
-git init -b main
-git add .
-git commit -m "TALK-ON grey-box prototype"
-git remote add origin https://github.com/<you>/<repo>.git
-git push -u origin main
+
+These rebuild the original art and ten sound clips. Render repeatable actual
+scene views with:
+
+```sh
+godot --path . --rendering-method gl_compatibility res://tools/capture_world.tscn -- \
+  --output-dir=/tmp/talk-on-review
 ```
 
-The first build starts on its own. To cut a release:
+The project uses fictional analog radio machinery. Its five-radio complement
+was informed by the [official DCS AH-64D manual](https://www.digitalcombatsimulator.com/upload/iblock/c22/hyhtbs5kqjyjauapanut3az7bbs3p3b1/DCS_AH-64D_Quick_Start_Manual_EN.pdf),
+and its manual plotting/reference workflow by [Iron Nest's in-game equipment](https://steamcommunity.com/sharedfiles/filedetails/?id=3673768517).
+It is a game procedure, not an operational JTAC trainer.
 
-```
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-## Towards Steam
-
-The exported Windows build is a normal standalone game folder, which is what
-Steam's upload tool takes. Still to do before a store page: a Steamworks
-account and app ID, the GodotSteam plugin for achievements and cloud saves,
-and a CI step that uploads builds with `steamcmd`. See `docs/DESIGN.md`.
-
-## Status
-
-Prototype. No licence has been chosen for the original code, models and
-sounds, so their rights are reserved. The bundled fonts retain their own licence.
+No licence has been chosen for the original code, models, textures and sounds,
+so their rights are reserved. Bundled [Cousine](assets/ui/fonts/OFL.txt) and
+[Barlow Condensed](assets/ui/fonts/BarlowCondensed-OFL.txt) fonts retain their SIL
+Open Font Licenses. No third-party game assets are bundled.

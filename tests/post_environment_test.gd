@@ -1,0 +1,149 @@
+extends Node3D
+## Physical room navigation and equipment agree with each post's global survey.
+
+var _failures: PackedStringArray = []
+var _main: Node
+
+
+func _ready() -> void:
+	var saved_campaign: Campaign = Game.campaign
+	Game.campaign = Campaign.new("", false)
+	Game.campaign.record_result("post09", "first_light", {"success": true, "reason": "Training complete", "lessons_completed": 3, "score": 100})
+	_main = load("res://scenes/main.tscn").instantiate()
+	add_child(_main)
+	await get_tree().process_frame
+	var colors: Array[Color] = []
+	for entry: Array in [["post09", "first_light"], ["post14", "quarry_supply"], ["post22", "estuary_supply"]]:
+		if not await _launch(str(entry[0]), str(entry[1]), 3509): continue
+		_check_post_geometry()
+		_check_navigation_and_tools()
+		colors.append(_main.valley._terrain_color(Vector2(-5500, 0)))
+	_check(colors.size() == 3 and colors[0] != colors[1] and colors[1] != colors[2], "the three posts render genuinely different ground palettes")
+	await _check_seeded_rebuild()
+	Game.campaign = saved_campaign
+	await Sound.shutdown()
+	if _failures.is_empty():
+		print("POST ENVIRONMENT TEST PASSED")
+		get_tree().quit(0)
+	else:
+		for failure: String in _failures: printerr("FAILED: " + failure)
+		print("POST ENVIRONMENT TEST FAILED (%d)" % _failures.size())
+		get_tree().quit(1)
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition: _failures.append(message)
+
+
+func _launch(post_id: String, mission_id: String, seed: int) -> bool:
+	var launched := Game.start_assignment(post_id, mission_id, seed)
+	_check(launched, "assignment launches at " + post_id)
+	if not launched: return false
+	_main.set_mode("walk")
+	Game.paused = true
+	_main.player.active = false
+	_main.tower._update_paper()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return true
+
+
+func _check_post_geometry() -> void:
+	var tower: Tower = _main.tower
+	var player: Player = _main.player
+	var expected := Game.world_of(Strike.dir_from_bearing(Game.post_heading))
+	_check((-tower.global_basis.z).dot(expected) > 0.99999, "the authored room physically faces the selected post's global bearing")
+	_check(player.global_position.distance_to(tower.post_to_world(tower.spawn_local)) < 0.001, "assignment spawn rotates with its physical room")
+	player._process(1.0) # Let the magnetic needle settle, as in normal use.
+	_check(absf(wrapf(player.compass_reading() - Game.post_heading, -180, 180)) < 0.11, "the handheld compass continues to read global north after tower rotation")
+	var print_anchor := tower.card_printer_model.find_child("PrintButtonAnchor", true, false) as Node3D
+	for station: Dictionary in tower.stations:
+		_check((station.pos as Vector3).distance_to(tower.post_to_world(station.local_pos)) < 0.001, "cached world hotspots follow their rotated post: " + str(station.id))
+		if str(station.id) == "card_print":
+			_check((station.pos as Vector3).distance_to(print_anchor.global_position) < 0.001, "the printer click target stays on its actual authored button")
+	var scenery := _main.valley.get_node("PostScenery/Landmarks") as Node3D
+	for landmark: Dictionary in Game.landmarks:
+		var found := false
+		for node: Node3D in scenery.get_children():
+			if str(node.get_meta("landmark_name", "")) != str(landmark.name): continue
+			found = node.global_position.distance_to(Game.world_of(Vector2(float(landmark.x), float(landmark.n)))) < 0.001
+		_check(found, "authored landmark agrees with the global chart: " + str(landmark.name))
+	var river_a: Array = Game.valley.river_from
+	var river_b: Array = Game.valley.river_to
+	var midpoint := (Vector2(float(river_a[0]), float(river_a[1])) + Vector2(float(river_b[0]), float(river_b[1]))) * 0.5
+	var local_river := midpoint.rotated(deg_to_rad(float(Game.valley.terrain.heading_degrees)))
+	_check(absf(local_river.y - float(_main.valley.get("_river_n"))) < 0.001, "continuous terrain water and printed survey share the same rotated river")
+
+
+func _walk_local_to(target: Vector2, label: String) -> bool:
+	var tower: Tower = _main.tower
+	var player: Player = _main.player
+	var steps := 0
+	while steps < 1400:
+		var here := tower.world_to_post(player.global_position)
+		var offset := target - Vector2(here.x, here.z)
+		if offset.length() <= 0.0002: return true
+		var step := offset.normalized() * minf(offset.length(), 0.05)
+		var before := player.global_position
+		if not player.walk_step(tower.global_basis * Vector3(step.x, 0, step.y)):
+			_check(false, label + " blocked at post-local " + str(here))
+			return false
+		_check(absf(player.global_position.y - before.y) < 0.10, label + " changes height continuously")
+		_check(absf(player.camera.global_position.y - player.global_position.y - Player.EYE_HEIGHT) < 0.001, label + " keeps eye height on the actual deck")
+		steps += 1
+	_check(false, label + " did not reach its destination")
+	return false
+
+
+func _check_navigation_and_tools() -> void:
+	var tower: Tower = _main.tower
+	var player: Player = _main.player
+	var ranging: RangingTool = _main.ranging
+	var approach := Tower.stair_base() + Vector2(0.8, 0)
+	var landing := Tower.stair_top() - Vector2(0.3, 0)
+	player.global_position = tower.post_to_world(Vector3(approach.x, Tower.FLOOR_Y, approach.y))
+	if not _walk_local_to(landing, "rotated stair ascent"): return
+	if not _walk_local_to(Vector2(landing.x, 0), "rotated roof landing"): return
+	if not _walk_local_to(Vector2.ZERO, "rotated roof traverse"): return
+	_check(absf(player.global_position.y - Tower.ROOF_Y) < 0.001, "rotated stairs reach the authored upper deck")
+	player.look_heading(tower.heading_degrees)
+	ranging.toggle_rangefinder()
+	var observer := player.global_transform
+	_check(ranging.deploy(), "a rotated post accepts a tripod on its actual roof")
+	var tripod_local := tower.world_to_post(ranging.tripod.global_position)
+	_check(absf(tripod_local.y - Tower.ROOF_Y) < 0.001 and absf(tripod_local.x) < 0.01 and absf(tripod_local.z + 0.9) < 0.01, "tripod placement transforms post-local support back into world space")
+	_check(player.global_transform.is_equal_approx(observer) and absf(wrapf(ranging.bearing() - tower.heading_degrees, -180, 180)) < 0.11, "RF optical entry preserves the observer and its compass stays global")
+	ranging.pick_up()
+	var target: Vector3 = _main.mechanical_radio.control_position("TransmitButton")
+	var direction := target - player.camera.global_position
+	player.look_heading(rad_to_deg(atan2(direction.x, -direction.z)), rad_to_deg(asin(direction.normalized().y)))
+	var pointer := player.camera.unproject_position(target)
+	_check(is_finite(float(_main._deck_distance(pointer))) and (_main.mechanism_at(pointer) as Dictionary).is_empty(), "rotated roof geometry blocks downstairs equipment clicks")
+	var opening := Tower.ROOF_OPENING.get_center()
+	target = tower.post_to_world(Vector3(opening.x, Tower.ROOF_Y, opening.y))
+	direction = target - player.camera.global_position
+	player.look_heading(rad_to_deg(atan2(direction.x, -direction.z)), rad_to_deg(asin(direction.normalized().y)))
+	_check(is_inf(float(_main._deck_distance(player.camera.unproject_position(target)))), "the rotated stair opening remains a genuine gap in roof occlusion")
+	if not _walk_local_to(Vector2(landing.x, 0), "returning across rotated roof"): return
+	if not _walk_local_to(landing, "returning to rotated stair head"): return
+	if not _walk_local_to(approach, "rotated stair descent"): return
+	var centre := Tower.TABLE_FOOTPRINT.get_center()
+	player.global_position = tower.post_to_world(Vector3(centre.x, Tower.FLOOR_Y, centre.y + 0.9))
+	player.look_heading(tower.heading_degrees)
+	_check(not ranging.deploy(), "rotated furniture footprints still reject tripod placement through the plotting table")
+	player.global_position = tower.post_to_world(Vector3(-4.6, Tower.FLOOR_Y, 0.1))
+	player.look_heading(tower.heading_degrees)
+	_check(ranging.deploy(), "the rotated west aisle remains a usable clear equipment position")
+	ranging.pick_up()
+
+
+func _check_seeded_rebuild() -> void:
+	if not await _launch("random", "random", 8195): return
+	var signature := hash([Game.valley, Game.landmarks])
+	var revision: int = _main.valley.environment_revision
+	if not await _launch("random", "random", 8196): return
+	_check(hash([Game.valley, Game.landmarks]) != signature and _main.valley.environment_revision > revision, "a new random seed rebuilds geography even when the menu selection remains Random")
+	if not await _launch("random", "random", 8195): return
+	_check(hash([Game.valley, Game.landmarks]) == signature, "restarting the same assignment seed reproduces the exact world survey")
+	_check_post_geometry()
+

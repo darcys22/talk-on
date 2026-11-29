@@ -295,16 +295,16 @@ func _step(id: String, detents: int) -> void:
 			var modes: Array = _definition().modes
 			radio.set_mode(str(modes[posmod(modes.find(str(_definition().mode)) + detents, modes.size())]))
 		"HeadingCoarseWheel":
-			Game.set_attack_heading(float(Game.card.heading) + detents * 10.0)
+			Game.set_attack_heading(float(Game.target_order.heading) + detents * 10.0)
 		"HeadingFineWheel":
-			Game.set_attack_heading(float(Game.card.heading) + detents)
+			Game.set_attack_heading(float(Game.target_order.heading) + detents)
 		_:
 			if id.begins_with("GridDigitWheel"):
 				var index := id.trim_prefix("GridDigitWheel").to_int() - 1
 				var digits := _grid_digits()
 				var digit := posmod(digits.substr(index, 1).to_int() + detents, 10)
 				digits = digits.left(index) + str(digit) + digits.substr(index + 1)
-				Game.set_card_grid(digits.left(3) + "-" + digits.substr(3))
+				Game.set_target_grid(digits.left(3) + "-" + digits.substr(3))
 	_wheel_angles[id] = float(_wheel_angles.get(id, 0)) - detents * TAU / 30.0
 	_sound("click")
 	_refresh_readouts()
@@ -318,7 +318,7 @@ func _activate(id: String) -> void:
 					_ensure_receiver_powered(id_to_power)
 			Game.radio.toggle_generator()
 		"SquelchLever": Game.radio.toggle_squelch()
-		"Handset", "TransmitButton": Game.radio.transmit_card()
+		"Handset", "TransmitButton": Game.radio.transmit_target()
 		"ConfirmButton": Game.radio.confirm_readback()
 		"RepeatButton": Game.radio.say_again()
 		"ClearLever": Game.radio.clear_hot()
@@ -328,7 +328,7 @@ func _activate(id: String) -> void:
 
 
 func _grid_digits() -> String:
-	var digits := str(Game.card.get("grid", "")).replace("-", "")
+	var digits := str(Game.target_order.get("grid", "")).replace("-", "")
 	return digits if digits.length() == 6 and digits.is_valid_int() else "000000"
 
 
@@ -401,9 +401,9 @@ func _refresh_readouts() -> void:
 	_text("generator", "MAIN POWER OFF" if not radio.generator_on else ("STATION READY" if radio.is_ready() else "WARMING %02d%%" % int(radio.warm * 100)))
 	_text("volume", "VOL %d%%" % int(round(radio.volume * 100)))
 	_text("mode", str(definition.mode))
-	_text("heading", "%03d°" % int(Game.card.heading))
+	_text("heading", "%03d°" % int(Game.target_order.heading))
 	_text("heading_fine", "FINE 1°")
 	_text("squelch", "SQUELCH ON" if definition.squelch else "SQUELCH OPEN")
 	var digits := _grid_digits()
 	for index in 6:
-		_text("digit%d" % index, digits.substr(index, 1) if Game.is_valid_grid(str(Game.card.get("grid", ""))) else "-")
+		_text("digit%d" % index, digits.substr(index, 1) if Game.is_valid_grid(str(Game.target_order.get("grid", ""))) else "-")

@@ -45,7 +45,7 @@ func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	await _frames()
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	await _frames()
 	var player: Player = _main.player
 	var body := player.global_transform
@@ -92,6 +92,6 @@ func _run() -> void:
 		_check(hanging > 1.2 and tower._windsock_pitch.rotation.x < 0.1, "calm fabric hangs while strong wind extends it")
 		_check(tower._windsock.global_basis.z.normalized().dot(Vector3.LEFT) > 0.99, "wind from the east blows the sock west, away from its source")
 		_check(tower._windsock.global_position.y > Tower.ROOF_Y + 2.5, "the windsock sits above the roof wind-velocity instrument")
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	await _frames()
 	_check(not player.watch_raised and not player._watch_rig.is_visible_in_tree(), "restarting collects the worn tool pose")

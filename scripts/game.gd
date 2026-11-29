@@ -1,19 +1,20 @@
 extends Node
-## Global game state, autoloaded as "Game": missions, the strike card,
+## Global game state, autoloaded as "Game": assignments, target orders,
 ## units on the ground, exposure and scoring. Scenes only listen to its signals.
 ##
 ## Coordinates: "EN" is a Vector2 of metres east (x) and north (y) of the tower.
 ## In the 3D world north is -Z, so EN (e, n) sits at Vector3(e, 0, -n).
 
 signal log_line(who: String, text: String)
-signal mission_started(index: int)
+signal mission_started(assignment: Dictionary)
+signal post_changed(post_id: String)
 signal objectives_changed
 signal mission_ended(result: Dictionary)
+signal session_stopped
 signal notepad_changed
 signal data_card_changed
 signal unit_destroyed(unit: Dictionary)
 signal impacts(points: Array, radius: float)
-signal aircraft_run(aim: Vector2, heading: float, duration: float)
 signal aircraft_run_started(call_id: String, flight: String, aim: Vector2, heading: float, duration: float)
 signal aircraft_run_cancelled(call_id: String)
 signal tower_shaken(strength: float)
@@ -30,16 +31,19 @@ const DEFAULT_CARD_OFFSETS := {
 	"radio": Vector2(0.5, 0.5), "handboard": Vector2(0.5, 0.82),
 }
 
-var missions: Array = []
 var aircraft: Dictionary = {}
 var valley: Dictionary = {}
 var landmarks: Array = []
+var campaign: Campaign
+var current_post: Dictionary = {}
+var post_heading := 0.0
+var assignment: Dictionary = {}
+var grid_origin := GRID_ORIGIN
 
 var rng := RandomNumberGenerator.new()
 var radio: Radio
 var radio_log: Array = []
 
-var mission_index := -1
 var mission: Dictionary = {}
 var running := false
 var paused := false
@@ -53,7 +57,7 @@ var wind_speed := 0.0
 var flights_left: Array = []
 var targets: Array = []
 var friendlies: Array = []
-var card: Dictionary = {}
+var target_order: Dictionary = {"grid": "", "heading": 0}
 var notepad: Dictionary = {}
 var recorded_entries: Array[Dictionary] = []
 var field_notes_text := ""
@@ -90,18 +94,15 @@ var _lesson_note_start := 0
 
 func _ready() -> void:
 	rng.randomize()
-	var m: Variant = _load_json("res://data/missions.json")
-	if m is Array:
-		missions = m
 	var a: Variant = _load_json("res://data/aircraft.json")
 	if a is Dictionary:
 		aircraft = a
-	var v: Variant = _load_json("res://data/valley.json")
-	if v is Dictionary:
-		valley = v
-		landmarks = valley.get("landmarks", [])
+	campaign = Campaign.new()
+	current_post = campaign.default_post()
+	valley = campaign.default_valley()
+	landmarks = valley.get("landmarks", [])
 	radio = Radio.new(self)
-	_reset_card()
+	_reset_reference_cards()
 
 
 func _process(delta: float) -> void:
@@ -122,8 +123,8 @@ func _load_json(path: String) -> Variant:
 # --- Coordinates -----------------------------------------------------------
 
 static func grid_of(en: Vector2) -> String:
-	var e := int(round((en.x - GRID_ORIGIN.x) / 10.0))
-	var n := int(round((en.y - GRID_ORIGIN.y) / 10.0))
+	var e := int(round((en.x - Game.grid_origin.x) / 10.0))
+	var n := int(round((en.y - Game.grid_origin.y) / 10.0))
 	return "%03d-%03d" % [clampi(e, 0, 999), clampi(n, 0, 999)]
 
 
@@ -132,8 +133,8 @@ static func en_of_grid(grid: String) -> Vector2:
 	if parts.size() != 2:
 		return Vector2.ZERO
 	return Vector2(
-		parts[0].to_int() * 10.0 + GRID_ORIGIN.x,
-		parts[1].to_int() * 10.0 + GRID_ORIGIN.y)
+		parts[0].to_int() * 10.0 + Game.grid_origin.x,
+		parts[1].to_int() * 10.0 + Game.grid_origin.y)
 
 
 static func is_valid_grid(grid: String) -> bool:
@@ -164,13 +165,36 @@ func say(who: String, text: String) -> void:
 	log_line.emit(who, text)
 
 
-func start_mission(index: int) -> void:
-	if missions.is_empty():
-		push_error("No missions loaded.")
-		return
-	mission_index = clampi(index, 0, missions.size() - 1)
-	mission = (missions[mission_index] as Dictionary).duplicate(true)
-	_randomize_air_channels()
+func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bool:
+	var bundle := campaign.launch(post_id, mission_id, seed)
+	if bundle.is_empty(): return false
+	if running: leave_assignment()
+	assignment = {"post_id": post_id, "mission_id": mission_id, "seed": int(bundle.seed)}
+	_install_post(bundle.post, bundle.valley)
+	mission = (bundle.mission as Dictionary).duplicate(true)
+	rng.seed = int(bundle.seed)
+	_begin_mission()
+	return true
+
+
+func leave_assignment() -> void:
+	running = false
+	paused = true
+	session_stopped.emit()
+
+
+func _install_post(profile: Dictionary, definition: Dictionary) -> void:
+	var changed := str(current_post.get("id", "")) != str(profile.id) or valley != definition
+	current_post = profile.duplicate(true)
+	post_heading = float(profile.get("heading_degrees", 0.0))
+	valley = definition.duplicate(true)
+	landmarks = valley.get("landmarks", [])
+	var origin: Array = valley.get("grid_origin", [GRID_ORIGIN.x, GRID_ORIGIN.y])
+	grid_origin = Vector2(float(origin[0]), float(origin[1]))
+	if changed: post_changed.emit(str(profile.id))
+
+
+func _begin_mission() -> void:
 	time_left = float(mission.get("time_limit", 480.0))
 	elapsed_time = 0.0
 	tutorial_stage = 0
@@ -189,19 +213,16 @@ func start_mission(index: int) -> void:
 	recorded_entries.clear()
 	_next_note_id = 0
 	field_notes_text = ""
-	_reset_card()
-	radio.reset(
-		float(mission.get("frequency", 124.35)),
-		str(mission.get("radio_set", "VHF")),
-		str(mission.get("radio_mode", "AM")),
+	target_order = {"grid": "", "heading": 0}
+	_reset_reference_cards()
+	radio.reset(mission.get("air_nets", []),
 		float(mission.get("ground_frequency", 47.3)),
-		float(mission.get("tuning_tolerance", 0.0125)),
-		mission.get("air_nets", []))
+		float(mission.get("tuning_tolerance", 0.0125)))
 	_end_timer = -1.0
 	_end_reason = ""
 	running = true
 	paused = false
-	mission_started.emit(mission_index)
+	mission_started.emit(assignment.duplicate(true))
 	notepad_changed.emit()
 	say("TELEPRINTER", "New orders printing. Read them at the teleprinter.")
 	if is_tutorial():
@@ -239,46 +260,30 @@ func is_tutorial() -> bool:
 	return bool(mission.get("tutorial", false))
 
 
-func _randomize_air_channels() -> void:
-	mission.air_nets = Radio.randomized_air_nets(mission.get("air_nets", []), rng)
-	if not mission.air_nets.is_empty():
-		var primary: Dictionary = mission.air_nets[0]
-		mission.frequency = primary.frequency
-		mission.radio_set = primary.set_id
-		mission.radio_mode = primary.mode
-
-
 func tutorial_lesson_count() -> int:
-	return 1 + (missions[mission_index].get("tutorial_followups", []) as Array).size() if is_tutorial() else 0
+	return (mission.get("tutorial_lessons", []) as Array).size() if is_tutorial() else 0
 
 
 func _advance_tutorial() -> void:
-	var lessons: Array = missions[mission_index].get("tutorial_followups", [])
-	var lesson: Dictionary = lessons[tutorial_stage]
-	var source: Dictionary = {}
-	for candidate: Dictionary in missions:
-		if str(candidate.id) == str(lesson.mission):
-			source = candidate
-			break
-	assert(not source.is_empty(), "Tutorial lesson references an unknown mission.")
+	var lessons: Array = mission.tutorial_lessons
+	var lesson: Dictionary = lessons[tutorial_stage + 1]
 	tutorial_stage += 1
 	_lesson_delay = -1.0
 	_lesson_note_start = _next_note_id
 	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind"]:
-		mission[key] = source[key].duplicate(true) if source[key] is Array or source[key] is Dictionary else source[key]
-	_randomize_air_channels()
+		mission[key] = lesson[key].duplicate(true) if lesson[key] is Array or lesson[key] is Dictionary else lesson[key]
 	mission.orders = lesson.orders
-	mission["lesson_title"] = lesson.title
+	mission["lesson_title"] = lesson.lesson_title
 	wind_from = float(mission.wind.from)
 	wind_speed = float(mission.wind.speed)
 	flights_left = (mission.flights as Array).duplicate()
 	targets = _make_units(mission.targets, false)
 	friendlies = _make_units(mission.friendlies, true)
 	last_impacts.clear()
-	radio.configure_contacts(float(mission.frequency), str(mission.radio_set), str(mission.radio_mode), float(mission.ground_frequency), float(mission.get("tuning_tolerance", 0.0125)), mission.air_nets)
+	radio.configure_contacts(mission.air_nets, float(mission.ground_frequency), float(mission.get("tuning_tolerance", 0.0125)))
 	_invalidate_printed_card()
 	objectives_changed.emit()
-	say("TELEPRINTER", "Training lesson %d of %d: %s. New targets and AIR channels are on the wall orders." % [tutorial_stage + 1, tutorial_lesson_count(), lesson.title])
+	say("TELEPRINTER", "Training lesson %d of %d: %s. New targets and AIR channels are on the wall orders." % [tutorial_stage + 1, tutorial_lesson_count(), lesson.lesson_title])
 	say("INSTRUCTOR", str(lesson.guidance))
 
 
@@ -302,7 +307,7 @@ func tutorial_hint() -> String:
 		return prefix + "Drag a bearing line and distance circle on the table; mark their crossing to note the grid."
 	if not radio.is_ready(): return prefix + "Walk to MAIN POWER, pull its lever and let the receivers warm."
 	if radio.contact_data().is_empty(): return prefix + "Read the new VHF AIR channel on the wall. Select a numbered radio, then tune its side dials."
-	if not is_valid_grid(str(card.grid)): return prefix + "Enter the handboard grid using the radio's six digit wheels, then key the handset."
+	if not is_valid_grid(str(target_order.grid)): return prefix + "Enter the handboard grid using the radio's six digit wheels, then key the handset."
 	return prefix + "Check the target grid and attack heading, then press TRANSMIT. Practice sorties are unlimited."
 
 
@@ -342,7 +347,7 @@ func _schedule_end(reason: String, delay: float) -> void:
 
 
 func _finish() -> void:
-	running = false
+	leave_assignment()
 	var total := targets.size()
 	var destroyed := total - targets_alive()
 	var lost := friendlies.size() - friendlies_alive()
@@ -375,15 +380,21 @@ func _finish() -> void:
 		"success": is_tutorial() or (destroyed * 2 >= total and lost == 0 and _end_reason != TOWER_LOST),
 		"tutorial": is_tutorial(),
 		"lessons_completed": tutorial_stage + 1 if is_tutorial() else 0,
-		"last_mission": mission_index >= missions.size() - 1,
+		"last_mission": true,
 	}
+	if not assignment.is_empty():
+		result.assignment = assignment.duplicate(true)
+		result.post_id = str(current_post.id)
+		result.assignment_seed = int(assignment.seed)
+		campaign.record_result(str(assignment.post_id), str(assignment.mission_id), result, int(assignment.seed))
+		var available := campaign.missions_for(str(assignment.post_id))
+		result.last_mission = str(assignment.post_id) == Campaign.RANDOM_POST or (not available.is_empty() and str(available.back().id) == str(assignment.mission_id))
 	mission_ended.emit(result)
 
 
-# --- Strike card and notepad -----------------------------------------------
+# --- Target order and field notes -----------------------------------------------
 
-func _reset_card() -> void:
-	card = {"grid": "", "flight": "", "heading": 0}
+func _reset_reference_cards() -> void:
 	reference_cards.clear()
 	_card_order = 0
 	active_card_serial = -1
@@ -392,11 +403,11 @@ func _reset_card() -> void:
 	data_card_changed.emit()
 
 
-func set_card_grid(grid: String) -> void:
+func set_target_grid(grid: String) -> void:
 	grid = grid.strip_edges()
-	if str(card.grid) == grid:
+	if str(target_order.grid) == grid:
 		return
-	card.grid = grid
+	target_order.grid = grid
 	_invalidate_printed_card()
 
 
@@ -592,23 +603,23 @@ func print_card_problem() -> String:
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
 		return "Record a positive range from the rangefinder."
-	if not is_valid_grid(str(notepad.get("grid", card.grid))):
+	if not is_valid_grid(str(notepad.get("grid", target_order.grid))):
 		return "Plot the recorded bearing and range on the map, then pencil the grid."
 	return ""
 
 
-func print_strike_card() -> bool:
+func print_reference_card() -> bool:
 	var problem := print_card_problem()
 	if problem != "":
 		card_status = problem
 		return false
 	_print_serial += 1
 	var snapshot := {"serial": _print_serial, "kind": reference_card_kind,
-		"mission_id": str(mission.get("id", mission_index))}
+		"mission_id": str(mission.get("id", assignment.get("mission_id", "")))}
 	if reference_card_kind == "radio":
 		snapshot.memories = recorded_radio_memories()
 	else:
-		var reference_grid := str(notepad.get("grid", card.grid))
+		var reference_grid := str(notepad.get("grid", target_order.grid))
 		snapshot.merge({
 			"grid": reference_grid, "bearing": float(notepad.bearing),
 			"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
@@ -617,7 +628,7 @@ func print_strike_card() -> bool:
 			"plot_start": notepad.get("plot_start", Vector2.ZERO),
 			"plot_end": notepad.get("plot_end", en_of_grid(reference_grid)),
 			"entries": recorded_entries.duplicate(true), "readings": notepad.duplicate(true),
-			"flight": str(card.flight), "heading": int(card.heading), "notes": field_notes_text,
+			"heading": int(target_order.heading), "notes": field_notes_text,
 		})
 	_card_order += 1
 	reference_cards[_print_serial] = {"snapshot": snapshot, "mount": "printer",
@@ -720,15 +731,13 @@ func set_attack_heading(degrees: float) -> void:
 	if is_nan(degrees) or is_inf(degrees):
 		return
 	var heading := posmod(int(round(fposmod(degrees, 360.0))), 360)
-	if int(card.heading) == heading:
+	if int(target_order.heading) == heading:
 		return
-	card.heading = heading
+	target_order.heading = heading
 
 
 func consume_flight(flight_id: String) -> void:
 	if not is_tutorial(): flights_left.erase(flight_id)
-	if not flights_left.has(card.flight):
-		card.flight = ""
 
 
 # --- Exposure and strikes ----------------------------------------------

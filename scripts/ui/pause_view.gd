@@ -6,7 +6,8 @@ func _build() -> void:
 	design_size = Vector2(590, 453)
 	make_button("RETURN TO THE TOWER", Rect2(66, 183, 458, 56), func() -> void: action_requested.emit("resume"), Color("4a5942"))
 	make_button("RESTART THIS MISSION", Rect2(66, 262, 458, 50), func() -> void: action_requested.emit("restart"), STEEL, true)
-	make_button("LEAVE POST", Rect2(66, 334, 458, 45), func() -> void: action_requested.emit("quit"), Color("513d31"), true)
+	var leave := make_button("RETURN TO ATLAS", Rect2(66, 334, 458, 45), func() -> void: action_requested.emit("quit"), Color("513d31"), true)
+	leave.name = "LeavePostButton"
 
 
 func _draw() -> void:
@@ -17,6 +18,6 @@ func _draw() -> void:
 	centered("POST SECURED", Vector2(45, 90), 500, 34, PAPER)
 	centered("The mission clock is stopped.", Vector2(45, 124), 500, 14, BRASS.lightened(0.5))
 	draw_line(Vector2(66, 148), Vector2(524, 148), BRASS, 2)
-	centered("TOWER NINE  /  STAND BY", Vector2(66, 420), 458, 12, BRASS.lightened(0.4))
+	centered("POST " + str(Game.current_post.get("number", "09")) + "  /  STAND BY", Vector2(66, 420), 458, 12, BRASS.lightened(0.4))
 	for p: Vector2 in [Vector2(17, 17), Vector2(573, 17), Vector2(17, 436), Vector2(573, 436)]:
 		screw(p)

@@ -12,7 +12,7 @@ func _ready() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
-	main.start_mission(0)
+	TestSession.start(0, main)
 	Game.paused = true
 	main.player.active = false
 	var initial_time := Game.time_left
@@ -61,7 +61,7 @@ func _ready() -> void:
 			Game.tick(Game.END_DELAY + 0.1)
 	_check(not Game.running and main.mode == "debrief", "the tutorial completes after all three target groups")
 	Game.aircraft.dive_bomber = old_aircraft
-	Game.start_mission(1)
+	TestSession.start(1)
 	Game.paused = true
 	var combat_time := Game.time_left
 	Game.tick(10)

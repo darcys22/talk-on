@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "tutorial_assignment": "post09/first_light",
+  "posts": [
+    {
+      "id": "post09",
+      "number": "09",
+      "name": "River Sector",
+      "heading_degrees": 0,
+      "spawn_local": [
+        2.35,
+        0,
+        0.95
+      ],
+      "scale": 1.0,
+      "offset": [
+        0,
+        0
+      ],
+      "terrain": {
+        "palette": [
+          "66704a",
+          "75754f",
+          "5c6947",
+          "7d734f",
+          "546345"
+        ],
+        "ground_color": "5c6b47",
+        "water_color": "546f77",
+        "bank_color": "8b8968",
+        "river_width": 40,
+        "fields": true
+      },
+      "landmark_names": {},
+      "missions": [
+        {
+          "id": "first_light",
+          "template": "first_light",
+          "title": "First light",
+          "summary": "Untimed training: observe, plot, tune and control a strike.",
+          "difficulty": 1,
+          "tutorial": true
+        },
+        {
+          "id": "crossroads",
+          "template": "crossroads",
+          "title": "Armour at the crossroads",
+          "summary": "Operational armour target, fresh wind and limited sorties.",
+          "difficulty": 2
+        },
+        {
+          "id": "danger_close",
+          "template": "danger_close",
+          "title": "Danger close",
+          "summary": "Infantry beside friendly troops. Choose a safe approach.",
+          "difficulty": 3
+        }
+      ],
+      "title": "POST 09",
+      "sector": "River Sector",
+      "summary": "River farms and crossroads. Begin with the complete operator training.",
+      "atlas_uv": [
+        0.28,
+        0.61
+      ]
+    },
+    {
+      "id": "post14",
+      "number": "14",
+      "name": "Quarry Ridge",
+      "heading_degrees": 118,
+      "spawn_local": [
+        2.35,
+        0,
+        0.95
+      ],
+      "scale": 0.88,
+      "offset": [
+        -110,
+        120
+      ],
+      "terrain": {
+        "palette": [
+          "777568",
+          "89836f",
+          "686d60",
+          "918369",
+          "5e665b"
+        ],
+        "ground_color": "686d60",
+        "water_color": "626e70",
+        "bank_color": "948874",
+        "river_width": 18,
+        "fields": false,
+        "ridge_scale": [
+          1.2,
+          1.25,
+          1.0
+        ]
+      },
+      "landmark_names": {
+        "barn": "Quarry store",
+        "church": "Ridge chapel",
+        "bridge": "Stone bridge",
+        "water_tower": "Quarry tank",
+        "crossroads": "Ridge junction",
+        "chimney": "Kiln chimney",
+        "wood": "Slate wood",
+        "farm": "Quarry farm"
+      },
+      "missions": [
+        {
+          "id": "quarry_supply",
+          "template": "first_light",
+          "title": "Quarry supply road",
+          "summary": "Find a halted supply convoy near the quarry store.",
+          "difficulty": 1,
+          "time_limit": 660,
+          "wind_speed": 4
+        },
+        {
+          "id": "ridge_armour",
+          "template": "crossroads",
+          "title": "Ridge armour",
+          "summary": "Tanks at the ridge junction, with gusting crosswind.",
+          "difficulty": 2,
+          "time_limit": 560,
+          "wind_speed": 8
+        },
+        {
+          "id": "ridge_close",
+          "template": "danger_close",
+          "title": "Chapel counterattack",
+          "summary": "Break an infantry attack close to your own line.",
+          "difficulty": 3,
+          "time_limit": 460,
+          "wind_speed": 11
+        }
+      ],
+      "title": "POST 14",
+      "sector": "Quarry Ridge",
+      "summary": "Slate ridges, quarry roads and a narrow watercourse.",
+      "atlas_uv": [
+        0.61,
+        0.27
+      ]
+    },
+    {
+      "id": "post22",
+      "number": "22",
+      "name": "Estuary Watch",
+      "heading_degrees": 242,
+      "spawn_local": [
+        2.35,
+        0,
+        0.95
+      ],
+      "scale": 1.08,
+      "offset": [
+        100,
+        -40
+      ],
+      "terrain": {
+        "palette": [
+          "526c60",
+          "607767",
+          "415f54",
+          "75806a",
+          "4a655e"
+        ],
+        "ground_color": "4a655e",
+        "water_color": "527b83",
+        "bank_color": "83927a",
+        "river_width": 150,
+        "fields": true,
+        "ridge_scale": [
+          1.1,
+          0.75,
+          1.3
+        ]
+      },
+      "landmark_names": {
+        "barn": "Red boathouse",
+        "church": "Coastal chapel",
+        "bridge": "Causeway bridge",
+        "water_tower": "Harbour tank",
+        "crossroads": "Coast junction",
+        "chimney": "Signal chimney",
+        "wood": "Marsh copse",
+        "farm": "Salt farm"
+      },
+      "missions": [
+        {
+          "id": "estuary_supply",
+          "template": "first_light",
+          "title": "Estuary supply run",
+          "summary": "Locate trucks beyond the boathouse and the tidal water.",
+          "difficulty": 1,
+          "time_limit": 660,
+          "wind_speed": 5
+        },
+        {
+          "id": "causeway_armour",
+          "template": "crossroads",
+          "title": "Causeway armour",
+          "summary": "Stop armour at the coast junction in a strong sea breeze.",
+          "difficulty": 2,
+          "time_limit": 540,
+          "wind_speed": 9
+        },
+        {
+          "id": "estuary_close",
+          "template": "danger_close",
+          "title": "Coastal danger close",
+          "summary": "Friendly troops are close. High wind punishes poor headings.",
+          "difficulty": 3,
+          "time_limit": 420,
+          "wind_speed": 13
+        }
+      ],
+      "title": "POST 22",
+      "sector": "Estuary Watch",
+      "summary": "A broad tidal estuary, coastal farms and strong sea winds.",
+      "atlas_uv": [
+        0.77,
+        0.74
+      ]
+    }
+  ]
+}

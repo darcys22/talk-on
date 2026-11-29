@@ -50,6 +50,8 @@ static func flat_floor_height(at: Vector2, current_height: float) -> float:
 	return NAN
 
 var stations: Array = []
+var heading_degrees := 0.0
+var spawn_local := Vector3(2.35, FLOOR_Y, 0.95)
 var radio_model: Node3D
 var map_table_model: Node3D
 var card_printer_model: Node3D
@@ -92,6 +94,34 @@ func _ready() -> void:
 		lamp.light_energy = 0.55 if at.x == 0 else 0.65
 		lamp.omni_range = 6.0
 		add_child(lamp)
+	configure_post(Game.current_post)
+
+
+func configure_post(profile: Dictionary) -> void:
+	heading_degrees = fposmod(float(profile.get("heading_degrees", 0.0)), 360.0)
+	rotation.y = -deg_to_rad(heading_degrees)
+	var spawn: Array = profile.get("spawn_local", [2.35, 0.0, 0.95])
+	spawn_local = Vector3(float(spawn[0]), FLOOR_Y + float(spawn[1]), float(spawn[2]))
+	refresh_station_positions()
+	_update_windsock()
+	if _log_label != null: _log_label.text = _post_callsign() + " / RADIO LOG\n--------------------------"
+
+
+func _post_callsign() -> String:
+	return "TOWER " + str(Game.current_post.get("number", "09"))
+
+
+func post_to_world(at: Vector3) -> Vector3:
+	return to_global(at)
+
+
+func world_to_post(at: Vector3) -> Vector3:
+	return to_local(at)
+
+
+func refresh_station_positions() -> void:
+	for station: Dictionary in stations:
+		station.pos = post_to_world(station.local_pos)
 
 
 func _place(model: String, at: Vector3, yaw: float = 0.0) -> Node3D:
@@ -159,7 +189,7 @@ func _build_stations() -> void:
 	_log_anchor = log_printer.find_child("PaperTextAnchor", true, false) as Node3D
 	_log_label = _paper(_log_anchor, 48, 0.00084, 1120)
 	_left_ink(_log_label)
-	_log_label.text = "TOWER NINE / RADIO LOG\n--------------------------"
+	_log_label.text = _post_callsign() + " / RADIO LOG\n--------------------------"
 	for index in 16:
 		var row := _paper(_log_anchor, 48, 0.00084, 1120)
 		row.name = "RadioLogInk%02d" % index
@@ -216,7 +246,7 @@ func _process(delta: float) -> void:
 
 func _update_paper() -> void:
 	var mission: Dictionary = Game.mission
-	var lines: PackedStringArray = ["TOWER NINE / INCOMING ORDERS", "--------------------------"]
+	var lines: PackedStringArray = [_post_callsign() + " / INCOMING ORDERS", "--------------------------"]
 	if mission.is_empty():
 		lines.append("AWAITING FIELD ORDERS")
 	else:
@@ -282,6 +312,7 @@ func _fit_log_hits() -> void:
 		if bounds.size.x > 0.0 and bounds.size.y > 0.0:
 			station.hit_rect = Rect2(Vector2(bounds.position.x, bounds.position.y), Vector2(bounds.size.x, bounds.size.y)).grow(0.002)
 			station.pos = row.to_global(bounds.get_center())
+			station.local_pos = world_to_post(station.pos)
 
 
 static func clock_seconds_since_midnight() -> float:
@@ -292,7 +323,7 @@ func _update_windsock() -> void:
 	if _windsock == null or _windsock_pitch == null: return
 	var strength := clampf(Game.wind_speed / 12.0, 0.0, 1.0)
 	var time := Time.get_ticks_msec() * 0.001
-	_windsock.rotation.y = -deg_to_rad(Game.wind_from) + sin(time * 0.7) * strength * 0.025
+	_windsock.rotation.y = -deg_to_rad(Game.wind_from - heading_degrees) + sin(time * 0.7) * strength * 0.025
 	_windsock_pitch.rotation.x = lerpf(1.30, 0.04, strength)
 	for index in _windsock_cloth.size():
 		var cloth := _windsock_cloth[index]
@@ -351,6 +382,7 @@ func _fit_air_hits() -> void:
 		if bounds.size.x > 0.0 and bounds.size.y > 0.0:
 			station.hit_rect = Rect2(Vector2(bounds.position.x, bounds.position.y), Vector2(bounds.size.x, bounds.size.y)).grow(0.006)
 			station.pos = label.to_global(bounds.get_center())
+			station.local_pos = world_to_post(station.pos)
 
 
 func _wrap_ink(text: String, columns: int) -> PackedStringArray:
@@ -367,6 +399,6 @@ func _wrap_ink(text: String, columns: int) -> PackedStringArray:
 
 
 func _add_station(id: String, position: Vector3, radius: float, prompt: String, metadata: Dictionary = {}) -> void:
-	var station := {"id": id, "pos": position, "radius": radius, "prompt": prompt}
+	var station := {"id": id, "pos": position, "local_pos": world_to_post(position), "radius": radius, "prompt": prompt}
 	station.merge(metadata)
 	stations.append(station)

@@ -205,12 +205,15 @@ func deploy() -> bool:
 		status = "Use R to equip the rangefinder before placing it."
 		return false
 	lower_optics()
-	var operator_floor := Tower.flat_floor_height(Vector2(player.global_position.x, player.global_position.z), player.global_position.y)
+	var post := player.post
+	var operator := post.world_to_post(player.global_position) if post != null else player.global_position
+	var operator_floor := Tower.flat_floor_height(Vector2(operator.x, operator.z), operator.y)
 	if is_nan(operator_floor):
 		status = "Stand on a level floor before placing the tripod."
 		return false
 	var forward := -player.global_transform.basis.z
 	var at := player.global_position + forward * 0.9
+	at = post.world_to_post(at) if post != null else at
 	var placement_bounds := Tower.PLAY_BOUNDS.grow(-TRIPOD_CLEARANCE - 0.05)
 	at.x = clampf(at.x, placement_bounds.position.x, placement_bounds.end.x)
 	at.z = clampf(at.z, placement_bounds.position.y, placement_bounds.end.y)
@@ -235,7 +238,7 @@ func deploy() -> bool:
 			if footprint.has_point(floor_point):
 				status = "No clear floor in front. Step away from the furniture before placing the tripod."
 				return false
-	tripod.global_position = at
+	tripod.global_position = post.post_to_world(at) if post != null else at
 	_base_heading = fposmod(-rad_to_deg(player.rotation.y), 360)
 	yaw = _base_heading
 	pitch = clampf(rad_to_deg(player.camera.rotation.x), -35, 20)

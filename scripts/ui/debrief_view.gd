@@ -8,16 +8,12 @@ var _continue: Button
 
 func _build() -> void:
 	design_size = Vector2(820, 620)
-	_continue = make_button("RETURN TO POST", Rect2(461, 532, 299, 52), func() -> void: action_requested.emit("continue"), Color("5c6143"))
-	make_button("LEAVE POST", Rect2(57, 540, 175, 38), func() -> void: action_requested.emit("quit"), STEEL, true)
+	_continue = make_button("RETURN TO ATLAS", Rect2(461, 532, 299, 52), func() -> void: action_requested.emit("continue"), Color("5c6143"))
+	make_button("RETRY ASSIGNMENT", Rect2(57, 540, 175, 38), func() -> void: action_requested.emit("restart"), STEEL, true)
 
 
 func show_result(result: Dictionary) -> void:
 	_result = result
-	if _continue != null:
-		_continue.text = "NEXT ASSIGNMENT" if result.get("success", false) else "TRY THIS ASSIGNMENT AGAIN"
-		if result.get("last_mission", false) and result.get("success", false):
-			_continue.text = "RETURN TO FIRST ASSIGNMENT"
 	queue_redraw()
 
 
@@ -29,7 +25,7 @@ func _draw() -> void:
 	paper(Rect2(32, 31, 756, 475))
 	var training := bool(_result.get("tutorial", false))
 	legend("TRAINING COMPLETE" if training else "AFTER-ACTION REPORT", Vector2(58, 83), 30, INK)
-	legend("TOWER NINE / " + str(Game.mission.get("title", "")).to_upper(), Vector2(59, 114), 15, INK)
+	legend("POST " + str(Game.current_post.get("number", "09")) + " / " + str(Game.mission.get("title", "")).to_upper(), Vector2(59, 114), 15, INK)
 	draw_line(Vector2(58, 135), Vector2(760, 135), INK, 1)
 	var lines := [
 		"RESULT          " + str(_result.get("reason", "")),
@@ -52,6 +48,6 @@ func _draw() -> void:
 	draw_arc(Vector2(660, 376), 69, 0, TAU, 64, stamp_color, 3, true)
 	draw_arc(Vector2(660, 376), 63, 0, TAU, 64, stamp_color, 1, true)
 	centered(str(_result.get("grade", "F")), Vector2(594, 397), 132, 62, stamp_color)
-	legend("FILED / RIVER SECTOR", Vector2(61, 471), 14, RED)
+	legend("FILED / " + str(Game.current_post.get("sector", "River Sector")).to_upper(), Vector2(61, 471), 14, RED)
 	for p: Vector2 in [Vector2(16, 16), Vector2(804, 16), Vector2(16, 604), Vector2(804, 604)]:
 		screw(p)

@@ -36,7 +36,7 @@ func setup(table: Node3D, printer: Node3D) -> void:
 		_readout.modulate = Color("ead5a1")
 		_readout.outline_size = 0
 		anchor.add_child(_readout)
-	Game.mission_started.connect(func(_index: int) -> void:
+	Game.mission_started.connect(func(_assignment: Dictionary) -> void:
 		cancel_drag()
 		set_tilt(DEFAULT_TILT)
 	)

@@ -44,10 +44,10 @@ func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	await _frames()
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	_main.valley.set_process(false)
 	await _frames()
-	Game.set_card_grid("321-654")
+	Game.set_target_grid("321-654")
 	Game.set_attack_heading(270)
 	var radio_settings: Dictionary = Game.radio.sets.duplicate(true)
 	var active_radio := Game.radio.active_radio
@@ -63,7 +63,7 @@ func _run() -> void:
 	if not _check(not Game.recorded_entries.is_empty(), "clicking printed ink creates a field-note entry"): return
 	var recorded: Dictionary = Game.recorded_entries.back().duplicate(true)
 	_check(str(recorded.text) == str(target.displayed_text) and int(recorded.values.radio_log_source) == int(target.source_id), "native pointer click copies the exact displayed row and its stable source ID")
-	_check(int(Game.card.heading) == 270 and str(Game.card.grid) == "321-654" and Game.radio.sets == radio_settings and Game.radio.active_radio == active_radio, "copying a readback never changes heading, grid, selected radio or tuning")
+	_check(int(Game.target_order.heading) == 270 and str(Game.target_order.grid) == "321-654" and Game.radio.sets == radio_settings and Game.radio.active_radio == active_radio, "copying a readback never changes heading, grid, selected radio or tuning")
 	var outside := label.to_global(Vector3(bounds.end.x + 0.025, bounds.get_center().y, 0))
 	_check(str(_main._hovered_station(_main.player.camera.unproject_position(outside)).get("id", "")) != "radio_log_note", "blank paper outside printed glyph bounds is not a log-line hotspot")
 	Game.say("HORNET", "A different line printed after the copied readback. HEADING 240.")
@@ -115,10 +115,10 @@ func _test_notes_page() -> void:
 
 
 func _test_writing_with_card() -> void:
-	_main.start_mission(0)
+	TestSession.start(0, _main)
 	Game.paused = true
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
-	Game.print_strike_card()
+	Game.print_reference_card()
 	Game.take_data_card()
 	Game.attach_data_card("handboard", Vector2(0.5, 0.23))
 	_main._open_tool("handboard")

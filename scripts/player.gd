@@ -6,14 +6,13 @@ extends Node3D
 signal walked
 
 const SPEED := 2.5
-const BOUND_X := 5.15
-const BOUND_Z := 3.65
 const EYE_HEIGHT := 1.6
 const FOV_NORMAL := 70.0
 const FOV_BINOCULARS := 12.0
 const LOOK_SENSITIVITY := 0.0025
 
 var camera: Camera3D
+var post: Tower
 var active := false
 var optics_active := false
 var tool_mode := "title"
@@ -149,9 +148,9 @@ func watch_occlusion_distance(pointer: Vector2) -> float:
 
 
 func reset_post() -> void:
-	position = Vector3(2.35, Tower.FLOOR_Y, 0.95)
+	global_position = post.post_to_world(post.spawn_local) if post != null else Vector3(2.35, Tower.FLOOR_Y, 0.95)
 	camera.position.y = EYE_HEIGHT
-	look_heading(0, 0)
+	look_heading(post.heading_degrees if post != null else 0.0, 0)
 	compass_raised = false
 	handboard_raised = false
 	map_raised = false
@@ -255,11 +254,13 @@ func _process(delta: float) -> void:
 
 
 func walk_step(step: Vector3) -> bool:
-	var moved := _walk_to(position + Vector3(step.x, 0, step.z))
+	var moved := _walk_to(global_position + Vector3(step.x, 0, step.z))
 	# Slide along a rail or shaft edge when a diagonal step meets it.
-	if not moved and not is_zero_approx(step.x) and not is_zero_approx(step.z):
-		moved = _walk_to(position + Vector3(step.x, 0, 0))
-		moved = _walk_to(position + Vector3(0, 0, step.z)) or moved
+	var axes := post.global_basis if post != null else Basis.IDENTITY
+	var local_step := axes.inverse() * step
+	if not moved and not is_zero_approx(local_step.x) and not is_zero_approx(local_step.z):
+		moved = _walk_to(global_position + axes * Vector3(local_step.x, 0, 0))
+		moved = _walk_to(global_position + axes * Vector3(0, 0, local_step.z)) or moved
 	if moved:
 		leave_focus()
 		walked.emit()
@@ -267,11 +268,14 @@ func walk_step(step: Vector3) -> bool:
 
 
 func _walk_to(destination: Vector3) -> bool:
-	destination.x = clampf(destination.x, -BOUND_X, BOUND_X)
-	destination.z = clampf(destination.z, -BOUND_Z, BOUND_Z)
-	var height := Tower.walk_height(Vector2(destination.x, destination.z), position.y)
+	var at := post.world_to_post(destination) if post != null else destination
+	var here := post.world_to_post(global_position) if post != null else global_position
+	at.x = clampf(at.x, Tower.PLAY_BOUNDS.position.x, Tower.PLAY_BOUNDS.end.x)
+	at.z = clampf(at.z, Tower.PLAY_BOUNDS.position.y, Tower.PLAY_BOUNDS.end.y)
+	var height := Tower.walk_height(Vector2(at.x, at.z), here.y)
 	if not is_finite(height): return false
-	destination.y = height
-	if destination.is_equal_approx(position): return false
-	position = destination
+	at.y = height
+	var world := post.post_to_world(at) if post != null else at
+	if world.is_equal_approx(global_position): return false
+	global_position = world
 	return true

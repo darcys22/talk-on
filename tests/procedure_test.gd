@@ -38,7 +38,7 @@ func _check(condition: bool, message: String) -> void:
 
 
 func _start(index: int = 0) -> void:
-	Game.start_mission(index)
+	TestSession.start(index)
 	Game.mission.tutorial = false # Exercise finite operational radio rules here.
 	Game.paused = true  # Drive the clocks explicitly; this test never renders.
 
@@ -51,8 +51,8 @@ func _prepare_card(set_id: String = "", frequency: float = -1.0, mode: String = 
 	Game.note_bearing(26.5)
 	Game.note_range(1140.0)
 	Game.note_frequency(frequency, set_id, mode)
-	Game.set_card_grid("251-152")
-	_check(Game.print_strike_card(), "complete notes and a plotted grid can be printed")
+	Game.set_target_grid("251-152")
+	_check(Game.print_reference_card(), "complete notes and a plotted grid can be printed")
 	_check(Game.take_data_card(), "printed data card can be taken from the card table")
 	_check(Game.attach_data_card("radio"), "carried AIR card can be clipped to the radio")
 
@@ -60,9 +60,9 @@ func _prepare_card(set_id: String = "", frequency: float = -1.0, mode: String = 
 func _warm_air_set() -> void:
 	var radio: Radio = Game.radio
 	radio.select_radio("R1")
-	radio.set_type(radio.target_set)
-	radio.set_mode(radio.target_mode)
-	radio.freq = radio.target_freq
+	radio.set_type(str(radio.air_nets[0].set_id))
+	radio.set_mode(str(radio.air_nets[0].mode))
+	radio.freq = float(radio.air_nets[0].frequency)
 	if not radio.generator_on:
 		radio.toggle_generator()
 	Game.tick(Radio.WARM_TIME + 0.25)
@@ -70,18 +70,18 @@ func _warm_air_set() -> void:
 
 func _test_independent_notes() -> void:
 	_start()
-	_check(not Game.print_strike_card(), "empty notes cannot print an AIR card")
+	_check(not Game.print_reference_card(), "empty notes cannot print an AIR card")
 	Game.note_range(1140.0)
 	_check(Game.notepad.has("range") and not Game.notepad.has("bearing"), "scope range does not invent a compass bearing")
 	Game.note_frequency(124.35, "VHF")
 	_check(Game.notepad.has("range") and not Game.notepad.has("bearing"), "noting frequency preserves an independently recorded range")
-	_check(not Game.print_strike_card(), "a missing bearing still prevents printing")
+	_check(not Game.print_reference_card(), "a missing bearing still prevents printing")
 	Game.note_bearing(386.5)
 	_check(is_equal_approx(float(Game.notepad.bearing), 26.5), "handwritten compass bearing wraps to a full circle")
 	Game.set_field_notes("Trucks east of red barn. Friendly panels at bridge.")
 	_check(Game.field_notes_text.contains("red barn") and Game.notepad.has("frequency"), "handwriting and measurements coexist")
-	_check(not Game.print_strike_card(), "measured notes still need a plotted grid")
-	Game.set_card_grid("251-152")
+	_check(not Game.print_reference_card(), "measured notes still need a plotted grid")
+	Game.set_target_grid("251-152")
 	_check(Game.print_card_problem() == "", "complete handboard and plot satisfy print prerequisites")
 	Game.note_bearing(30.0)
 	Game.note_range(1200.0)
@@ -136,9 +136,9 @@ func _test_print_carry_attach() -> void:
 	_check(not Game.note_plot(Vector2.ZERO, Vector2.ZERO), "a zero-length plot is not recorded as a measurement")
 	_check(Game.note_plot(Vector2(100, 200), Vector2(400, 600)), "a measured map line records its data")
 	_check(is_equal_approx(float(Game.notepad.range), 500.0) and is_equal_approx(float(Game.notepad.bearing), rad_to_deg(atan2(300.0, 400.0))), "map bearing and distance are measured from the chosen start point")
-	_check(str(Game.notepad.grid) == "240-110" and str(Game.card.grid) == "", "map line records its endpoint on the handboard without filling the radio's grid drums")
+	_check(str(Game.notepad.grid) == "240-110" and str(Game.target_order.grid) == "", "map line records its endpoint on the handboard without filling the radio's grid drums")
 	var original_tuning := Game.radio.freq
-	_check(Game.print_strike_card(), "a plotting reference card prints without any AIR frequency")
+	_check(Game.print_reference_card(), "a plotting reference card prints without any AIR frequency")
 	_check(Game.card_mount == "printer" and not Game.card_carried and not Game.card_inserted, "printing leaves the data card in the printer")
 	var serial := int(Game.printed_card.serial)
 	var snapshot := Game.printed_card.duplicate(true)
@@ -151,46 +151,47 @@ func _test_print_carry_attach() -> void:
 	_check(Game.printed_card_stale and Game.has_data_card(), "new notes mark the old snapshot as earlier data without deleting the reference")
 	_check(Game.printed_card == snapshot and Game.card_mount == "map", "pinned reference and its nested entries remain immutable while new notes are taken")
 	_check(Game.take_data_card() and Game.card_carried, "a pinned map reference can be picked up again")
-	Game.set_card_grid("777-888")
+	Game.set_target_grid("777-888")
 	_check(Game.attach_data_card("radio") and Game.card_inserted and Game.card_mount == "radio", "the same data card can be clipped to the radio")
-	_check(str(Game.card.grid) == "777-888" and is_equal_approx(Game.radio.freq, original_tuning), "attaching a reference never fills the manual grid or tunes the set")
+	_check(str(Game.target_order.grid) == "777-888" and is_equal_approx(Game.radio.freq, original_tuning), "attaching a reference never fills the manual grid or tunes the set")
 	_check(int(Game.printed_card.serial) == serial, "moving the data card retains its physical serial")
 	_check(Game.take_data_card() and not Game.card_inserted and not Game.attach_data_card("invalid"), "a radio reference can be taken but cannot be attached to an unknown mount")
 	_check(Game.attach_data_card("map"), "a reference card can return to the plotting board")
-	_check(Game.print_strike_card() and int(Game.printed_card.serial) > serial and Game.card_mount == "printer", "reprinting creates a fresh data card in the output tray")
+	_check(Game.print_reference_card() and int(Game.printed_card.serial) > serial and Game.card_mount == "printer", "reprinting creates a fresh data card in the output tray")
 	_check(Game.reference_cards.size() == 2 and str(Game.get_data_card(serial).mount) == "map" and Game.get_data_card(serial).snapshot == snapshot, "reprinting preserves the earlier mounted physical reference")
-	_check(str(Game.printed_card.grid) == "240-110" and str(Game.card.grid) == "777-888", "reference printing prefers the recorded map grid over separately entered radio digits")
+	_check(str(Game.printed_card.grid) == "240-110" and str(Game.target_order.grid) == "777-888", "reference printing prefers the recorded map grid over separately entered radio digits")
 	var plot_id := int(Game.recorded_entries[0].id)
 	Game.remove_recorded_entry(plot_id)
-	_check(not Game.notepad.has("grid") and str(Game.card.grid) == "777-888", "removing an old map observation preserves a separately entered manual radio grid")
+	_check(not Game.notepad.has("grid") and str(Game.target_order.grid) == "777-888", "removing an old map observation preserves a separately entered manual radio grid")
 
 
 func _test_precise_attack_heading() -> void:
 	_start()
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
-	Game.print_strike_card()
+	Game.print_reference_card()
 	Game.take_data_card()
 	Game.attach_data_card("radio")
 	var reference_heading := int(Game.printed_card.heading)
 	Game.set_attack_heading(27.0)
-	_check(int(Game.card.heading) == 27, "attack heading supports one-degree settings between old compass sectors")
+	_check(int(Game.target_order.heading) == 27, "attack heading supports one-degree settings between old compass sectors")
 	Game.set_attack_heading(387.4)
-	_check(int(Game.card.heading) == 27, "attack heading wraps and rounds to a whole degree")
+	_check(int(Game.target_order.heading) == 27, "attack heading wraps and rounds to a whole degree")
 	Game.set_attack_heading(-1.0)
-	_check(int(Game.card.heading) == 359, "negative fine heading wraps through north")
+	_check(int(Game.target_order.heading) == 359, "negative fine heading wraps through north")
 	Game.set_attack_heading(359.7)
-	_check(int(Game.card.heading) == 0, "rounding through north produces000 rather than360")
+	_check(int(Game.target_order.heading) == 0, "rounding through north produces000 rather than360")
 	Game.set_attack_heading(INF)
-	_check(int(Game.card.heading) == 0, "non-finite heading input is ignored")
+	_check(int(Game.target_order.heading) == 0, "non-finite heading input is ignored")
 	Game.set_attack_heading(127.0)
-	Game.set_card_grid("251-152")
+	Game.set_target_grid("251-152")
 	_warm_air_set()
-	_check(Game.radio.transmit_card(), "fine attack headings transmit without a card-derived heading")
-	_check(int(Game.radio.pending.heading) == 127, "pending instructions preserve a precise manual attack heading")
+	_check(Game.radio.transmit_target(), "fine attack headings transmit without a card-derived heading")
+	var call := Game.radio.current_conversation()
+	_check(int(call.pending.heading) == 127, "pending instructions preserve a precise manual attack heading")
 	Game.set_attack_heading(128.0)
-	_check(int(Game.card.heading) == 128 and int(Game.radio.pending.heading) == 127, "turning the fine wheel after transmission cannot rewrite pending instructions")
+	_check(int(Game.target_order.heading) == 128 and int(call.pending.heading) == 127, "turning the fine wheel after transmission cannot rewrite pending instructions")
 	_check(int(Game.printed_card.heading) == reference_heading and Game.card_inserted, "heading wheels never rewrite or remove an optional physical reference")
-	_check(Strike.dir_from_bearing(float(Game.radio.pending.heading)).distance_to(Vector2(sin(deg_to_rad(127.0)), cos(deg_to_rad(127.0)))) < 0.0001, "strike geometry uses the precise attack angle")
+	_check(Strike.dir_from_bearing(float(call.pending.heading)).distance_to(Vector2(sin(deg_to_rad(127.0)), cos(deg_to_rad(127.0)))) < 0.0001, "strike geometry uses the precise attack angle")
 
 
 func _test_optional_reference_at_radio() -> void:
@@ -198,27 +199,26 @@ func _test_optional_reference_at_radio() -> void:
 	var radio: Radio = Game.radio
 	_warm_air_set()
 	_check(radio.transmit_problem().contains("grid"), "a manual target grid is required even when no reference card exists")
-	Game.set_card_grid("garbage")
+	Game.set_target_grid("garbage")
 	_check(radio.transmit_problem().contains("valid target grid"), "malformed manual grids are rejected")
 	for invalid_grid in ["abc-def", "+12-152", "251-+12", "1000-001", "251152"]:
 		_check(not Game.is_valid_grid(invalid_grid), "manual grid rejects invalid syntax: " + invalid_grid)
 	_check(Game.is_valid_grid("001-002"), "manual grids retain their required leading zeros")
-	Game.set_card_grid("251-152")
-	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "a live tuned AIR net selects its flight without a separate selector")
+	Game.set_target_grid("251-152")
+	_check(radio.contact_flight() == "dive_bomber", "a live tuned AIR net selects its flight without a separate selector")
 	_check(Game.printed_card.is_empty() and Game.notepad.is_empty() and radio.transmit_problem() == "", "manual radio operation works without printed cards or handboard notes")
-	Game.card.flight = "fighter"  # The former selector cannot override channel contact.
-	_check(radio.transmit_card() and str(radio.pending.flight) == "dive_bomber" and str(radio.pending.grid) == "251-152" and int(radio.pending.card_serial) == 0, "a card-free call snapshots manual target settings and the actually contacted flight")
+	_check(radio.transmit_target() and str(radio.current_conversation().pending.flight) == "dive_bomber" and str(radio.current_conversation().pending.grid) == "251-152", "a card-free call snapshots manual target settings and the actually contacted flight")
 	_start()
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
 	Game.note_frequency(251.5, "UHF", "AM")
-	Game.print_strike_card()
+	Game.print_reference_card()
 	Game.take_data_card()
 	Game.attach_data_card("radio")
 	var reference_grid := str(Game.printed_card.grid)
-	Game.set_card_grid("235-149")
+	Game.set_target_grid("235-149")
 	_warm_air_set()
 	_check(radio.transmit_problem() == "", "an optional reference with an incorrect AIR frequency does not gate actual tuned contact")
-	_check(radio.transmit_card() and str(radio.pending.grid) == "235-149" and str(radio.pending.grid) != reference_grid, "the transmitted grid comes from the manual operating draft, never from an attached reference")
+	_check(radio.transmit_target() and str(radio.current_conversation().pending.grid) == "235-149" and str(radio.current_conversation().pending.grid) != reference_grid, "the transmitted grid comes from the manual operating draft, never from an attached reference")
 
 
 func _test_set_memory_and_power() -> void:
@@ -307,26 +307,27 @@ func _test_randomized_air_nets() -> void:
 func _test_equivalent_pending_memory() -> void:
 	_start()
 	_warm_air_set()
-	Game.set_card_grid("251-152")
+	Game.set_target_grid("251-152")
 	var radio: Radio = Game.radio
-	_check(radio.transmit_card(), "R1 can call its programmed aircraft")
-	var sent := radio.pending.duplicate(true)
+	_check(radio.transmit_target(), "R1 can call its programmed aircraft")
+	var call := radio.current_conversation()
+	var sent: Dictionary = call.pending.duplicate(true)
 	radio.select_radio("R2")
 	radio.set_type(str(sent.radio_set))
 	radio.set_mode(str(sent.mode))
 	radio.freq = float(sent.frequency)
 	Game.tick(Radio.SEND_TIME + 0.1)
-	_check(str(radio.pending.radio_id) == "R1" and str(radio.pending.heard_grid) != "", "pending snapshot retains its originating memory while equivalent R2 receives the same net")
-	radio.pending.heard_grid = radio.pending.grid
+	_check(str(call.pending.radio_id) == "R1" and str(call.pending.heard_grid) != "", "pending snapshot retains its originating memory while equivalent R2 receives the same net")
+	call.pending.heard_grid = call.pending.grid
 	radio.confirm_readback()
-	_check(radio.phase == Radio.Phase.INBOUND and radio.active_radio == "R2", "an equivalently tuned memory can acknowledge the aircraft")
+	_check(call.phase == Radio.Phase.INBOUND and radio.active_radio == "R2", "an equivalently tuned memory can acknowledge the aircraft")
 
 
 func _test_contact_gates() -> void:
 	_start()
 	_prepare_card()
 	var radio: Radio = Game.radio
-	radio.freq = radio.target_freq
+	radio.freq = float(radio.air_nets[0].frequency)
 	_check(radio.transmit_problem().contains("Station power"), "main station power is required for transmission")
 	radio.toggle_generator()
 	_check(radio.transmit_problem().contains("warming"), "cold valves block contact")
@@ -342,11 +343,11 @@ func _test_contact_gates() -> void:
 	radio.freq = float(Game.mission.ground_frequency)
 	_check(radio.signal_strength() > 0.9 and radio.transmit_problem().contains("type"), "an audible ground net does not select an aircraft")
 	radio.select_radio("R1")
-	radio.freq = radio.target_freq + (-0.025 if radio.target_freq > 151.95 else 0.025)
+	radio.freq = float(radio.air_nets[0].frequency) + (-0.025 if float(radio.air_nets[0].frequency) > 151.95 else 0.025)
 	_check(radio.transmit_problem().contains("Tune"), "an adjacent channel is not accepted as exact AIR contact")
 	radio.freq = 114.0
 	_check(radio.transmit_problem().contains("receive-only"), "VHF navigation channels cannot transmit")
-	radio.freq = radio.target_freq
+	radio.freq = float(radio.air_nets[0].frequency)
 	_check(radio.transmit_problem() == "", "correct attached card, power, warm-up, set, mode and channel permit the call")
 	_start()
 	_prepare_card("UHF", 251.5, "AM")
@@ -367,7 +368,7 @@ func _test_supported_air_nets() -> void:
 		_start()
 		var radio: Radio = Game.radio
 		# Exercise the public mission-configuration API without adding forced HF missions.
-		radio.reset(float(test_case[1]), str(test_case[0]), str(test_case[2]), 47.3, 0.0005 if test_case[0] == "HF" else 0.0125)
+		radio.reset([{"flight": str(Game.flights_left[0]), "frequency": float(test_case[1]), "set_id": str(test_case[0]), "mode": str(test_case[2])}], 47.3, 0.0005 if test_case[0] == "HF" else 0.0125)
 		_prepare_card(str(test_case[0]), float(test_case[1]), str(test_case[2]))
 		_warm_air_set()
 		_check(radio.transmit_problem() == "", "%s can carry an appropriately configured AIR net" % str(test_case[0]))
@@ -387,39 +388,40 @@ func _test_frequency_selects_flight() -> void:
 	_start()
 	_warm_air_set()
 	var radio: Radio = Game.radio
-	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "the first randomized AIR channel contacts Anvil")
+	_check(radio.contact_flight() == "dive_bomber", "the first randomized AIR channel contacts Anvil")
 	var second_net: Dictionary = Game.mission.air_nets[1]
 	radio.select_radio("R2")
 	radio.set_type(str(second_net.set_id))
 	radio.set_mode(str(second_net.mode))
 	radio.freq = float(second_net.frequency)
-	_check(radio.contact_flight() == "fighter" and str(Game.card.flight) == "fighter", "turning to Magpie's channel selects the fighter")
+	_check(radio.contact_flight() == "fighter", "turning to Magpie's channel selects the fighter")
 	_check(str(radio.contact_data().callsign) == "Magpie" and radio.signal_strength() > 0.99, "contact readout exposes the tuned callsign and strong signal")
-	Game.set_card_grid("251-152")
-	_check(radio.transmit_card(), "a second listed aircraft can be called by tuning its net")
-	var sent := radio.pending.duplicate(true)
+	Game.set_target_grid("251-152")
+	_check(radio.transmit_target(), "a second listed aircraft can be called by tuning its net")
+	var call := radio.current_conversation()
+	var sent: Dictionary = call.pending.duplicate(true)
 	radio.select_radio("R1")
-	_check(is_equal_approx(radio.freq, radio.target_freq) and is_equal_approx(float(radio.sets.R2.frequency), float(sent.frequency)), "two VHF memories independently retain Anvil and Magpie")
-	_check(radio.contact_flight() == "dive_bomber" and str(radio.pending.flight) == "fighter", "tuning another live flight during a call does not change pending aircraft")
+	_check(is_equal_approx(radio.freq, float(radio.air_nets[0].frequency)) and is_equal_approx(float(radio.sets.R2.frequency), float(sent.frequency)), "two VHF memories independently retain Anvil and Magpie")
+	_check(radio.contact_flight() == "dive_bomber" and str(call.pending.flight) == "fighter", "tuning another live flight during a call does not change pending aircraft")
 	Game.tick(Radio.SEND_TIME + 0.1)
-	_check(radio.phase == Radio.Phase.READBACK and str(radio.pending.heard_grid) == "", "another live AIR channel cannot receive the pending flight's readback")
+	_check(call.phase == Radio.Phase.READBACK and str(call.pending.heard_grid) == "", "another live AIR channel cannot receive the pending flight's readback")
 	radio.confirm_readback()
-	_check(Game.flights_left.has("fighter") and radio.phase == Radio.Phase.READBACK, "confirming on another aircraft's channel cannot consume the pending flight")
+	_check(Game.flights_left.has("fighter") and call.phase == Radio.Phase.READBACK, "confirming on another aircraft's channel cannot consume the pending flight")
 	radio.select_radio("R2")
 	Game.tick(0.1)
-	_check(str(radio.pending.heard_grid) != "", "returning to the frozen pending channel restores readback")
-	radio.pending.heard_grid = radio.pending.grid
+	_check(str(call.pending.heard_grid) != "", "returning to the frozen pending channel restores readback")
+	call.pending.heard_grid = call.pending.grid
 	radio.confirm_readback()
-	_check(radio.phase == Radio.Phase.INBOUND and not Game.flights_left.has("fighter"), "the contacted fighter alone is dispatched")
+	_check(call.phase == Radio.Phase.INBOUND and not Game.flights_left.has("fighter"), "the contacted fighter alone is dispatched")
 	_check(radio.contact_flight() == "fighter" and radio.signal_strength() > 0.99, "a dispatched aircraft stays in radio contact even after removal from available flights")
 	radio.select_radio("R1")
 	radio.abort()
-	_check(radio.phase == Radio.Phase.INBOUND and str(radio.pending.flight) == "fighter", "a different live AIR net cannot abort the pending aircraft")
+	_check(call.phase == Radio.Phase.INBOUND and str(call.pending.flight) == "fighter", "a different live AIR net cannot abort the pending aircraft")
 	radio.select_radio("R2")
 	radio.abort()
-	_check(radio.phase == Radio.Phase.IDLE and radio.pending.is_empty() and radio.contact_flight() == "", "after that fighter returns home its exhausted channel no longer offers contact")
+	_check(not radio.has_active_calls() and radio.contact_flight() == "", "after that fighter returns home its exhausted channel no longer offers contact")
 	radio.select_radio("R1")
-	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "the remaining aircraft's channel is still available")
+	_check(radio.contact_flight() == "dive_bomber", "the remaining aircraft's channel is still available")
 	_start(2)
 	_warm_air_set()
 	_check(radio.contact_flight() == "fighter", "duplicate fighter sorties share their listed callsign channel")
@@ -433,26 +435,27 @@ func _test_frequency_selects_flight() -> void:
 
 func _test_readback_and_release_are_separate() -> void:
 	_start()
-	Game.set_card_grid("251-152")
+	Game.set_target_grid("251-152")
 	_warm_air_set()
 	var radio: Radio = Game.radio
-	_check(radio.transmit_card(), "a manual grid call starts the readback procedure")
+	_check(radio.transmit_target(), "a manual grid call starts the readback procedure")
 	Game.tick(Radio.SEND_TIME + 0.1)
-	radio.pending.heard_grid = radio.pending.grid
+	var call := radio.current_conversation()
+	call.pending.heard_grid = call.pending.grid
 	radio.confirm_readback()
-	_check(radio.phase == Radio.Phase.INBOUND and not radio.cleared and Game.last_impacts.is_empty(), "READBACK CORRECT dispatches the flight without authorizing weapon release")
+	_check(call.phase == Radio.Phase.INBOUND and not call.cleared and Game.last_impacts.is_empty(), "READBACK CORRECT dispatches the flight without authorizing weapon release")
 	var guard := 0
-	while radio.phase == Radio.Phase.INBOUND and guard < 200:
+	while call.phase == Radio.Phase.INBOUND and guard < 200:
 		Game.tick(0.5)
 		guard += 1
-	_check(radio.phase == Radio.Phase.RUN_IN and not radio.cleared, "the run-in still requires a separate clearance")
+	_check(call.phase == Radio.Phase.RUN_IN and not call.cleared, "the run-in still requires a separate clearance")
 	radio.confirm_readback()
-	_check(not radio.cleared, "the readback acknowledgement control cannot issue clearance")
+	_check(not call.cleared, "the readback acknowledgement control cannot issue clearance")
 	radio.clear_hot()
-	_check(radio.cleared and Game.last_impacts.is_empty(), "CLEARED HOT authorizes the pending release without a redundant confirmation")
+	_check(call.cleared and Game.last_impacts.is_empty(), "CLEARED HOT authorizes the pending release without a redundant confirmation")
 	radio.abort()
 	Game.tick(Radio.RUN_IN_TIME + 1.0)
-	_check(radio.phase == Radio.Phase.IDLE and radio.pending.is_empty() and Game.last_impacts.is_empty(), "ABORT remains effective after clearance until weapons are actually released")
+	_check(not radio.has_active_calls() and Game.last_impacts.is_empty(), "ABORT remains effective after clearance until weapons are actually released")
 
 
 func _test_contact_loss_preserves_flight() -> void:
@@ -461,48 +464,49 @@ func _test_contact_loss_preserves_flight() -> void:
 	_warm_air_set()
 	var radio: Radio = Game.radio
 	Game.rng.seed = 1
-	_check(radio.transmit_card(), "valid prepared procedure starts a real call")
-	var sent := radio.pending.duplicate(true)
+	_check(radio.transmit_target(), "valid prepared procedure starts a real call")
+	var call := radio.current_conversation()
+	var sent: Dictionary = call.pending.duplicate(true)
 	radio.select_radio("R4")
 	radio.freq = float(Game.mission.ground_frequency)
 	Game.tick(Radio.SEND_TIME + 0.1)
-	_check(radio.phase == Radio.Phase.READBACK and str(radio.pending.heard_grid) == "", "off-net pilot readback waits until it can be received")
+	_check(call.phase == Radio.Phase.READBACK and str(call.pending.heard_grid) == "", "off-net pilot readback waits until it can be received")
 	radio.confirm_readback()
-	_check(radio.phase == Radio.Phase.READBACK and Game.flights_left.has(sent.flight), "off-net confirmation neither dispatches nor consumes the flight")
+	_check(call.phase == Radio.Phase.READBACK and Game.flights_left.has(sent.flight), "off-net confirmation neither dispatches nor consumes the flight")
 	Game.note_bearing(40.0)
-	Game.set_card_grid("235-149")
+	Game.set_target_grid("235-149")
 	_check(Game.card_inserted and Game.printed_card_stale and not Game.printed_card.is_empty(), "changed notes retain the attached physical reference with earlier readings")
-	_check(str(radio.pending.grid) == str(sent.grid) and int(radio.pending.heading) == int(sent.heading) and is_equal_approx(float(radio.pending.frequency), float(sent.frequency)), "editing the draft does not rewrite already-transmitted instructions")
+	_check(str(call.pending.grid) == str(sent.grid) and int(call.pending.heading) == int(sent.heading) and is_equal_approx(float(call.pending.frequency), float(sent.frequency)), "editing the draft does not rewrite already-transmitted instructions")
 	_check(Game.take_data_card() and Game.attach_data_card("map"), "the operator can move the optional reference during a pending call")
-	_check(Game.print_strike_card() and Game.card_mount == "printer", "the operator can print another snapshot while the pilot is waiting")
-	_check(int(radio.pending.card_serial) == int(sent.card_serial) and str(radio.pending.grid) == str(sent.grid), "moving and replacing references does not alter the pending call's original serial or instructions")
+	_check(Game.print_reference_card() and Game.card_mount == "printer", "the operator can print another snapshot while the pilot is waiting")
+	_check(str(call.pending.grid) == str(sent.grid) and int(call.pending.heading) == int(sent.heading), "moving and replacing references does not alter the transmitted target instructions")
 	radio.select_radio("R1")
 	Game.tick(0.1)
-	_check(str(radio.pending.heard_grid) != "", "returning to the retained AIR channel recovers the waiting readback")
-	radio.pending.heard_grid = radio.pending.grid  # This test confirms a deliberately checked readback.
+	_check(str(call.pending.heard_grid) != "", "returning to the retained AIR channel recovers the waiting readback")
+	call.pending.heard_grid = call.pending.grid  # This test confirms a deliberately checked readback.
 	radio.confirm_readback()
-	_check(radio.phase == Radio.Phase.INBOUND and not Game.flights_left.has(sent.flight), "confirmed call dispatches exactly that pending flight")
+	_check(call.phase == Radio.Phase.INBOUND and not Game.flights_left.has(sent.flight), "confirmed call dispatches exactly that pending flight")
 	radio.toggle_generator()
-	var previous_timer := radio.timer
+	var previous_timer := float(call.timer)
 	Game.tick(1.0)
-	_check(radio.phase == Radio.Phase.INBOUND and radio.timer < previous_timer and not radio.pending.is_empty(), "generator loss does not delete or freeze an aircraft already inbound")
+	_check(call.phase == Radio.Phase.INBOUND and call.timer < previous_timer and not call.pending.is_empty(), "generator loss does not delete or freeze an aircraft already inbound")
 	radio.toggle_generator()
 	Game.tick(Radio.WARM_TIME + 0.25)
 	radio.select_radio("R3")
 	var guard := 0
-	while radio.phase == Radio.Phase.INBOUND and guard < 200:
+	while call.phase == Radio.Phase.INBOUND and guard < 200:
 		Game.tick(0.5)
 		guard += 1
-	_check(radio.phase == Radio.Phase.RUN_IN, "inbound aircraft reaches its run-in even while another set is selected")
+	_check(call.phase == Radio.Phase.RUN_IN, "inbound aircraft reaches its run-in even while another set is selected")
 	radio.clear_hot()
-	_check(not radio.cleared and not radio.pending.is_empty(), "off-net clearance is refused without erasing pending instructions")
+	_check(not call.cleared and not call.pending.is_empty(), "off-net clearance is refused without erasing pending instructions")
 	radio.select_radio("R1")
 	radio.clear_hot()
-	_check(radio.cleared, "restored AIR contact permits clearance during the window")
+	_check(call.cleared, "restored AIR contact permits clearance during the window")
 	radio.select_radio("R5")
-	Game.tick(radio.timer + 0.1)
-	_check(radio.phase == Radio.Phase.IDLE and Game.last_impacts.size() == 1, "previously cleared aircraft delivers its strike after the operator changes nets")
+	Game.tick(call.timer + 0.1)
+	_check(not radio.has_active_calls() and Game.last_impacts.size() == 1, "previously cleared aircraft delivers its strike after the operator changes nets")
 	_start(2)
 	_check(Game.notepad.is_empty() and Game.field_notes_text == "" and Game.printed_card.is_empty(), "new missions clear manual notes and printed paper")
-	_check(not Game.card_carried and not Game.card_inserted and Game.card_mount == "" and radio.pending.is_empty(), "new missions clear carry, attachment and pending call state")
+	_check(not Game.card_carried and not Game.card_inserted and Game.card_mount == "" and not radio.has_active_calls(), "new missions clear carry, attachment and pending call state")
 	_check(Game.recorded_entries.is_empty(), "new missions clear recorded observation history")

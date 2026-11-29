@@ -42,7 +42,7 @@ func _capture() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	tree.root.add_child(main)
 	await tree.process_frame
-	main.start_mission(0)
+	TestSession.start(0, main)
 	main.set_mode("walk")
 	Game.paused = true
 	main.player.active = false
@@ -58,14 +58,15 @@ func _capture() -> void:
 	for view_name: String in VIEWS:
 		var view: Array = VIEWS[view_name]
 		if view.size() > 3:
-			main.start_mission(view[3])
+			TestSession.start(view[3], main)
 			Game.paused = true
 			main.player.active = false
 			main.hud.hide()
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			camera.make_current()
 		if view_name == "aircraft":
-			var aircraft: Node3D = main.valley.get("_plane")
+			Game.aircraft_run_started.emit("art-aircraft", "fighter", Vector2.ZERO, 0.0, 2.0)
+			var aircraft: Node3D = (main.valley.get("_planes") as Dictionary)["art-aircraft"].model
 			aircraft.position = Vector3(0, 40, 0)
 			aircraft.rotation = Vector3.ZERO
 			aircraft.show()

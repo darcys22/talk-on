@@ -14,18 +14,20 @@ var _effects: Node3D
 var _ground_marks: Node3D
 var _airborne_effects: Node3D
 var _unit_nodes: Dictionary = {}
-var _plane: Node3D
-var _plane_dir := Vector3.ZERO
-var _plane_time := 0.0
-var _plane_total := 0.0
 var _planes: Dictionary = {}
+var _scenery: Node3D
+var environment_revision := 0
+var _terrain: Dictionary = {}
+var _terrain_heading := 0.0
+var _roads: Array[Dictionary] = []
+var _river_n := 1200.0
+var _river_half_width := 20.0
+var _palette: Array[Color] = []
+var _environment_signature := 0
 
 
 func _ready() -> void:
-	_build_ground()
-	_build_landmarks()
-	# Scenery never moves; units, aircraft and strike effects stay separate.
-	StaticBatch.merge(self)
+	rebuild_environment()
 	_units = Node3D.new()
 	add_child(_units)
 	_effects = Node3D.new()
@@ -37,23 +39,52 @@ func _ready() -> void:
 	_airborne_effects = Node3D.new()
 	_airborne_effects.name = "AirborneEffects"
 	_effects.add_child(_airborne_effects)
-	_build_plane()
 	Game.mission_started.connect(_on_mission_started)
 	Game.objectives_changed.connect(_refresh_units)
 	Game.unit_destroyed.connect(_on_unit_destroyed)
 	Game.impacts.connect(_on_impacts)
-	Game.aircraft_run.connect(_on_aircraft_run)
 	Game.aircraft_run_started.connect(_on_aircraft_run_started)
 	Game.aircraft_run_cancelled.connect(_on_aircraft_run_cancelled)
-	Game.mission_ended.connect(_on_mission_ended)
+	Game.session_stopped.connect(_on_session_stopped)
+	Game.post_changed.connect(func(_id: String) -> void: rebuild_environment())
+
+
+func rebuild_environment() -> void:
+	_environment_signature = hash([Game.valley, Game.landmarks])
+	if _scenery != null:
+		remove_child(_scenery)
+		_scenery.queue_free()
+	_scenery = Node3D.new()
+	_scenery.name = "PostScenery"
+	add_child(_scenery)
+	_terrain = Game.valley.get("terrain", {})
+	_terrain_heading = float(_terrain.get("heading_degrees", 0.0))
+	var river_from: Array = Game.valley.get("river_from", [-6000.0, Game.valley.get("river_n", 1200.0)])
+	var river_to: Array = Game.valley.get("river_to", [6000.0, Game.valley.get("river_n", 1200.0)])
+	var a := Vector2(float(river_from[0]), float(river_from[1])).rotated(deg_to_rad(_terrain_heading))
+	var b := Vector2(float(river_to[0]), float(river_to[1])).rotated(deg_to_rad(_terrain_heading))
+	_river_n = (a.y + b.y) * 0.5
+	_river_half_width = maxf(float(_terrain.get("river_width", 40.0)), 0.0) * 0.5
+	_roads.clear()
+	for road: Dictionary in Game.valley.get("roads", []):
+		_roads.append({"from": Vector2(float(road.from[0]), float(road.from[1])).rotated(deg_to_rad(_terrain_heading)),
+			"to": Vector2(float(road.to[0]), float(road.to[1])).rotated(deg_to_rad(_terrain_heading))})
+	_palette.clear()
+	for color: String in _terrain.get("palette", ["66704a", "75754f", "5c6947", "7d734f", "546347"]):
+		_palette.append(Color(color))
+	if _palette.is_empty(): _palette.append(GROUND)
+	_build_ground()
+	_build_landmarks()
+	# Rebuild fixed scenery only; never bake units, aircraft or strike effects.
+	StaticBatch.merge(_scenery)
+	environment_revision += 1
+
+
+func _terrain_world(at: Vector2) -> Vector3:
+	return Game.world_of(at.rotated(-deg_to_rad(_terrain_heading)))
 
 
 func _process(delta: float) -> void:
-	if _plane.visible:
-		_plane_time += delta
-		_plane.position += _plane_dir * 150.0 * delta
-		if _plane_time > _plane_total + 14.0:
-			_plane.visible = false
 	for call_id: String in _planes.keys():
 		var flight: Dictionary = _planes[call_id]
 		flight.elapsed += delta
@@ -80,13 +111,13 @@ func _build_ground() -> void:
 		for stripe in 3:
 			var line := north - 170.0 + stripe * 165.0
 			north_lines.append_array([line - 0.75, line + 0.75])
-	var river_n := float(Game.valley.get("river_n", 1200.0))
-	for edge: float in [-30.0, -20.5, -20.0, -19.0, -17.5, 17.5, 19.0, 20.0, 20.5, 30.0]:
-		north_lines.append(river_n + edge)
-	for stripe in 5:
-		var line := river_n - 15.0 + stripe * 7.0
-		north_lines.append_array([line - 0.25, line + 0.25])
-	for road: Dictionary in Game.valley.get("roads", []):
+	if _river_half_width > 0.0:
+		for edge: float in [-_river_half_width - 10.0, -_river_half_width - 0.5, -_river_half_width, -_river_half_width + 1.0, -_river_half_width + 2.5, _river_half_width - 2.5, _river_half_width - 1.0, _river_half_width, _river_half_width + 0.5, _river_half_width + 10.0]:
+			north_lines.append(_river_n + edge)
+		for stripe in 5:
+			var line := _river_n + lerpf(-_river_half_width * 0.75, _river_half_width * 0.75, stripe / 4.0)
+			north_lines.append_array([line - 0.25, line + 0.25])
+	for road: Dictionary in _roads:
 		var a := Vector2(float(road.from[0]), float(road.from[1]))
 		var b := Vector2(float(road.to[0]), float(road.to[1]))
 		if absf(a.x - b.x) < 0.01:
@@ -116,7 +147,7 @@ func _build_ground() -> void:
 			for point: Vector2 in [Vector2(x0, n0), Vector2(x0, n1), Vector2(x1, n1), Vector2(x0, n0), Vector2(x1, n1), Vector2(x1, n0)]:
 				surface.set_normal(Vector3.UP)
 				surface.set_color(tint)
-				surface.add_vertex(Game.world_of(point))
+				surface.add_vertex(_terrain_world(point))
 	var terrain := MeshInstance3D.new()
 	terrain.name = "ContiguousValleyTerrain"
 	terrain.mesh = surface.commit()
@@ -124,18 +155,21 @@ func _build_ground() -> void:
 	ground_material.vertex_color_use_as_albedo = true
 	ground_material.roughness = 1.0
 	terrain.material_override = ground_material
-	add_child(terrain)
+	_scenery.add_child(terrain)
 	# Finished Blender-authored folded terrain is beyond every mission target.
 	var ridge := ImportedAssets.make("valley_ridge")
 	ridge.name = "AuthoredOuterValleyRidge"
-	ridge.position = Game.world_of(Vector2(0, 3400))
-	add_child(ridge)
+	ridge.position = _terrain_world(Vector2(0, float(_terrain.get("ridge_n", 3400.0))))
+	ridge.rotation.y = -deg_to_rad(_terrain_heading)
+	var ridge_scale: Array = _terrain.get("ridge_scale", [1.0, 1.0, 1.0])
+	ridge.scale = Vector3(float(ridge_scale[0]), float(ridge_scale[1]), float(ridge_scale[2]))
+	_scenery.add_child(ridge)
 
 
 func _terrain_color(at: Vector2) -> Color:
-	var tint := GROUND
-	var palette := [Color(0.40, 0.44, 0.29), Color(0.46, 0.46, 0.31), Color(0.36, 0.41, 0.28), Color(0.49, 0.45, 0.31), Color(0.33, 0.39, 0.27)]
+	var tint := Color(str(_terrain.get("ground_color", "5c6b47")))
 	for row in 5:
+		if not bool(_terrain.get("fields", true)): break
 		var north := 350.0 + row * 530.0
 		if absf(at.y - north) > 245.0:
 			continue
@@ -143,25 +177,24 @@ func _terrain_color(at: Vector2) -> Color:
 			var east := -1800.0 + col * 590.0
 			if absf(at.x - east) > 282.5:
 				continue
-			tint = palette[(row * 3 + col) % palette.size()]
+			tint = _palette[(row * 3 + col) % _palette.size()]
 			for stripe in 3:
 				if absf(at.y - (north - 170.0 + stripe * 165.0)) <= 0.75:
 					tint = tint.darkened(0.07)
 					break
 			break
 		break
-	var river_n := float(Game.valley.get("river_n", 1200.0))
-	var bank_distance := absf(at.y - river_n)
-	if bank_distance >= 20.0 and bank_distance <= 30.0:
-		tint = Color(0.43, 0.42, 0.31)
-	if bank_distance <= 19.0:
-		tint = Color(0.24, 0.38, 0.42)
+	var bank_distance := absf(at.y - _river_n)
+	if _river_half_width > 0.0 and bank_distance >= _river_half_width and bank_distance <= _river_half_width + 10.0:
+		tint = Color(str(_terrain.get("bank_color", "6e6b4f")))
+	if _river_half_width > 0.0 and bank_distance <= _river_half_width - 1.0:
+		tint = Color(str(_terrain.get("water_color", "3d616b")))
 		for stripe in 5:
-			if absf(at.y - (river_n - 15.0 + stripe * 7.0)) <= 0.25:
-				tint = Color(0.35, 0.46, 0.47)
-	if bank_distance >= 17.5 and bank_distance <= 20.5:
-		tint = Color(0.28, 0.34, 0.28)
-	for road: Dictionary in Game.valley.get("roads", []):
+			var line := _river_n + lerpf(-_river_half_width * 0.75, _river_half_width * 0.75, stripe / 4.0)
+			if absf(at.y - line) <= 0.25: tint = tint.lightened(0.12)
+	if _river_half_width > 0.0 and bank_distance >= _river_half_width - 2.5 and bank_distance <= _river_half_width + 0.5:
+		tint = Color(str(_terrain.get("bank_color", "475747")))
+	for road: Dictionary in _roads:
 		var a := Vector2(float(road.from[0]), float(road.from[1]))
 		var b := Vector2(float(road.to[0]), float(road.to[1]))
 		var direction := b - a
@@ -184,7 +217,7 @@ func _terrain_color(at: Vector2) -> Color:
 func _build_landmarks() -> void:
 	var landmarks := Node3D.new()
 	landmarks.name = "Landmarks"
-	add_child(landmarks)
+	_scenery.add_child(landmarks)
 	for lm: Dictionary in Game.landmarks:
 		var en := Vector2(float(lm.x), float(lm.n))
 		var node: Node3D
@@ -192,21 +225,26 @@ func _build_landmarks() -> void:
 			node = ValleyAssets.wood()
 		else:
 			node = ValleyAssets.landmark(str(lm.type))
+		if str(lm.type) == "bridge":
+			node.scale.z = maxf((_river_half_width * 2.0 + 16.0) / 56.0, 1.0)
 		node.position = Game.world_of(en)
+		node.rotation.y = -deg_to_rad(float(lm.get("heading_degrees", _terrain_heading)))
+		node.set_meta("landmark_name", str(lm.name))
 		landmarks.add_child(node)
 	# Authored oak gates and mossy boundary stones add foreground parallax.
 	# Their 1.7m height at230/370m cannot hide distant mission targets.
 	for side: float in [-1.0, 1.0]:
 		for north: float in [230.0, 370.0]:
 			var gate := ImportedAssets.make("field_gate")
-			gate.position = Game.world_of(Vector2(side * 10.0, north))
-			gate.rotation.y = PI * 0.5
+			gate.position = _terrain_world(Vector2(side * 10.0, north))
+			gate.rotation.y = PI * 0.5 - deg_to_rad(_terrain_heading)
 			landmarks.add_child(gate)
 
 
 # --- Units -----------------------------------------------------------------
 
-func _on_mission_started(_index: int) -> void:
+func _on_mission_started(_assignment: Dictionary) -> void:
+	if _environment_signature != hash([Game.valley, Game.landmarks]): rebuild_environment()
 	_clear_effects(_ground_marks)
 	_refresh_units()
 
@@ -216,7 +254,6 @@ func _refresh_units() -> void:
 		child.queue_free()
 	_clear_effects(_airborne_effects)
 	_unit_nodes.clear()
-	_plane.visible = false
 	_clear_planes()
 	for unit: Dictionary in Game.targets + Game.friendlies:
 		var node := _make_unit(unit)
@@ -273,22 +310,6 @@ func _fade_airborne(effect: MeshInstance3D, lifetime: float, rise: float, size: 
 	fade.chain().tween_callback(effect.queue_free)
 
 
-func _build_plane() -> void:
-	_plane = ValleyAssets.aircraft()
-	_plane.visible = false
-	add_child(_plane)
-
-
-func _on_aircraft_run(aim: Vector2, heading: float, duration: float) -> void:
-	var dir2 := Strike.dir_from_bearing(heading)
-	_plane_dir = Game.world_of(dir2)
-	_plane.position = Game.world_of(aim - dir2 * 150.0 * duration, 160.0)
-	_plane.rotation = Vector3(0.0, -deg_to_rad(heading), 0.0)
-	_plane_time = 0.0
-	_plane_total = duration
-	_plane.visible = true
-
-
 func _on_aircraft_run_started(call_id: String, flight_id: String, aim: Vector2, heading: float, duration: float) -> void:
 	_on_aircraft_run_cancelled(call_id)
 	var model := ValleyAssets.aircraft()
@@ -312,8 +333,7 @@ func _clear_planes() -> void:
 	for call_id: String in _planes.keys(): _on_aircraft_run_cancelled(call_id)
 
 
-func _on_mission_ended(_result: Dictionary) -> void:
-	_plane.visible = false
+func _on_session_stopped() -> void:
 	_clear_planes()
 
 

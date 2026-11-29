@@ -1,102 +1,94 @@
-# TALK-ON project requirements
+# Working on TALK-ON
 
-## Visual assets
+Read [README.md](README.md) for the player workflow,
+[docs/DESIGN.md](docs/DESIGN.md) for implemented game rules and direction,
+and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for code ownership and contracts.
+Keep these documents aligned with shipped behavior. The user wants a coherent,
+finished implementation for this scope, with duplicated and obsolete paths removed.
 
-The user requires finished, authored prop assets for visual changes. Build
-equipment in Blender, retain editable source, and import the resulting models.
-Include coherent construction, housings, fasteners, materials, wear, and readable
-instrument details. A single primitive or a temporary shape is not an acceptable
-test implementation or finished prop.
+## User requirements that constrain changes
 
-Interactive machinery must have actual independently moving model parts. Use
-real coarse and fine handwheels, levers, mechanical readouts and buttons. Paper
-maps and handwritten notes can use textures for their written content. A flat
-GUI panel must not replace a mechanical instrument.
+- Keep the pointer visible; hold right mouse and drag to look. Operate machinery
+  on the 3D objects. No E prompts, modal station screens or station teleport buttons.
+- Visual equipment changes require finished Blender-authored props, imported as
+  GLBs with editable source retained. Include construction, materials, fasteners,
+  wear and readable details. No single-primitive placeholder props, even for tests.
+  Machinery needs actual independently moving wheels, levers, drums and hands.
+  Paper ink, terrain and temporary strike effects can use their existing generated
+  rendering paths; do not replace a mechanical instrument with a GUI panel.
+- Inspect actual rendered scenes after visual changes, including 1440×900 and
+  960×600, moving parts, reach, occlusion, readability and clipping. Validate the
+  finished model, not a substitute primitive. Retain reproducible authoring tools.
+- The compass stays handheld. B opens binoculars directly along the current gaze;
+  B/V fully stows them. R carries/stows the rangefinder or enters/leaves a nearby
+  placed unit. P places and immediately views it, or picks it up. It works optically
+  only when placed. Leaving or using a distant tripod never moves the observer.
+- The rangefinder retains world aim and has its own magnetic bearing and range
+  windows. Q raises a worn watch with the same time-of-day clock as the wall clock.
+  Clicking instrument readings records snapshots on the handboard.
+- M raises a read-only held map. Plot on the physical 4.2 m drafting deck: drag rays,
+  circles or measured lines, adjust them and mark intersections. Side clamps tilt
+  the deck 15–55°; paper, marks and cards follow while the base stays upright.
+- Notes and free writing use the whole sheet and scroll together. Clicking a
+  visible radio-log row copies that exact row. Right-click erases individual notes
+  or cards; a right-drag across them still looks. Resting notes sit low on the right;
+  Tab raises them, including beside the radio and plotting table.
+- Reference cards are small, movable, optional snapshots. FIELD/RADIOS is a real
+  printer selector. Several cards coexist and can be moved/discarded independently.
+  They never fill or gate the manual target order. Do not add a card-required step.
+- The radio is one authored cabinet: large manual grid/heading and primary actions
+  on the front, tuning/type/signal/secondary audio controls on its right side.
+  R1–R5 selector is on the right; matching numbered lamps are on both faces.
+  Clicking an R-number notes its saved channel without selecting or changing it.
+  Use one MAIN POWER action. Keep pilot chatter and countdowns off the cabinet.
+- Each aircraft has its own call and run. Responses/confirmation/clearance/abort
+  require the correctly tuned channel; aliases of one flight are not more planes.
+  Other channels remain usable. Every lifecycle exit must release calls and runs.
+- The wall drill teaches machine operation from power through checked readback
+  and run-in clearance. The opening guide teaches the general mission. Radio-log
+  paper under the clock is the conversation/strike-progress display.
+- Stairs climb continuously to the roof; no floor/optic teleport. Floor heights,
+  roof shaft, authored treads and navigation must agree. Retain clear aisles at all
+  table angles. The stair sign belongs on the rail; tools stay clear of the vent.
+  The elevated windsock points downwind and clears its mast/hood when hanging.
+- The home screen is a country atlas: posts, mission lists, saved unlocks and a
+  generated-assignment section. Complete the three-lesson untimed tutorial first.
+  Fixed and generated posts must change the actual environment and orientation,
+  with a matching map and valid grids. Restart repeats the current seed.
+- Keep sound quiet, spatial and finite. Multiple runs share a fixed gain budget.
+  Explicitly stop one-shots/flybys; never regress to a sustained loud tail.
 
-Inspect the actual rendered game after visual changes. Check the moving parts,
-readability, depth, clipping, reachability and pointer interactions. Preserve the
-authoring source and reproducible asset build tools in the repository.
+## Architecture boundaries
 
-## Interaction direction
+- `Campaign` owns catalogs, prerequisites, deterministic bundles and local progress.
+  `Game.start_assignment` is the sole startup path. Install profile/geography/grid
+  origin before `mission_started(assignment_snapshot)`. Do not add an index launcher.
+- `Game` owns session/domain state. `session_stopped` handles completion, abandonment
+  and replacement cleanup. `mission_ended(result)` reports a finished assignment;
+  abandoning must not award progress. Menus return to the atlas after debrief.
+- `Radio` owns receiver memories and one conversations registry keyed by aircraft.
+  Query the current or explicitly named call; never add a shared fallback phase.
+  `target_order` is manual grid/heading, separate from notebook/reference cards.
+- `Tower` owns post-local room/navigation transforms and anchors. `Valley` renders
+  the installed geography. Keep EN/global north consistent through compass,
+  wind, map, orders and strike geometry. Use the shared transform helpers.
+- `Main` composes and routes input; controllers own their instruments. Use native
+  WorldSurface input on paper and actual authored hit anchors on mechanisms.
+  Preserve capture/release and foreground/deck occlusion.
+- `Sound` has one identified spatial-flight path. Do not retain parallel legacy
+  voices, timers, invented primary-aircraft state or fixture-only runtime adapters.
+- Tests use isolated Campaign profiles and `tests/support/test_session.gd` through the
+  production assignment path. Never write the user's progress or mute preferences
+  from tests. Test/tool helpers are excluded from game exports.
 
-The pointer stays visible; right-drag looks around. Equipment is operated in the
-world. The compass is handheld. Binoculars provide basic range references; the
-proper rangefinder is portable and can be carried, deployed on its tripod,
-rotated, picked up and moved. It has an integrated magnetic compass and shows
-both range and bearing when lowered; deployed aim stays fixed while the
-observer moves away. The handheld compass has a target sight and an optical
-bearing reading together. Printed cards are optional references and never
-gate or automatically fill radio controls.
+## Definition of done
 
-Binoculars open directly into their optical view with B. M raises a handheld
-reference map without moving the player or accepting plotting input. Measuring
-and writing belong to the physical plotting table; the handboard stays
-available beside it. Its sloped working deck must be readable and operable
-from normal standing eye height without moving the player to a special view.
-Plot by dragging directly on the chart: no typed bearing/range fields or
-dominant side panel. Small edge pencil choices are sufficient. B or V fully
-stows binoculars when leaving their optical view.
-
-Design the equipment around frequent work: one integrated cabinet with large
-grid digits on the front and handset/TRANSMIT, CLEARED HOT and ABORT vertically
-on its front right. Tuning, signal and secondary audio controls belong to its
-actual right side face, including the R1–R5 memory selector. Matching numbered
-lights on the front and side show the active radio. Clicking an R-number records
-that slot's saved channel and assigned callsign without selecting or tuning it.
-Use one clearly labelled MAIN POWER action.
-The radio face shows only physical instrument settings and manual inputs.
-Pilot messages, readbacks and strike progress belong exclusively to the wall
-radio log under the clock; never show a countdown or conversation on the radio.
-Players walk to stations. Do not expose buttons or shortcuts that teleport to
-the plotting table, transmission desk or tuning cabinet. The wall clock shows
-time of day and clicking its face records a time snapshot on the handboard.
-Q raises a worn, authored wristwatch with independent moving hands showing the
-same time of day. Clicking the dial records a time snapshot without changing gaze.
-The radio drill sheet teaches only machine operation, in order from power and
-channel selection through manual grid/heading, transmit, checked readback and
-run-in clearance. General mission instructions belong to the opening brief.
-Radio conversations and attack runs are independent per aircraft. Another
-channel remains usable while one call is active; aliases of one aircraft share
-one call. Replies, clearance and abort require the correct tuned channel.
-Timeouts, no-clearance returns, aborts and mission end release each call cleanly.
-Keep identified plane models and finite, quiet audio voices separate per run.
-Objectives cannot complete while another aircraft's call is unresolved.
-Plotting supports bearing rays, distance circles and point marks at their
-intersections. Printed frequency click targets must follow
-the actual visible text, including after order changes and line wrapping.
-
-R carries/stows a rangefinder or enters/leaves a nearby placed instrument.
-P places it and immediately enters its sight, or picks it up even while viewing.
-The rangefinder can only be used optically when placed. V only lowers binoculars.
-Small authored reference cards retain their printed snapshot and can be dragged
-freely around the handboard, map paper and radio front face. Use large, distinct
-reference figures rather than dense paragraphs; never fill or gate controls.
-The printer's physical FIELD/RADIOS selector prints separate field and saved-radio
-references. Multiple cards coexist and must be moved or discarded individually.
-Right-clicking a reference card discards only that card; right-dragging across
-it still looks around. Resting notes sit low in the bottom-right; Tab raises them.
-Clicking any displayed radio-log row copies that exact printed text into the
-handboard. Recorded rows and free writing share the full usable paper height
-and scroll together; attached cards must not interrupt typing elsewhere.
-
-The internal stairs lead continuously to the observation roof. Never move the
-observer between floors with a button, shortcut or optic. The roof deck, stair
-shaft, tread run and navigation heights must agree with the authored model.
-Tripods require a flat surface on the operator's level; they cannot sit over a
-stair shaft or be reached from another floor. The roof has a clear valley view;
-the downstairs windows are deliberately narrower.
-The flight climbs west along the front wall, with a clear east approach and a
-wide aisle before the plotting table. Keep the spanner rack clear of the vent.
-The drafting table's side clamps raise and lower its hinged deck from 15° to
-55°; paper, plotting marks and attached cards follow while the base stays upright.
-Its 4.2-metre deck holds a 3.8-metre map sheet, with walkable clearance at every
-tilt stop. The roof access sign is saddle-clamped to the stair rail. A stitched
-articulated windsock sits above the wind meters, points downwind and droops in calm.
-
-## Training
-
-The opening level is untimed, allows repeated practice sorties and cannot fail
-from exposure. Destroying each target group introduces a new lesson while
-preserving observer position, equipment settings, notes and plotting marks.
-Teach the next step without filling radio controls for the player. Operational
-assignments retain their time, sortie and exposure limits.
+Run the relevant meaningful tests during development, then the required full
+`tools/ci_check.sh` checks before publishing gameplay/architecture changes. Inspect
+actual renders for visual work, and verify the Web build when browser behavior
+matters. Do not write tests that merely restate an implementation. Update the
+README/design/architecture and authored anchor notes when their contracts change.
+Keep changes grouped by responsibility and remove unused code instead of leaving
+compatibility aliases. No new framework or abstraction without a concrete owner
+and use. Follow the user's current repository/publishing instructions; pushes to
+main run Windows/Linux/Web builds and Pages deployment.

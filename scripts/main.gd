@@ -34,7 +34,9 @@ func _ready() -> void:
 	tower = Tower.new()
 	add_child(tower)
 	player = Player.new()
+	player.post = tower
 	add_child(player)
+	player.reset_post()
 	player.walked.connect(func() -> void:
 		if ranging != null and ranging.deployed and ranging.optics_active and ranging.equipped == "rangefinder":
 			ranging.lower_optics()
@@ -76,6 +78,9 @@ func _ready() -> void:
 	hud.mute_requested.connect(_toggle_audio)
 	Game.mission_ended.connect(_on_mission_ended)
 	Game.tower_shaken.connect(player.shake)
+	Game.post_changed.connect(_on_post_changed)
+	Game.mission_started.connect(_on_assignment_started)
+	_on_post_changed(str(Game.current_post.get("id", "")))
 	set_mode("title")
 
 
@@ -170,7 +175,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match mode:
 		"title":
-			if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: start_mission(0)
+			if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: (views.title as TitleView).activate_selected()
 		"walk":
 			match key:
 				KEY_ESCAPE: set_mode("pause")
@@ -184,7 +189,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_Q: _open_tool("watch")
 		"pause":
 			if key == KEY_ESCAPE: set_mode("walk")
-			elif key == KEY_R: start_mission(Game.mission_index)
+			elif key == KEY_R: _restart_assignment()
 			elif key == KEY_Q: _on_station_action("quit")
 		"debrief":
 			if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: _after_debrief()
@@ -357,8 +362,8 @@ func _foreground_obstruction(pointer: Vector2) -> float:
 
 
 func _deck_distance(pointer: Vector2) -> float:
-	var origin := player.camera.project_ray_origin(pointer)
-	var direction := player.camera.project_ray_normal(pointer)
+	var origin := tower.world_to_post(player.camera.project_ray_origin(pointer))
+	var direction := tower.global_basis.inverse() * player.camera.project_ray_normal(pointer)
 	var plane_y := Tower.ROOF_Y
 	if origin.y >= Tower.ROOF_Y and direction.y < -0.00001:
 		plane_y = Tower.ROOF_Y
@@ -371,6 +376,21 @@ func _deck_distance(pointer: Vector2) -> float:
 	var point := origin + direction * distance
 	var at := Vector2(point.x, point.z)
 	return distance if Tower.ROOF_BOUNDS.has_point(at) and not Tower.ROOF_OPENING.has_point(at) else INF
+
+
+func _on_post_changed(_post_id: String) -> void:
+	tower.configure_post(Game.current_post)
+	var reflections := get_node_or_null("ObservationRoomReflections") as ReflectionProbe
+	if reflections != null:
+		reflections.global_position = tower.post_to_world(Vector3(0, Tower.FLOOR_Y + 1.65, 0))
+		reflections.rotation.y = tower.rotation.y
+
+
+func _on_assignment_started(_assignment: Dictionary) -> void:
+	_cancel_pointer_drag()
+	player.reset_post()
+	ranging.reset_equipment()
+	tower._update_paper()
 
 
 func _reference_map_distance(pointer: Vector2) -> float:
@@ -414,13 +434,19 @@ func _release_text_focus() -> void:
 	_keyboard_surface = null
 
 
-func start_mission(index: int) -> void:
+func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bool:
 	_notice_time = 0.0
-	player.reset_post()
-	ranging.reset_equipment()
-	Game.start_mission(index)
+	if not Game.start_assignment(post_id, mission_id, seed):
+		return false
 	Sound.start_session()
 	set_mode("walk")
+	return true
+
+
+func _restart_assignment() -> void:
+	var request := Game.assignment.duplicate()
+	if not request.is_empty():
+		start_assignment(str(request.post_id), str(request.mission_id), int(request.seed))
 
 
 func set_mode(new_mode: String) -> void:
@@ -436,6 +462,7 @@ func set_mode(new_mode: String) -> void:
 	_release_text_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Game.paused = mode != "walk"
+	if mode == "title": (views.title as TitleView).opened()
 
 
 func _open_tool(which: String) -> void:
@@ -513,7 +540,7 @@ func _use_station(station: Dictionary) -> void:
 			Game.note_bearing(player.compass_reading())
 			_show_notice("Compass bearing written on your handboard.")
 		"card_print":
-			Game.print_strike_card()
+			Game.print_reference_card()
 			_show_notice(Game.card_status)
 		"wind_direction":
 			Game.note_reading("wind_direction", Game.wind_from, "Wind from", "deg")
@@ -578,12 +605,14 @@ func _station_prompt(station: Dictionary) -> String:
 
 func _on_station_action(action: String) -> void:
 	match action:
-		"start": start_mission(0)
+		"start":
+			var home := views.title as TitleView
+			start_assignment(home.selected_post, home.selected_mission, home.selected_seed)
 		"resume": set_mode("walk")
-		"restart": start_mission(Game.mission_index)
+		"restart": _restart_assignment()
 		"continue": _after_debrief()
 		"quit":
-			Game.running = false
+			Game.leave_assignment()
 			set_mode("title")
 
 
@@ -600,9 +629,10 @@ func _on_mission_ended(result: Dictionary) -> void:
 
 
 func _after_debrief() -> void:
-	var next := Game.mission_index
-	if _last_result.get("success", false): next = 0 if _last_result.get("last_mission", false) else next + 1
-	start_mission(next)
+	var request: Dictionary = _last_result.get("assignment", {})
+	if not request.is_empty():
+		(views.title as TitleView).select_post(str(request.post_id), bool(_last_result.get("success", false)))
+	set_mode("title")
 
 
 func _build_environment() -> void:
