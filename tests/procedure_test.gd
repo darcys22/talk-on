@@ -13,6 +13,9 @@ func _ready() -> void:
 	_test_precise_attack_heading()
 	_test_optional_reference_at_radio()
 	_test_set_memory_and_power()
+	_test_programmable_types()
+	_test_randomized_air_nets()
+	_test_equivalent_pending_memory()
 	_test_contact_gates()
 	_test_supported_air_nets()
 	_test_frequency_selects_flight()
@@ -56,7 +59,8 @@ func _prepare_card(set_id: String = "", frequency: float = -1.0, mode: String = 
 
 func _warm_air_set() -> void:
 	var radio: Radio = Game.radio
-	radio.select_set(radio.target_set)
+	radio.select_radio("R1")
+	radio.set_type(radio.target_set)
 	radio.set_mode(radio.target_mode)
 	radio.freq = radio.target_freq
 	if not radio.generator_on:
@@ -219,41 +223,102 @@ func _test_optional_reference_at_radio() -> void:
 func _test_set_memory_and_power() -> void:
 	_start()
 	var radio: Radio = Game.radio
-	_check(radio.sets.size() == 5, "VHF, UHF, FM1, FM2 and HF are separate sets")
-	radio.select_set("FM1")
+	_check(radio.sets.size() == 5, "R1–R5 are five independent programmable memories")
+	radio.select_radio("R4")
 	radio.freq = 47.3
 	radio.set_volume(0.25)
 	radio.toggle_squelch()
 	radio.toggle_set_power()
-	radio.select_set("HF")
+	radio.select_radio("R5")
 	radio.freq = 8.127
 	_check(radio.set_mode("LSB"), "HF accepts lower sideband")
 	radio.set_volume(0.60)
 	radio.toggle_generator()
 	Game.tick(4.0)
 	var hf_warmth := radio.warm
-	radio.select_set("VHF")
+	radio.select_radio("R1")
 	radio.freq = 132.8
-	_check(not radio.set_mode("FM") and str(radio.sets.VHF.mode) == "AM", "VHF AM rejects an unsupported modulation")
-	radio.select_set("HF")
-	_check(is_equal_approx(radio.freq, 8.127) and str(radio.sets.HF.mode) == "LSB", "switching sets retains HF frequency and mode")
+	_check(not radio.set_mode("FM") and str(radio.sets.R1.mode) == "AM", "VHF AM rejects an unsupported modulation")
+	radio.select_radio("R5")
+	_check(is_equal_approx(radio.freq, 8.127) and str(radio.sets.R5.mode) == "LSB", "switching sets retains HF frequency and mode")
 	_check(is_equal_approx(radio.warm, hf_warmth) and is_equal_approx(radio.volume, 0.60), "switching retains independent warmth and volume")
-	radio.select_set("FM1")
-	_check(is_equal_approx(radio.freq, 47.3) and not bool(radio.sets.FM1.squelch), "FM1 retains its tuning and squelch independently")
-	_check(not bool(radio.sets.FM1.power) and is_zero_approx(radio.warm), "powered-off FM1 did not warm while HF was selected")
+	radio.select_radio("R4")
+	_check(is_equal_approx(radio.freq, 47.3) and not bool(radio.sets.R4.squelch), "R4 retains its FM tuning and squelch independently")
+	_check(not bool(radio.sets.R4.power) and is_zero_approx(radio.warm), "powered-off R4 did not warm while R5 was selected")
 	radio.toggle_set_power()
 	Game.tick(4.0)
 	_check(radio.warm > 0.0 and radio.warm < 1.0, "switching one set on starts its own warm-up")
-	radio.select_set("FM2")
-	_check(is_equal_approx(radio.freq, 50.0) and bool(radio.sets.FM2.squelch), "FM2 was not changed by operating FM1")
-	radio.select_set("HF")
+	radio.select_radio("R3")
+	_check(is_equal_approx(radio.freq, 251.0) and bool(radio.sets.R3.squelch), "R3 UHF was not changed by operating R4 FM")
+	radio.select_radio("R5")
 	radio.freq = 1.0
 	_check(is_equal_approx(radio.freq, 2.0), "HF tuning respects its lower band limit")
 	radio.freq = 99.0
 	_check(radio.freq <= 29.9999, "HF tuning respects its upper band limit")
-	radio.select_set("VHF")
+	radio.select_radio("R1")
 	radio.freq = 200.0
 	_check(is_equal_approx(radio.freq, 151.975), "VHF cannot tune into the UHF band")
+
+
+func _test_programmable_types() -> void:
+	_start()
+	var radio: Radio = Game.radio
+	_check(str(radio.sets.R1.type) == "VHF" and str(radio.sets.R2.type) == "VHF", "R1 and R2 can both be VHF radios")
+	radio.select_radio("R1")
+	radio.freq = 124.35
+	radio.set_volume(0.35)
+	radio.toggle_squelch()
+	var first: Dictionary = radio.sets.R1.duplicate(true)
+	radio.select_radio("R2")
+	radio.set_type("HF")
+	radio.set_mode("LSB")
+	radio.freq = 8.127
+	radio.set_volume(0.6)
+	radio.select_radio("R1")
+	_check(radio.sets.R1 == first, "programming R2 does not alter R1's channel or controls")
+	radio.select_radio("R2")
+	_check(radio.active_type() == "HF" and str(radio.sets.R2.mode) == "LSB" and is_equal_approx(radio.freq, 8.127), "selected radio retains its programmed type, mode and frequency")
+	radio.set_type("UHF")
+	_check(is_equal_approx(radio.freq, 251) and str(radio.sets.R2.mode) == "AM" and is_equal_approx(radio.volume, 0.6), "changing type selects valid channel/mode while retaining receiver volume")
+	_check(not radio.select_radio("R6") and not radio.set_type("INVALID") and radio.active_radio == "R2", "invalid memory or type cannot change the radio")
+
+
+func _test_randomized_air_nets() -> void:
+	var configs: Array = [{"flight": "dive_bomber", "frequency": 124.35}, {"flight": "fighter"}, {"flight": "rocket"}, {"flight": "fighter"}]
+	var original := configs.duplicate(true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 742
+	var first := Radio.randomized_air_nets(configs, rng)
+	rng.seed = 742
+	_check(first == Radio.randomized_air_nets(configs, rng) and configs == original, "seeded net assignment is reproducible without changing configuration data")
+	_check(first[1].frequency == first[3].frequency and first[0].frequency != first[1].frequency and first[1].frequency != first[2].frequency and first[0].frequency != first[2].frequency, "repeat sorties share a channel and distinct aircraft have distinct channels")
+	for net: Dictionary in first:
+		_check(net.set_id == "VHF" and net.mode == "AM" and float(net.frequency) >= 116 and float(net.frequency) <= 151.975 and is_equal_approx(snappedf(float(net.frequency), 0.025), float(net.frequency)), "random AIR channel is a valid25kHz VHF AM transmit channel")
+	rng.seed = 743
+	_check(first != Radio.randomized_air_nets(configs, rng), "a fresh seeded assignment can use different channels")
+	_start()
+	var channels: Array = Game.mission.air_nets.duplicate(true)
+	Game.radio.select_radio("R2")
+	Game.tick(1)
+	_check(Game.mission.air_nets == channels, "radio selection and ticking never rerandomize active orders")
+
+
+func _test_equivalent_pending_memory() -> void:
+	_start()
+	_warm_air_set()
+	Game.set_card_grid("251-152")
+	var radio: Radio = Game.radio
+	_check(radio.transmit_card(), "R1 can call its programmed aircraft")
+	var sent := radio.pending.duplicate(true)
+	radio.select_radio("R2")
+	radio.set_type(str(sent.radio_set))
+	radio.set_mode(str(sent.mode))
+	radio.freq = float(sent.frequency)
+	Game.tick(Radio.SEND_TIME + 0.1)
+	_check(str(radio.pending.radio_id) == "R1" and str(radio.pending.heard_grid) != "", "pending snapshot retains its originating memory while equivalent R2 receives the same net")
+	radio.pending.heard_grid = radio.pending.grid
+	radio.confirm_readback()
+	_check(radio.phase == Radio.Phase.INBOUND and radio.active_radio == "R2", "an equivalently tuned memory can acknowledge the aircraft")
 
 
 func _test_contact_gates() -> void:
@@ -272,11 +337,11 @@ func _test_contact_gates() -> void:
 	_check(radio.transmit_problem().contains("powered off"), "selected set power matters independently of the generator")
 	radio.toggle_set_power()
 	Game.tick(Radio.WARM_TIME + 0.25)
-	radio.select_set("FM1")
+	radio.select_radio("R4")
 	radio.freq = float(Game.mission.ground_frequency)
-	_check(radio.signal_strength() > 0.9 and radio.transmit_problem().contains("Select"), "an audible ground net does not select an aircraft")
-	radio.select_set("VHF")
-	radio.freq = radio.target_freq + 0.025
+	_check(radio.signal_strength() > 0.9 and radio.transmit_problem().contains("type"), "an audible ground net does not select an aircraft")
+	radio.select_radio("R1")
+	radio.freq = radio.target_freq + (-0.025 if radio.target_freq > 151.95 else 0.025)
 	_check(radio.transmit_problem().contains("Tune"), "an adjacent channel is not accepted as exact AIR contact")
 	radio.freq = 114.0
 	_check(radio.transmit_problem().contains("receive-only"), "VHF navigation channels cannot transmit")
@@ -295,7 +360,7 @@ func _test_contact_gates() -> void:
 func _test_supported_air_nets() -> void:
 	var cases := [
 		["VHF", 124.35, "AM"], ["UHF", 251.5, "AM"],
-		["FM1", 47.3, "FM"], ["FM2", 52.8, "FM"], ["HF", 5.012, "USB"],
+		["FM", 47.3, "FM"], ["HF", 5.012, "USB"],
 	]
 	for test_case: Array in cases:
 		_start()
@@ -313,17 +378,18 @@ func _test_supported_air_nets() -> void:
 	_start(1)
 	_prepare_card()
 	_warm_air_set()
-	_check(Game.radio.active_set == "UHF" and is_equal_approx(Game.radio.target_freq, 251.5), "mission two uses its configured UHF AIR net")
-	_check(Game.radio.transmit_problem() == "", "mission two's printed UHF card can be used after manual tuning")
+	_check(Game.radio.active_type() == "VHF" and is_equal_approx(Game.radio.freq, Game.mission.frequency), "a fresh assignment uses its randomized VHF AIR net")
+	_check(Game.radio.transmit_problem() == "", "the new assignment permits manually tuned contact")
 
 
 func _test_frequency_selects_flight() -> void:
 	_start()
 	_warm_air_set()
 	var radio: Radio = Game.radio
-	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "first mission's original AIR channel still contacts Anvil")
+	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "the first randomized AIR channel contacts Anvil")
 	var second_net: Dictionary = Game.mission.air_nets[1]
-	radio.select_set(str(second_net.set_id))
+	radio.select_radio("R2")
+	radio.set_type(str(second_net.set_id))
 	radio.set_mode(str(second_net.mode))
 	radio.freq = float(second_net.frequency)
 	_check(radio.contact_flight() == "fighter" and str(Game.card.flight) == "fighter", "turning to Magpie's channel selects the fighter")
@@ -331,26 +397,27 @@ func _test_frequency_selects_flight() -> void:
 	Game.set_card_grid("251-152")
 	_check(radio.transmit_card(), "a second listed aircraft can be called by tuning its net")
 	var sent := radio.pending.duplicate(true)
-	radio.freq = radio.target_freq
+	radio.select_radio("R1")
+	_check(is_equal_approx(radio.freq, radio.target_freq) and is_equal_approx(float(radio.sets.R2.frequency), float(sent.frequency)), "two VHF memories independently retain Anvil and Magpie")
 	_check(radio.contact_flight() == "dive_bomber" and str(radio.pending.flight) == "fighter", "tuning another live flight during a call does not change pending aircraft")
 	Game.tick(Radio.SEND_TIME + 0.1)
 	_check(radio.phase == Radio.Phase.READBACK and str(radio.pending.heard_grid) == "", "another live AIR channel cannot receive the pending flight's readback")
 	radio.confirm_readback()
 	_check(Game.flights_left.has("fighter") and radio.phase == Radio.Phase.READBACK, "confirming on another aircraft's channel cannot consume the pending flight")
-	radio.freq = float(sent.frequency)
+	radio.select_radio("R2")
 	Game.tick(0.1)
 	_check(str(radio.pending.heard_grid) != "", "returning to the frozen pending channel restores readback")
 	radio.pending.heard_grid = radio.pending.grid
 	radio.confirm_readback()
 	_check(radio.phase == Radio.Phase.INBOUND and not Game.flights_left.has("fighter"), "the contacted fighter alone is dispatched")
 	_check(radio.contact_flight() == "fighter" and radio.signal_strength() > 0.99, "a dispatched aircraft stays in radio contact even after removal from available flights")
-	radio.freq = radio.target_freq
+	radio.select_radio("R1")
 	radio.abort()
 	_check(radio.phase == Radio.Phase.INBOUND and str(radio.pending.flight) == "fighter", "a different live AIR net cannot abort the pending aircraft")
-	radio.freq = float(sent.frequency)
+	radio.select_radio("R2")
 	radio.abort()
 	_check(radio.phase == Radio.Phase.IDLE and radio.pending.is_empty() and radio.contact_flight() == "", "after that fighter returns home its exhausted channel no longer offers contact")
-	radio.freq = radio.target_freq
+	radio.select_radio("R1")
 	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "the remaining aircraft's channel is still available")
 	_start(2)
 	_warm_air_set()
@@ -395,7 +462,7 @@ func _test_contact_loss_preserves_flight() -> void:
 	Game.rng.seed = 1
 	_check(radio.transmit_card(), "valid prepared procedure starts a real call")
 	var sent := radio.pending.duplicate(true)
-	radio.select_set("FM1")
+	radio.select_radio("R4")
 	radio.freq = float(Game.mission.ground_frequency)
 	Game.tick(Radio.SEND_TIME + 0.1)
 	_check(radio.phase == Radio.Phase.READBACK and str(radio.pending.heard_grid) == "", "off-net pilot readback waits until it can be received")
@@ -408,7 +475,7 @@ func _test_contact_loss_preserves_flight() -> void:
 	_check(Game.take_data_card() and Game.attach_data_card("map"), "the operator can move the optional reference during a pending call")
 	_check(Game.print_strike_card() and Game.card_mount == "printer", "the operator can print another snapshot while the pilot is waiting")
 	_check(int(radio.pending.card_serial) == int(sent.card_serial) and str(radio.pending.grid) == str(sent.grid), "moving and replacing references does not alter the pending call's original serial or instructions")
-	radio.select_set("VHF")
+	radio.select_radio("R1")
 	Game.tick(0.1)
 	_check(str(radio.pending.heard_grid) != "", "returning to the retained AIR channel recovers the waiting readback")
 	radio.pending.heard_grid = radio.pending.grid  # This test confirms a deliberately checked readback.
@@ -420,7 +487,7 @@ func _test_contact_loss_preserves_flight() -> void:
 	_check(radio.phase == Radio.Phase.INBOUND and radio.timer < previous_timer and not radio.pending.is_empty(), "generator loss does not delete or freeze an aircraft already inbound")
 	radio.toggle_generator()
 	Game.tick(Radio.WARM_TIME + 0.25)
-	radio.select_set("FM2")
+	radio.select_radio("R3")
 	var guard := 0
 	while radio.phase == Radio.Phase.INBOUND and guard < 200:
 		Game.tick(0.5)
@@ -428,10 +495,10 @@ func _test_contact_loss_preserves_flight() -> void:
 	_check(radio.phase == Radio.Phase.RUN_IN, "inbound aircraft reaches its run-in even while another set is selected")
 	radio.clear_hot()
 	_check(not radio.cleared and not radio.pending.is_empty(), "off-net clearance is refused without erasing pending instructions")
-	radio.select_set("VHF")
+	radio.select_radio("R1")
 	radio.clear_hot()
 	_check(radio.cleared, "restored AIR contact permits clearance during the window")
-	radio.select_set("HF")
+	radio.select_radio("R5")
 	Game.tick(radio.timer + 0.1)
 	_check(radio.phase == Radio.Phase.IDLE and Game.last_impacts.size() == 1, "previously cleared aircraft delivers its strike after the operator changes nets")
 	_start(2)

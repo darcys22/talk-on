@@ -5,18 +5,23 @@ extends StationView
 
 const PAPER_SIZE := Vector2(900, 1210)
 const CONTENT_TOP := 178.0
+const PAPER_PHYSICAL_SIZE := Vector2(0.216, 0.290)
+const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
 
 var _entries: VBoxContainer
 var _scroll: ScrollContainer
 var _notes: TextEdit
 var _entry_signature := ""
+var _card_guard: Control
 
 
 func _ready() -> void:
 	super._ready()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	Game.notepad_changed.connect(_refresh_entries)
+	Game.data_card_changed.connect(_refresh_card_guard)
 	_refresh_entries()
+	_refresh_card_guard()
 
 
 func _build() -> void:
@@ -52,6 +57,15 @@ func _build() -> void:
 	_notes.add_theme_stylebox_override("focus", pencil_area)
 	_notes.text_changed.connect(func() -> void: Game.set_field_notes(_notes.text.left(2000)))
 	frame.add_child(_notes)
+	# The authored card is rendered above this paper by CardDrag. This invisible
+	# guard prevents an unhandled card click from editing or erasing notes below.
+	_card_guard = Control.new()
+	_card_guard.name = "PhysicalReferenceCardGuard"
+	_card_guard.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card_guard.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	_card_guard.tooltip_text = "Drag the reference card to move it; right-click to discard it."
+	_card_guard.gui_input.connect(func(_event: InputEvent) -> void: _card_guard.accept_event())
+	frame.add_child(_card_guard)
 
 
 func _layout() -> void:
@@ -71,6 +85,33 @@ func _process(_delta: float) -> void:
 	if _notes.text != Game.field_notes_text and not _notes.has_focus():
 		_notes.text = Game.field_notes_text
 	_layout_content()
+	_refresh_card_guard()
+
+
+func _card_design_rect() -> Rect2:
+	var dimensions := REFERENCE_CARD_SIZE / PAPER_PHYSICAL_SIZE * PAPER_SIZE
+	return Rect2(Game.card_offset("handboard") * PAPER_SIZE - dimensions * 0.5, dimensions)
+
+
+func reference_card_rect() -> Rect2:
+	if Game.card_mount != "handboard" or not Game.has_data_card():
+		return Rect2()
+	var rect := _card_design_rect()
+	var start := viewport_point(rect.position)
+	return Rect2(start, viewport_point(rect.end) - start)
+
+
+func _refresh_card_guard() -> void:
+	if _card_guard == null:
+		return
+	var show_card := Game.card_mount == "handboard" and Game.has_data_card()
+	if show_card and not _card_guard.visible and _notes.has_focus():
+		_notes.release_focus()
+	_card_guard.visible = show_card
+	if show_card:
+		var rect := _card_design_rect()
+		_card_guard.position = rect.position
+		_card_guard.size = rect.size
 
 
 func _layout_content() -> void:

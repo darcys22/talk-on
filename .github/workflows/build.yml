@@ -1,7 +1,7 @@
 name: Build
 
-# Every push and pull request: import the project, run the headless smoke
-# test, then export Windows, Linux and HTML builds as downloadable artifacts.
+# Every push and pull request: import the project, run gameplay, pointer,
+# radio, card, effects and audio checks, then export Windows, Linux and HTML.
 # The HTML build is also deployed to GitHub Pages on pushes to main.
 # Pushing a tag like v0.1.0 also publishes the builds as a GitHub release.
 
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   test:
-    name: Import and smoke test
+    name: Gameplay and regression checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +39,7 @@ jobs:
       - name: Install Godot
         run: bash tools/install_godot.sh "$GODOT_VERSION" "$GODOT_STATUS" "$HOME/godot"
 
-      - name: Import project and run smoke test
+      - name: Import project and run regression checks
         run: bash tools/ci_check.sh "$HOME/godot/godot"
 
   export:

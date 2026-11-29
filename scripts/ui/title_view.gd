@@ -27,11 +27,11 @@ func _draw() -> void:
 	draw_line(Vector2(68, 249), Vector2(916, 249), Color("8f815f"), 1)
 	var work := [
 		"01  Read orders; note clock and AIR frequency.",
-		"02  Sight the target with binoculars or RF.",
-		"03  Lower RF; note its bearing and range.",
+		"02  Walk upstairs; place the RF for ranging.",
+		"03  Leave the sight; note bearing and range.",
 		"04  Drag a bearing line and circle; mark the fix.",
-		"05  Walk to power/tune, enter grid, transmit.",
-		"06  Correct readback; CLEARED HOT at run-in.",
+		"05  Tune radio; enter grid; key the handset.",
+		"06  Read WALL LOG; confirm; CLEARED HOT.",
 	]
 	for i in work.size():
 		legend(work[i], Vector2(67, 280 + i * 34), 16, INK)
@@ -39,8 +39,8 @@ func _draw() -> void:
 		"W A S D walk / RIGHT DRAG look",
 		"Hold LEFT + pull wheels",
 		"B binoculars / C sighting compass",
-		"F rangefinder / V look / lower",
-		"P place / pick up rangefinder",
+		"R carry RF / enter or leave placed RF",
+		"P place + view / pick up RF",
 		"M reference map / TAB your notes",
 		"Wrong readback? REPEAT. ABORT cancels.",
 	]

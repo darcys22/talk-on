@@ -10,6 +10,7 @@ var views: Dictionary = {}
 var surfaces: Dictionary = {}
 var mechanical_radio: MechanicalRadio
 var ranging: RangingTool
+var card_drag: CardDrag
 var _drag_mechanism: Node
 var _last_result: Dictionary = {}
 var _notice := ""
@@ -17,6 +18,7 @@ var _notice_time := 0.0
 var _right_look := false
 var _right_pending: InputEventMouseButton
 var _right_surface: WorldSurface
+var _right_card_hit: Dictionary = {}
 var _right_point := Vector2.ZERO
 var _right_travel := 0.0
 var _drag_surface: WorldSurface
@@ -54,10 +56,13 @@ func _ready() -> void:
 	(surfaces.reference_map as WorldSurface).use_authored_paper(player.reference_map_paper)
 	mechanical_radio = MechanicalRadio.new()
 	add_child(mechanical_radio)
-	mechanical_radio.setup(tower.radio_model, tower.transmission_model)
+	mechanical_radio.setup(tower.radio_model)
 	ranging = RangingTool.new()
 	add_child(ranging)
 	ranging.setup(player)
+	card_drag = CardDrag.new()
+	add_child(card_drag)
+	card_drag.bind(self, tower, surfaces)
 	var optics := RangingOverlay.new()
 	optics.tool = ranging
 	layer.add_child(optics)
@@ -87,8 +92,7 @@ func _process(delta: float) -> void:
 	hud.card_in_hand = Game.card_carried
 	hud.audio_muted = Sound.is_muted()
 	hud.rangefinder_deployed = ranging.deployed
-	var near_rangefinder := ranging.deployed and player.global_position.distance_to(ranging.tripod.global_position) <= 2.8
-	hud.rangefinder_available = (ranging.equipped == "rangefinder" and not ranging.deployed) or (near_rangefinder and ranging.equipped != "binoculars")
+	hud.rangefinder_available = (ranging.equipped == "rangefinder" and not ranging.deployed) or ranging.within_reach()
 	hud.rangefinder_optics = ranging.optics_active and ranging.equipped == "rangefinder"
 	hud.interaction_hot = false
 	hud.prompt = ""
@@ -107,6 +111,11 @@ func _process(delta: float) -> void:
 			hud.interaction_hot = true
 			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
 			return
+		if card_drag.is_dragging():
+			hud.prompt = "Drag the card onto your handboard, plotting paper or radio; release to place"
+			hud.interaction_hot = true
+			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
+			return
 		var hit := interactable_at(pointer)
 		if not hit.is_empty():
 			hud.interaction_hot = true
@@ -121,6 +130,13 @@ func _process(delta: float) -> void:
 		elif hud.prompt == "":
 			hud.prompt = Game.tutorial_hint()
 	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hud.interaction_hot else Input.CURSOR_ARROW)
+
+
+func _input(event: InputEvent) -> void:
+	# Preserve a paper drag when the pointer crosses a toolbar button.
+	if mode == "walk" and card_drag != null and card_drag.is_dragging() and event is InputEventMouse:
+		card_drag.handle_pointer(event, {})
+		get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -150,8 +166,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_TAB: _open_tool("handboard")
 				KEY_M: _open_tool("map")
 				KEY_B: _open_tool("binoculars")
-				KEY_F: _open_tool("rangefinder")
-				KEY_V: _open_tool("optics")
+				KEY_R: _open_tool("rangefinder")
+				KEY_V: _open_tool("lower_binoculars")
 				KEY_P: _open_tool("deploy")
 		"pause":
 			if key == KEY_ESCAPE: set_mode("walk")
@@ -171,11 +187,31 @@ func _route_pointer(event: InputEventMouse) -> void:
 			ranging.optical_input(event)
 		get_viewport().set_input_as_handled()
 		return
+	if card_drag.is_dragging():
+		card_drag.handle_pointer(event, {})
+		get_viewport().set_input_as_handled()
+		return
+	if not _right_look and _right_pending == null and _drag_surface == null and _drag_mechanism == null:
+		var card_hit := _visible_card_hit(event.position)
+		if not card_hit.is_empty():
+			if event is InputEventMouseButton and event.pressed:
+				_release_text_focus()
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				_right_pending = event.duplicate()
+				_right_card_hit = card_hit
+				_right_surface = null
+				_right_travel = 0
+				get_viewport().set_input_as_handled()
+				return
+			card_drag.handle_pointer(event, card_hit)
+			get_viewport().set_input_as_handled()
+			return
 	if _right_pending != null and event is InputEventMouseMotion:
 		_right_travel += event.relative.length()
 		if _right_travel > 5.0:
 			_right_pending = null
 			_right_surface = null
+			_right_card_hit = {}
 			_right_look = true
 			_release_text_focus()
 			player.leave_focus()
@@ -184,10 +220,14 @@ func _route_pointer(event: InputEventMouse) -> void:
 			return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		if not event.pressed and _right_pending != null:
-			_right_surface.forward_pointer(_right_pending, _right_point)
-			_right_surface.forward_pointer(event, _right_point)
+			if not _right_card_hit.is_empty():
+				card_drag.handle_pointer(_right_pending, _right_card_hit)
+			elif _right_surface != null:
+				_right_surface.forward_pointer(_right_pending, _right_point)
+				_right_surface.forward_pointer(event, _right_point)
 			_right_pending = null
 			_right_surface = null
+			_right_card_hit = {}
 			get_viewport().set_input_as_handled()
 			return
 		if not event.pressed and _right_look:
@@ -197,6 +237,7 @@ func _route_pointer(event: InputEventMouse) -> void:
 		if event.pressed and not under.is_empty() and str((under.surface as WorldSurface).surface_id) in ["map", "handboard"]:
 			_right_pending = event.duplicate()
 			_right_surface = under.surface
+			_right_card_hit = {}
 			_right_point = under.position
 			_right_travel = 0
 			return
@@ -283,8 +324,10 @@ func mechanism_at(pointer: Vector2) -> Dictionary:
 	var best: Dictionary = {}
 	var obstruction := _foreground_obstruction(pointer)
 	var reference_obstruction := _reference_map_distance(pointer)
+	var deck_obstruction := _deck_distance(pointer)
 	for mechanism: Node in [mechanical_radio, ranging]:
 		var hit: Dictionary = mechanism.hit_test(player.camera, pointer)
+		if not hit.is_empty() and deck_obstruction + 0.03 < float(hit.distance): continue
 		if not hit.is_empty() and reference_obstruction + 0.03 < float(hit.distance): continue
 		if mechanism != ranging and not hit.is_empty() and obstruction + 0.03 < float(hit.distance): continue
 		if not hit.is_empty() and (best.is_empty() or float(hit.distance) < float(best.distance)):
@@ -295,7 +338,24 @@ func mechanism_at(pointer: Vector2) -> Dictionary:
 
 func _foreground_obstruction(pointer: Vector2) -> float:
 	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
-	return minf(obstruction, _reference_map_distance(pointer))
+	return minf(obstruction, minf(_reference_map_distance(pointer), _deck_distance(pointer)))
+
+
+func _deck_distance(pointer: Vector2) -> float:
+	var origin := player.camera.project_ray_origin(pointer)
+	var direction := player.camera.project_ray_normal(pointer)
+	var plane_y := Tower.ROOF_Y
+	if origin.y >= Tower.ROOF_Y and direction.y < -0.00001:
+		plane_y = Tower.ROOF_Y
+	elif origin.y <= Tower.ROOF_UNDERSIDE_Y and direction.y > 0.00001:
+		plane_y = Tower.ROOF_UNDERSIDE_Y
+	else:
+		return INF
+	var distance := (plane_y - origin.y) / direction.y
+	if distance <= 0: return INF
+	var point := origin + direction * distance
+	var at := Vector2(point.x, point.z)
+	return distance if Tower.ROOF_BOUNDS.has_point(at) and not Tower.ROOF_OPENING.has_point(at) else INF
 
 
 func _reference_map_distance(pointer: Vector2) -> float:
@@ -306,9 +366,24 @@ func _reference_map_distance(pointer: Vector2) -> float:
 
 
 func interactable_at(pointer: Vector2) -> Dictionary:
+	var card_hit := _visible_card_hit(pointer)
+	if not card_hit.is_empty(): return card_hit
 	var paper := surface_at(pointer)
 	var hardware := mechanism_at(pointer)
 	return hardware if not hardware.is_empty() and (paper.is_empty() or float(hardware.distance) < float(paper.distance)) else paper
+
+
+func _visible_card_hit(pointer: Vector2) -> Dictionary:
+	if card_drag == null: return {}
+	var hit := card_drag.hit_test(player.camera, pointer)
+	if hit.is_empty() or _foreground_obstruction(pointer) + 0.003 < float(hit.distance): return {}
+	var paper := surface_at(pointer)
+	if not paper.is_empty() and float(paper.distance) + 0.003 < float(hit.distance): return {}
+	var hardware := mechanism_at(pointer)
+	if not hardware.is_empty() and float(hardware.distance) + 0.003 < float(hit.distance): return {}
+	var station := _hovered_station(pointer)
+	if not station.is_empty() and player.camera.global_position.distance_to(station.pos) + 0.003 < float(hit.distance): return {}
+	return hit
 
 
 func _text_entry_has_focus() -> bool:
@@ -378,7 +453,8 @@ func _open_tool(which: String) -> void:
 			player.compass_raised = false
 			player.handboard_raised = false
 			ranging.toggle_rangefinder()
-		"optics": ranging.toggle_optics()
+			_show_notice(ranging.status)
+		"lower_binoculars": ranging.lower_binoculars()
 		"deploy":
 			if not ranging.deploy(): _show_notice(ranging.status)
 	Sound.paper()
@@ -389,11 +465,13 @@ func _cancel_pointer_drag() -> void:
 	_drag_surface = null
 	_right_pending = null
 	_right_surface = null
+	_right_card_hit = {}
 	_right_look = false
 	_right_travel = 0
 	mechanical_radio.cancel_drag()
 	ranging.cancel_drag()
 	(views.map as MapView).cancel_drag()
+	if card_drag != null: card_drag.cancel_drag()
 
 
 func _use_station(station: Dictionary) -> void:
@@ -410,9 +488,6 @@ func _use_station(station: Dictionary) -> void:
 			_show_notice("Compass bearing written on your handboard.")
 		"card_print":
 			Game.print_strike_card()
-			_show_notice(Game.card_status)
-		"card_take":
-			if Game.card_mount == "printer": Game.take_data_card()
 			_show_notice(Game.card_status)
 		"wind_direction":
 			Game.note_reading("wind_direction", Game.wind_from, "Wind from", "deg")
@@ -469,7 +544,6 @@ func _station_prompt(station: Dictionary) -> String:
 	match str(station.id):
 		"frequency_note": return "Click AIR frequency to write it down"
 		"card_print": return "Print a data card"
-		"card_take": return "Take the printed card"
 		"wind_direction": return "Write wind direction"
 		"wind_speed": return "Write wind speed"
 	return str(station.get("prompt", ""))
@@ -542,7 +616,7 @@ func _build_environment() -> void:
 	var reflections := ReflectionProbe.new()
 	reflections.name = "ObservationRoomReflections"
 	reflections.position = Vector3(0, Tower.FLOOR_Y + 1.65, 0)
-	reflections.size = Vector3(9, 3.4, 8)
+	reflections.size = Vector3(11, 3.4, 8)
 	reflections.cull_mask = 1
 	reflections.reflection_mask = 1
 	reflections.box_projection = true

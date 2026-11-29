@@ -7,13 +7,13 @@
     "tutorial_followups": [
       {
         "mission": "crossroads",
-        "title": "Tripod and radio types",
-        "guidance": "Try the tripod: F equips, P places, V looks through or lowers. Drag the coarse and fine wheels. The built-in compass keeps its aim when you walk away. Hornet is on UHF; use the new AIR channel on the wall.",
+        "title": "Tripod and preset radios",
+        "guidance": "Try the tripod: R equips, P places and enters the view, R leaves it. Drag the coarse and fine wheels. The built-in compass keeps its aim when you walk away. Preset two VHF radios from the new AIR channels, then switch between the numbered memories.",
         "orders": [
           "NEW TARGET: TANKS AT THE CROSSROADS.",
           "OWN TROOPS ARE SOUTH-WEST OF THEM.",
           "TRY THE TRIPOD AND ITS FINE WHEELS.",
-          "HORNET USES UHF. READ THE AIR CHANNEL."
+          "PRESET AIR CHANNELS; SELECT RADIO 1-5."
         ]
       },
       {

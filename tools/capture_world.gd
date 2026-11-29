@@ -9,6 +9,9 @@ var _main: Node
 var _output := "/tmp/talk-on-mechanical"
 var _suffix := ""
 var _muted := false
+var _only: PackedStringArray = []
+var _sun_shadows := true
+var _normal_maps := true
 
 
 func _ready() -> void:
@@ -20,6 +23,12 @@ func _capture() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--output-dir="):
 			_output = argument.trim_prefix("--output-dir=")
+		elif argument.begins_with("--only="):
+			_only = argument.trim_prefix("--only=").split(",", false)
+		elif argument == "--sun-shadows=off":
+			_sun_shadows = false
+		elif argument == "--normal-maps=off":
+			_normal_maps = false
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		push_error("Cannot create mechanical-review directory: " + _output)
 		await _finish(1)
@@ -27,6 +36,13 @@ func _capture() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(_main)
 	await get_tree().process_frame
+	for light: DirectionalLight3D in _main.find_children("*", "DirectionalLight3D", true, false):
+		light.shadow_enabled = _sun_shadows
+	if not _normal_maps:
+		for mesh: MeshInstance3D in _main.find_children("*", "MeshInstance3D", true, false):
+			for surface in mesh.mesh.get_surface_count():
+				var material := mesh.get_active_material(surface) as BaseMaterial3D
+				if material != null: material.normal_enabled = false
 	for dimensions: Vector2i in SIZES:
 		get_window().size = dimensions
 		get_window().content_scale_size = dimensions
@@ -37,6 +53,8 @@ func _capture() -> void:
 		Sound.set_muted(true, false)
 		_main.valley.set_process(false)
 		await _save("01_room_equipment")
+		_main.player.focus_at(Vector3(-4.3, Tower.FLOOR_Y, -3.2), Vector3(0, Tower.FLOOR_Y + 1.8, 2.8), 90)
+		await _save("01b_widened_room_interior")
 		_prepare_map()
 		ReviewPose.at_station(_main, "map")
 		await _save("02_map_and_reference")
@@ -51,25 +69,26 @@ func _capture() -> void:
 		await _save("04_receiver_cold_mechanisms")
 		Game.radio.toggle_generator()
 		Game.radio.tick(Radio.WARM_TIME + 0.1)
-		Game.radio.select_set("VHF")
-		Game.radio.set_frequency(124.350)
+		Game.radio.select_radio("R1")
+		Game.radio.set_type("VHF")
+		Game.radio.set_frequency(float(Game.mission.frequency))
 		Game.set_card_grid("251-152") # Fixture for the six manually operated drums.
 		Game.set_attack_heading(127)
 		Game.take_data_card()
 		Game.attach_data_card("radio")
 		await _save("05_receiver_tuned_mechanisms")
-		_main.player.focus_at(Vector3(-1.30, Tower.FLOOR_Y, 2.0), Vector3(-1.30, Tower.FLOOR_Y + 1.60, 3.0), 54)
+		_main.player.focus_at(Vector3(0.85, Tower.FLOOR_Y, 2.75), Vector3(1.75, Tower.FLOOR_Y + 1.45, 2.8), 64)
 		await _save("06_receiver_handwheels_closeup")
 		ReviewPose.at_station(_main, "transmit")
-		await _save("07_transmission_desk_ready")
+		await _save("07_integrated_radio_front")
 		Game.radio.transmit_card()
 		Game.radio.tick(Radio.SEND_TIME + 0.1)
-		await _save("08_transmission_pilot_readback")
+		await _save("08_radio_front_no_pilot_display")
 		_main._open_tool("handboard")
 		await _save("09_handwritten_notes")
 		_main._open_tool("handboard")
-		_main.player.focus_at(Vector3(2.8, Tower.FLOOR_Y, -0.1), Vector3(-0.2, Tower.FLOOR_Y + 1.40, 2.8), 74)
-		await _save("10_transmission_station_hero")
+		_main.player.focus_at(Vector3(1.3, Tower.FLOOR_Y, -0.3), Vector3(3.4, Tower.FLOOR_Y + 1.45, 2.8), 72)
+		await _save("10_integrated_radio_corner")
 		Game.radio.abort()
 		_main.player.reset_post()
 		_main.player.look_heading(26.5, -1.6)
@@ -81,21 +100,18 @@ func _capture() -> void:
 		_main._open_tool("compass")
 		_main.player.leave_focus()
 
-		# Carry, look through, deploy, rotate and move the same authored optics.
+		# Carry only; place to use; leave the actual tripod, then pick it up.
 		_main.player.reset_post()
 		_main._open_tool("rangefinder")
 		await _save("12_rangefinder_carried")
 		_main.player.look_heading(26.5, -1.6)
-		_main._open_tool("optics")
-		await _save("13_rangefinder_eyepiece")
-		_main._open_tool("optics")
-		_main.player.reset_post()
-		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("deploy")
-		if not _main.ranging.deployed:
-			push_error("First capture rangefinder deployment failed: " + str(_main.ranging.status))
+		if not _main.ranging.deployed or not _main.ranging.optics_active:
+			push_error("Capture rangefinder placement failed: " + str(_main.ranging.status))
 			await _finish(1)
 			return
+		await _save("13_rangefinder_eyepiece")
+		_main._open_tool("rangefinder")
 		await _save("14_rangefinder_deployed")
 		var tripod: Node3D = _main.ranging.tripod
 		var body: Node3D = _main.ranging.body
@@ -103,16 +119,16 @@ func _capture() -> void:
 		foot.y = Tower.FLOOR_Y
 		_main.player.focus_at(foot, body.global_position + Vector3(0, -0.12, 0), 58)
 		await _save("15_tripod_handwheels_closeup")
-		_main._open_tool("optics")
+		_main._open_tool("rangefinder")
 		await _save("16_deployed_observer_view")
-		_main._open_tool("optics")
 		_main._open_tool("deploy")
-		_main.player.focus_at(Vector3(2, Tower.FLOOR_Y, -0.8), Vector3(2, Tower.FLOOR_Y + 1.5, -4.1), 65)
+		_main.player.focus_at(Vector3(3.3, Tower.FLOOR_Y, -0.8), Vector3(3.3, Tower.FLOOR_Y + 1.5, -4.1), 65)
 		_main._open_tool("deploy")
 		if not _main.ranging.deployed:
-			push_error("Second capture rangefinder deployment failed: " + str(_main.ranging.status))
+			push_error("Second capture rangefinder placement failed: " + str(_main.ranging.status))
 			await _finish(1)
 			return
+		_main._open_tool("rangefinder")
 		await _save("17_rangefinder_moved")
 		var observer_eye := body.to_global(Vector3(0.225, 0.32, 1.05))
 		var bearing_window := body.find_child("BearingReadout", true, false) as Node3D
@@ -124,21 +140,35 @@ func _capture() -> void:
 		_main._open_tool("rangefinder")
 		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("binoculars")
-		await _save("18_binocular_observer_view")
-		_main._open_tool("optics")
-		await _save("19_binoculars_stowed")
-		_main.player.focus_at(Vector3(-2.65, Tower.FLOOR_Y, 0.9), Vector3(-2.65, Tower.FLOOR_Y + 1.1, -0.35))
+		await _save("18_binoculars_direct_view")
+		_main._open_tool("lower_binoculars")
+		await _save("19_binoculars_stowed_room")
+		_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+		Game.print_strike_card()
 		await _save("20_card_printing_table")
+		Game.take_data_card()
+		Game.attach_data_card("handboard", Vector2(0.5, 0.76))
+		_main._open_tool("handboard")
+		await _save("20b_reference_card_on_clipboard")
+		_main._open_tool("handboard")
+		Game.take_data_card()
+		Game.attach_data_card("radio", Vector2(0.23, 0.215))
+		ReviewPose.at_station(_main, "transmit")
+		_main._open_tool("handboard")
+		await _save("20c_reference_card_on_radio")
+		_main._open_tool("handboard")
+		_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.8), Vector3(0, Tower.FLOOR_Y + 1.1, 3.7), 54)
+		await _save("20d_wall_radio_log")
 		_look_at_station("frequency_note")
 		await _save("21_wall_orders")
-		_main.player.focus_at(Vector3(-2.75, Tower.FLOOR_Y, -1.65), Vector3(-4.42, Tower.FLOOR_Y + 2.97, -1.6), 50)
-		await _save("22_wind_instruments")
 		_main.player.focus_at(Vector3(1.40, Tower.FLOOR_Y, -0.4), Vector3(0, Tower.FLOOR_Y + 2.88, 3.82), 18)
 		await _save("23_analog_clock_closeup")
 		_main.player.focus_at(Vector3(2.95, Tower.FLOOR_Y, -1.2), Vector3(-500, 0, -1500), 70)
 		await _save("24_window_valley_overview")
-		_main.player.focus_at(Vector3(3.05, Tower.FLOOR_Y, 0.5), Vector3(3.05, Tower.FLOOR_Y + 2.90, 3.82), 34)
+		_main.player.focus_at(Vector3(3.05, Tower.FLOOR_Y, -0.4), Vector3(3.05, Tower.FLOOR_Y + 2.85, 1.50), 48)
 		await _save("25_wall_procedure_instructions")
+		await _review_strike_effects()
+		await _review_roof()
 		for lesson in 2:
 			for unit: Dictionary in Game.targets: unit.alive = false
 			Game.tick(0.1)
@@ -162,13 +192,78 @@ func _prepare_map() -> void:
 	_plot_drag(map, Vector2.ZERO, Vector2(1140, 0))
 	map.select_tool("mark")
 	_plot_click(map, Vector2(510, 1020))
-	Game.note_frequency(124.350, "VHF", "AM")
+	Game.note_frequency(float(Game.mission.frequency), "VHF", "AM")
 	Game.note_reading("wind_direction", 240, "Wind from", "deg")
 	Game.note_reading("wind_speed", 4.5, "Wind speed", "m/s")
 	Game.set_field_notes("Truck column east of the red barn.\nOwn troops hold the south end of bridge.\nCheck pilot grid before clearance.")
 	Game.print_strike_card()
 	Game.take_data_card()
 	Game.attach_data_card("map")
+
+
+func _review_strike_effects() -> void:
+	# A real target destruction creates the exact airborne/ground effects seen
+	# in play. Advance their actual tweens to inspect the finished aftermath.
+	_main.player.reset_post()
+	var unit: Dictionary = Game.targets[0]
+	_main.player.focus_at(Vector3(2.35, Tower.FLOOR_Y, -2.3), Game.world_of(unit.en, 1.0), 12)
+	unit.alive = false
+	Game.unit_destroyed.emit(unit)
+	Game.impacts.emit([unit.en], 30.0)
+	await _save("25b_strike_flash_and_smoke")
+	for tween: Tween in get_tree().get_processed_tweens():
+		tween.pause()
+		tween.custom_step(Valley.SMOKE_LIFETIME + 1.0)
+	await _save("25c_persistent_ground_scars_only")
+
+
+func _walk_review_path(target: Vector2) -> bool:
+	for step in 500:
+		var offset := target - Vector2(_main.player.position.x, _main.player.position.z)
+		if offset.length() < 0.001: return true
+		var stride := offset.normalized() * minf(offset.length(), 0.05)
+		if not _main.player.walk_step(Vector3(stride.x, 0, stride.y)):
+			push_error("Review walking path blocked at " + str(_main.player.position))
+			return false
+	return false
+
+
+func _look_from_current(target: Vector3, fov: float = Player.FOV_NORMAL) -> void:
+	var direction: Vector3 = (target - _main.player.camera.global_position).normalized()
+	_main.player.look_heading(rad_to_deg(atan2(direction.x, -direction.z)), rad_to_deg(asin(direction.y)))
+	_main.player.focus_fov = fov
+	_main.player.camera.fov = fov
+
+
+func _review_roof() -> void:
+	_main.ranging.stow()
+	_main.player.reset_post()
+	for point: Vector2 in [Vector2(2.35, 1.35), Vector2(4.55, 1.35), Vector2(4.55, -3.1)]:
+		if not _walk_review_path(point):
+			await _finish(1)
+	_look_from_current(Vector3(4.55, Tower.FLOOR_Y + 1.8, -0.6), 78)
+	await _save("29_stairs_and_roof_landing")
+	if not _walk_review_path(Vector2(2, -3.1)):
+		await _finish(1)
+	_main.player.look_heading(26.5, -2)
+	_main.player.focus_fov = Player.FOV_NORMAL
+	await _save("30_rooftop_clear_view")
+	_main._open_tool("rangefinder")
+	_main._open_tool("deploy")
+	if not _main.ranging.deployed:
+		push_error("Rooftop capture could not place the rangefinder: " + str(_main.ranging.status))
+		await _finish(1)
+	await _save("31_rooftop_rangefinder_sight")
+	_main._open_tool("rangefinder")
+	if not _walk_review_path(Vector2(0, -1.2)):
+		await _finish(1)
+	_look_from_current(_main.ranging.body.global_position, 65)
+	await _save("32_rooftop_tripod")
+	for point: Vector2 in [Vector2(-3.65, -1.2), Vector2(-3.65, -1.65)]:
+		if not _walk_review_path(point):
+			await _finish(1)
+	_look_from_current(Vector3(-5.20, Tower.ROOF_Y + 1.85, -1.6), 55)
+	await _save("22_wind_instruments")
 
 
 func _draw_line(map: MapView, start: Vector2, end: Vector2) -> void:
@@ -210,6 +305,8 @@ func _look_at_station(id: String) -> void:
 
 
 func _save(name: String) -> void:
+	if not _only.is_empty() and name not in _only:
+		return
 	for frame in 24:
 		Game.paused = true
 		_main.player.active = false

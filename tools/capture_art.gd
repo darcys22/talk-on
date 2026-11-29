@@ -4,15 +4,15 @@ extends Node
 ##   res://tools/capture_art.tscn -- --output-dir=/tmp/talk-on-art
 
 const VIEWS := {
-	"tower": [Vector3(1.95, 31.85, 2.25), Vector3(-0.25, 31.0, -1.3), 72.0],
-	"radio": [Vector3(-0.6, 31.8, 0.7), Vector3(-1.3, 31.4, 3.3), 58.0],
-	"transmission_desk": [Vector3(2.3, 31.9, 0.1), Vector3(1.05, 31.0, 2.3), 62.0],
+	"tower": [Vector3(4.4, 32.6, -2.8), Vector3(-0.7, 31.5, 2.0), 76.0],
+	"radio": [Vector3(3.4, 31.8, 0.0), Vector3(3.4, 31.25, 1.85), 68.0],
+	"receiver_side": [Vector3(0.4, 31.8, 2.85), Vector3(1.95, 31.35, 2.85), 66.0],
 	"teleprinter": [Vector3(-2.4, 32.4, 1.0), Vector3(-3.05, 32.0, 3.5), 60.0],
-	"radio_log": [Vector3(2.3, 32.2, 0.9), Vector3(3.05, 32.2, 3.65), 62.0],
-	"card_printer": [Vector3(-1.5, 31.7, 0.55), Vector3(-2.65, 31.0, -0.3), 64.0],
+	"radio_log": [Vector3(1.0, 32.1, 1.0), Vector3(0, 31.75, 3.6), 62.0],
+	"card_printer": [Vector3(-3.7, 31.7, 1.2), Vector3(-4.65, 31.1, 2.8), 58.0],
 	"clock": [Vector3(0, 32.75, 1.8), Vector3(0, 32.88, 3.82), 30.0],
-	"map": [Vector3(-0.6, 32.3, 1.8), Vector3(0, 31.47, -0.8), 64.0],
-	"wind": [Vector3(-2.6, 32.6, -1.5), Vector3(-4.42, 32.97, -1.6), 54.0],
+	"map": [Vector3(-0.6, 32.3, 1.8), Vector3(0, 31.47, -1.1), 64.0],
+	"wind": [Vector3(-3.6, 32.6, -1.5), Vector3(-5.42, 32.97, -1.6), 54.0],
 	"valley": [Vector3(-1100, 480, 360), Vector3(150, 0, -1200), 62.0],
 	"church": [Vector3(-642, 28, -1440), Vector3(-600, 15, -1500), 55.0],
 	"barn": [Vector3(335, 20, -955), Vector3(300, 7, -1000), 55.0],

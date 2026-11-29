@@ -1,0 +1,233 @@
+extends Node
+## Real viewport pointer drags move the one authored card between room objects.
+
+var _failures: PackedStringArray = []
+var _main: Node
+var _pointer := Vector2.ZERO
+var _muted := false
+var _accumulated := true
+
+
+func _ready() -> void:
+	_muted = Sound.is_muted()
+	_accumulated = Input.use_accumulated_input
+	Input.use_accumulated_input = false
+	Sound.set_muted(true, false)
+	get_window().size = Vector2i(1440, 900)
+	get_window().content_scale_size = Vector2i(1440, 900)
+	await _run()
+	Sound.set_muted(_muted, false)
+	Input.use_accumulated_input = _accumulated
+	await Sound.shutdown()
+	if _failures.is_empty():
+		print("CARD DRAG TEST PASSED")
+		get_tree().quit(0)
+	else:
+		for failure in _failures:
+			printerr("FAILED: " + failure)
+		print("CARD DRAG TEST FAILED (%d)" % _failures.size())
+		get_tree().quit(1)
+
+
+func _check(condition: bool, description: String) -> bool:
+	if not condition:
+		_failures.append(description)
+	return condition
+
+
+func _frames(count: int = 3) -> void:
+	for frame in count:
+		Game.paused = true
+		if _main != null:
+			_main.player.active = false
+		await get_tree().process_frame
+
+
+func _run() -> void:
+	_main = load("res://scenes/main.tscn").instantiate()
+	add_child(_main)
+	await _frames()
+	_main.start_mission(0)
+	_main.valley.set_process(false)
+	await _frames()
+	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
+	Game.set_field_notes("Keep this printed snapshot.")
+	Game.set_card_grid("321-654")
+	Game.set_attack_heading(127)
+	var original_frequency: float = Game.radio.freq
+	var print_station: Dictionary = {}
+	for station: Dictionary in _main.tower.stations:
+		if str(station.id) == "card_print":
+			print_station = station
+			break
+	if not _check(not print_station.is_empty(), "dedicated printer has its actual print control"):
+		return
+	_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+	await _frames()
+	await _click(_main.player.camera.unproject_position(print_station.pos))
+	if not _check(Game.has_data_card() and Game.card_mount == "printer", "clicking the physical print control produces the reference card"):
+		return
+	var snapshot: Dictionary = Game.printed_card.duplicate(true)
+	var card: Node3D = _main.card_drag.card
+	if not _check(card != null and ImportedAssets.first_mesh(card) != null, "reference card is an authored 3D asset"):
+		return
+	var size := _authored_card_size(card)
+	_check(absf(size.x - 0.13) < 0.006 and absf(size.y - 0.09) < 0.006, "physical card is 13 by 9 cm and fits the clipboard paper")
+	_main._open_tool("handboard")
+	await _frames()
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.78)))
+	if not _check(Game.card_mount == "handboard", "actual pointer drag transfers printer card onto the clipboard"):
+		return
+	_check(Game.card_offset("handboard").distance_to(Vector2(0.5, 0.78)) < 0.035, "clipboard remembers the drop's normalized position")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.24)))
+	_check(Game.card_mount == "handboard" and Game.card_offset("handboard").distance_to(Vector2(0.5, 0.24)) < 0.035, "dragging the mounted card repositions it on the clipboard")
+	var notes: HandboardView = _main.views.handboard
+	var first_entry: Control = notes.entry_control(int(Game.recorded_entries[0].id))
+	var entry_point := first_entry.get_global_transform_with_canvas() * (first_entry.size * 0.5)
+	_check(notes.reference_card_rect().has_point(entry_point), "reference card physically covers the recorded-row test point")
+	var records := Game.recorded_entries.size()
+	ReviewPose.at_station(_main, "map")
+	await _frames()
+	await _raise_board()
+	await _drag_card_to(_surface_point("map", Vector2(0.35, 0.5)))
+	if not _check(Game.card_mount == "map", "clipboard reference can be dragged onto the physical plotting map"):
+		return
+	await _drag_card_to(_surface_point("map", Vector2(0.6, 0.6)))
+	_check(Game.card_offset("map").distance_to(Vector2(0.6, 0.6)) < 0.035, "map reference can be repositioned by dragging its actual card")
+	var saved_map := Game.card_offset("map")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)))
+	_check(Game.card_mount == "handboard" and Game.card_offset("map").is_equal_approx(saved_map), "moving to clipboard preserves the map's previous card position")
+	ReviewPose.at_station(_main, "transmit")
+	await _frames()
+	await _raise_board()
+	await _drag_card_to(_radio_point(Vector2(0.72, 0.18)))
+	if not _check(Game.card_mount == "radio", "clipboard reference can be dragged freely onto the actual radio face"):
+		return
+	_check(Game.card_offset("radio").distance_to(Vector2(0.72, 0.18)) < 0.035, "radio stores an arbitrary face position rather than forcing a socket")
+	await _drag_card_to(_radio_point(Vector2(0.62, 0.6)))
+	_check(Game.card_mount == "radio" and Game.card_offset("radio").distance_to(Vector2(0.62, 0.6)) < 0.035, "radio reference can be repositioned across the instrument face")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)))
+	_check(Game.card_mount == "handboard", "radio reference can be dragged back to the clipboard")
+	var before_invalid := Game.card_offset("handboard")
+	await _drag_card_to(Vector2(30, 90))
+	_check(Game.card_mount == "handboard" and Game.card_offset("handboard").is_equal_approx(before_invalid), "release away from an accepting surface restores the previous card position")
+	_check(not Game.set_card_offset("handboard", Vector2(NAN, 0.5)) and Game.card_offset("handboard").is_equal_approx(before_invalid), "invalid placement coordinates cannot corrupt the physical card state")
+	Game.set_field_notes("Amended after the card was printed.")
+	await _frames()
+	_check(Game.printed_card == snapshot and Game.printed_card_stale, "dragging or editing notes never changes the immutable printed snapshot")
+	_check(Game.card_mount == "handboard", "a stale printed reference remains physically mounted")
+	_check(str(Game.card.grid) == "321-654" and int(Game.card.heading) == 127 and is_equal_approx(Game.radio.freq, original_frequency), "all card transfers preserve manual radio grid, heading and tuning")
+	_main._open_tool("binoculars")
+	await _frames()
+	_check(not _main.card_drag.card.is_visible_in_tree() and _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(_main.card_drag.card_position())).is_empty(), "hidden reference cards never intercept optical-view input")
+	_main._open_tool("lower_binoculars")
+	await _frames()
+	_check(_main.card_drag.card.is_visible_in_tree(), "leaving binoculars restores the mounted physical card")
+	await _raise_board()
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.24)))
+	_check(notes.reference_card_rect().has_point(entry_point), "discard test targets a card covering a recorded note")
+	var written_notes := Game.field_notes_text
+	var look_from: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position())
+	var before_look: float = _main.player.rotation.y
+	_move(look_from)
+	_main.player.active = true
+	_button(look_from, MOUSE_BUTTON_RIGHT, true)
+	_move(look_from + Vector2(35, 0), MOUSE_BUTTON_MASK_RIGHT)
+	_button(look_from + Vector2(35, 0), MOUSE_BUTTON_RIGHT, false)
+	await _frames()
+	_check(not is_equal_approx(_main.player.rotation.y, before_look), "right-drag over a reference card still looks around")
+	_check(Game.has_data_card() and Game.card_mount == "handboard" and Game.recorded_entries.size() == records and Game.field_notes_text == written_notes, "looking by right-drag preserves the card and the notes underneath")
+	var old_serial := int(snapshot.serial)
+	await _click(_main.surfaces.handboard.viewport_point_on_screen(_main.player.camera, entry_point), MOUSE_BUTTON_RIGHT)
+	_check(not Game.has_data_card() and not _main.card_drag.card.is_visible_in_tree(), "right-click discards the physical reference card")
+	_check(Game.recorded_entries.size() == records and Game.field_notes_text == written_notes, "discarding a card never erases the recorded row or writing below it")
+	var empty_hit: Dictionary = _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(_main.card_drag.card_position()))
+	_check(empty_hit.is_empty() and not _main.card_drag.is_dragging(), "discarded paper cannot be picked up or dragged")
+	_check(str(Game.card.grid) == "321-654" and int(Game.card.heading) == 127 and is_equal_approx(Game.radio.freq, original_frequency), "discarding paper preserves all manual radio settings")
+	_check(Game.print_strike_card() and int(Game.printed_card.serial) == old_serial + 1 and Game.card_mount == "printer", "discarding allows a fresh print without resetting its serial number")
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "card dragging preserves the visible pointer")
+
+
+func _authored_card_size(card: Node3D) -> Vector2:
+	var bounds := AABB()
+	var meshes: Array[Node] = card.find_children("*", "MeshInstance3D", true, false)
+	for node: Node in meshes:
+		var mesh := node as MeshInstance3D
+		var local := ImportedAssets.relative_transform(mesh, card) * mesh.get_aabb()
+		bounds = bounds.merge(local)
+	var scaled := bounds.size * card.global_basis.get_scale().abs()
+	var sides := [scaled.x, scaled.y, scaled.z]
+	sides.sort()
+	return Vector2(sides[2], sides[1])
+
+
+func _surface_point(id: String, uv: Vector2) -> Vector2:
+	var surface: WorldSurface = _main.surfaces[id]
+	return surface.viewport_point_on_screen(_main.player.camera, uv * Vector2(surface.viewport.size))
+
+
+func _raise_board() -> void:
+	if not _main.player.handboard_raised:
+		var event := InputEventKey.new()
+		event.physical_keycode = KEY_TAB
+		event.keycode = KEY_TAB
+		event.pressed = true
+		Input.parse_input_event(event)
+		var release := event.duplicate() as InputEventKey
+		release.pressed = false
+		Input.parse_input_event(release)
+		await _frames()
+	_check(_main.player.handboard_raised, "Tab raises the physical clipboard for reachable card transfer")
+
+
+func _radio_point(uv: Vector2) -> Vector2:
+	var model: Node3D = _main.tower.radio_model
+	var mount := model.find_child("ReferenceCardMount", true, false) as Node3D
+	var front := model.global_transform.affine_inverse() * mount.global_position
+	var rect := CardDrag.RADIO_RECT
+	var position := Vector3(rect.position.x + uv.x * rect.size.x, rect.end.y - uv.y * rect.size.y, front.z)
+	return _main.player.camera.unproject_position(model.to_global(position))
+
+
+func _drag_card_to(target: Vector2) -> void:
+	var from: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position())
+	_check(get_viewport().get_visible_rect().has_point(from) and get_viewport().get_visible_rect().has_point(target), "card and drop target are both visible to the operator")
+	var original: Vector3 = _main.card_drag.card_position()
+	_move(from)
+	_button(from, MOUSE_BUTTON_LEFT, true)
+	await _frames()
+	_check(Game.card_carried, "pressing the actual card picks it up for a captured drag")
+	_move(from.lerp(target, 0.5), MOUSE_BUTTON_MASK_LEFT)
+	await _frames()
+	_check(_main.card_drag.card.is_visible_in_tree() and _main.card_drag.card_position().distance_to(original) > 0.01, "authored card follows the held pointer instead of a flat proxy")
+	_move(target, MOUSE_BUTTON_MASK_LEFT)
+	await _frames()
+	_button(target, MOUSE_BUTTON_LEFT, false)
+	await _frames()
+
+
+func _click(point: Vector2, button: int = MOUSE_BUTTON_LEFT) -> void:
+	_move(point)
+	_button(point, button, true)
+	_button(point, button, false)
+	await _frames()
+
+
+func _move(point: Vector2, mask: int = 0) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	event.global_position = point
+	event.relative = point - _pointer
+	event.button_mask = mask
+	_pointer = point
+	Input.parse_input_event(event)
+
+
+func _button(point: Vector2, index: int, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = point
+	event.button_index = index
+	event.pressed = pressed
+	event.button_mask = (MOUSE_BUTTON_MASK_LEFT if index == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT) if pressed else 0
+	Input.parse_input_event(event)

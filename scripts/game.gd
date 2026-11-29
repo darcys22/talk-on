@@ -10,6 +10,7 @@ signal mission_started(index: int)
 signal objectives_changed
 signal mission_ended(result: Dictionary)
 signal notepad_changed
+signal data_card_changed
 signal unit_destroyed(unit: Dictionary)
 signal impacts(points: Array, radius: float)
 signal aircraft_run(aim: Vector2, heading: float, duration: float)
@@ -20,6 +21,11 @@ const EXPOSURE_PER_TRANSMISSION := 12.0
 const EXPOSURE_SHORT := 4.0
 const END_DELAY := 5.0
 const TOWER_LOST := "Tower knocked out"
+const CARD_MOUNTS := ["printer", "map", "radio", "handboard"]
+const DEFAULT_CARD_OFFSETS := {
+	"printer": Vector2(0.5, 0.5), "map": Vector2(0.82, 0.75),
+	"radio": Vector2(0.5, 0.5), "handboard": Vector2(0.5, 0.82),
+}
 
 var missions: Array = []
 var aircraft: Dictionary = {}
@@ -50,6 +56,8 @@ var recorded_entries: Array[Dictionary] = []
 var field_notes_text := ""
 var printed_card: Dictionary = {}
 var card_mount := ""
+## Normalized card-centre UV, remembered independently on each physical mount.
+var card_offsets: Dictionary = DEFAULT_CARD_OFFSETS.duplicate()
 var printed_card_stale := false
 var card_carried: bool:
 	get: return not printed_card.is_empty() and card_mount == ""
@@ -148,6 +156,7 @@ func start_mission(index: int) -> void:
 		return
 	mission_index = clampi(index, 0, missions.size() - 1)
 	mission = (missions[mission_index] as Dictionary).duplicate(true)
+	_randomize_air_channels()
 	time_left = float(mission.get("time_limit", 480.0))
 	elapsed_time = 0.0
 	tutorial_stage = 0
@@ -217,6 +226,15 @@ func is_tutorial() -> bool:
 	return bool(mission.get("tutorial", false))
 
 
+func _randomize_air_channels() -> void:
+	mission.air_nets = Radio.randomized_air_nets(mission.get("air_nets", []), rng)
+	if not mission.air_nets.is_empty():
+		var primary: Dictionary = mission.air_nets[0]
+		mission.frequency = primary.frequency
+		mission.radio_set = primary.set_id
+		mission.radio_mode = primary.mode
+
+
 func tutorial_lesson_count() -> int:
 	return 1 + (missions[mission_index].get("tutorial_followups", []) as Array).size() if is_tutorial() else 0
 
@@ -235,6 +253,7 @@ func _advance_tutorial() -> void:
 	_lesson_note_start = _next_note_id
 	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind"]:
 		mission[key] = source[key].duplicate(true) if source[key] is Array or source[key] is Dictionary else source[key]
+	_randomize_air_channels()
 	mission.orders = lesson.orders
 	mission["lesson_title"] = lesson.title
 	wind_from = float(mission.wind.from)
@@ -260,13 +279,13 @@ func tutorial_hint() -> String:
 		Radio.Phase.INBOUND: return prefix + "Flight inbound. Watch the valley and wait for the run-in call."
 		Radio.Phase.RUN_IN: return prefix + "CLEARED HOT authorises release. ABORT cancels before weapons release."
 	if not notepad.has("bearing") or not notepad.has("range"):
-		return prefix + "B observes; C sights bearing. F equips the rangefinder. Lower it with V and click its readings."
+		return prefix + "Walk upstairs for a clear view. B observes; C sights bearings. R carries RF; P places it; R leaves the sight. Click readings to note."
 	var current_plot := recorded_entries.any(func(entry: Dictionary) -> bool: return int(entry.id) > _lesson_note_start and entry.kind == "plot")
 	if not current_plot:
 		return prefix + "Drag a bearing line and distance circle on the table; mark their crossing to note the grid."
 	if not radio.is_ready(): return prefix + "Walk to MAIN POWER, pull its lever and let the receivers warm."
-	if radio.contact_data().is_empty(): return prefix + "Read the new AIR channel on the wall. Select its radio type and tune its frequency."
-	if not is_valid_grid(str(card.grid)): return prefix + "Enter the handboard grid using the desk's six digit wheels, then TRANSMIT."
+	if radio.contact_data().is_empty(): return prefix + "Read the new VHF AIR channel on the wall. Select a numbered radio, then tune its side dials."
+	if not is_valid_grid(str(card.grid)): return prefix + "Enter the handboard grid using the radio's six digit wheels, then key the handset."
 	return prefix + "Check the target grid and attack heading, then press TRANSMIT. Practice sorties are unlimited."
 
 
@@ -351,7 +370,9 @@ func _reset_card() -> void:
 	printed_card = {}
 	card_mount = ""
 	printed_card_stale = false
+	card_offsets = DEFAULT_CARD_OFFSETS.duplicate()
 	card_status = "Record a bearing, range and grid to print a reference data card."
+	data_card_changed.emit()
 
 
 func set_card_grid(grid: String) -> void:
@@ -382,10 +403,10 @@ func note_range(value: float) -> void:
 
 func note_frequency(value: float, set_id: String, mode: String = "") -> void:
 	set_id = set_id.strip_edges().to_upper()
-	if is_nan(value) or is_inf(value) or not radio.sets.has(set_id):
+	if is_nan(value) or is_inf(value) or not Radio.TYPE_DEFINITIONS.has(set_id):
 		return
 	var selected_mode := radio.default_mode_for(set_id) if mode == "" else mode.to_upper()
-	if selected_mode not in radio.sets[set_id].modes:
+	if selected_mode not in Radio.TYPE_DEFINITIONS[set_id].modes:
 		return
 	if notepad.get("frequency", -1.0) == value and notepad.get("radio_set", "") == set_id and notepad.get("mode", "") == selected_mode:
 		return
@@ -541,11 +562,23 @@ func print_strike_card() -> bool:
 	card_mount = "printer"
 	printed_card_stale = false
 	card_status = "Data card %03d printed. Take it from the card table." % _print_serial
+	data_card_changed.emit()
 	return true
 
 
 func has_data_card() -> bool:
-	return not printed_card.is_empty() and str(printed_card.get("mission_id", "")) == str(mission.get("id", mission_index))
+	return not printed_card.is_empty()
+
+
+func discard_data_card() -> bool:
+	if not has_data_card():
+		return false
+	printed_card = {}
+	card_mount = ""
+	printed_card_stale = false
+	card_status = "Reference card discarded. You can print another at the card table."
+	data_card_changed.emit()
+	return true
 
 
 func take_data_card() -> bool:
@@ -553,23 +586,47 @@ func take_data_card() -> bool:
 		card_status = "Print a data card at the card table, then take it."
 		return false
 	card_mount = ""
-	card_status = "Carrying data card %03d. Pin it to the map or clip it to the radio." % int(printed_card.serial)
+	card_status = "Carrying data card %03d. Place it on the map, clipboard or radio." % int(printed_card.serial)
+	data_card_changed.emit()
 	return true
 
 
-func attach_data_card(mount: String) -> bool:
-	if mount not in ["map", "radio"] or not has_data_card() or not card_carried:
+func attach_data_card(mount: String, offset: Vector2 = Vector2(-1, -1)) -> bool:
+	if mount not in CARD_MOUNTS or not has_data_card() or not card_carried:
 		card_status = "Take a printed data card before attaching it."
 		return false
+	if offset != Vector2(-1, -1) and not offset.is_finite():
+		return false
+	if offset != Vector2(-1, -1):
+		card_offsets[mount] = offset.clamp(Vector2.ZERO, Vector2.ONE)
 	card_mount = mount
-	card_status = "Data card %03d %s as a reference." % [int(printed_card.serial), "pinned to the map" if mount == "map" else "clipped to the radio"]
+	card_status = "Data card %03d placed on the %s as a reference." % [int(printed_card.serial), "clipboard" if mount == "handboard" else mount]
+	data_card_changed.emit()
+	return true
+
+
+func card_offset(mount: String = "") -> Vector2:
+	return card_offsets.get(card_mount if mount == "" else mount, Vector2(0.5, 0.5))
+
+
+func set_card_offset(mount: String, offset: Vector2) -> bool:
+	if not has_data_card() or mount not in CARD_MOUNTS or card_mount != mount or not offset.is_finite():
+		return false
+	var position := offset.clamp(Vector2.ZERO, Vector2.ONE)
+	if card_offset(mount).is_equal_approx(position):
+		return true
+	card_offsets[mount] = position
+	data_card_changed.emit()
 	return true
 
 
 func _invalidate_printed_card() -> void:
 	if not printed_card.is_empty():
+		var was_stale := printed_card_stale
 		printed_card_stale = true
 		card_status = "Notes changed. The physical data card retains its earlier readings."
+		if not was_stale:
+			data_card_changed.emit()
 
 
 func set_attack_heading(degrees: float) -> void:

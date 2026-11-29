@@ -6,7 +6,7 @@ extends Node3D
 signal walked
 
 const SPEED := 2.5
-const BOUND_X := 4.15
+const BOUND_X := 5.15
 const BOUND_Z := 3.65
 const EYE_HEIGHT := 1.6
 const FOV_NORMAL := 70.0
@@ -187,7 +187,7 @@ func _process(delta: float) -> void:
 			_compass_readout.text = "%05.1f°" % compass_reading()
 	if _handboard_rig != null:
 		_handboard_rig.visible = tool_mode == "walk" and not optics_active
-		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.44, -0.08, -0.66)
+		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.54, -0.26, -0.72)
 	if _map_rig != null:
 		_map_rig.visible = tool_mode == "walk" and map_raised and not optics_active
 	if _shake > 0.001:
@@ -213,8 +213,28 @@ func _process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_D):
 		move.x += 1.0
 	if move != Vector3.ZERO:
-		leave_focus()
 		var step := (global_transform.basis * move.normalized()) * SPEED * delta
-		position.x = clampf(position.x + step.x, -BOUND_X, BOUND_X)
-		position.z = clampf(position.z + step.z, -BOUND_Z, BOUND_Z)
+		walk_step(step)
+
+
+func walk_step(step: Vector3) -> bool:
+	var moved := _walk_to(position + Vector3(step.x, 0, step.z))
+	# Slide along a rail or shaft edge when a diagonal step meets it.
+	if not moved and not is_zero_approx(step.x) and not is_zero_approx(step.z):
+		moved = _walk_to(position + Vector3(step.x, 0, 0))
+		moved = _walk_to(position + Vector3(0, 0, step.z)) or moved
+	if moved:
+		leave_focus()
 		walked.emit()
+	return moved
+
+
+func _walk_to(destination: Vector3) -> bool:
+	destination.x = clampf(destination.x, -BOUND_X, BOUND_X)
+	destination.z = clampf(destination.z, -BOUND_Z, BOUND_Z)
+	var height := Tower.walk_height(Vector2(destination.x, destination.z), position.y)
+	if not is_finite(height): return false
+	destination.y = height
+	if destination.is_equal_approx(position): return false
+	position = destination
+	return true

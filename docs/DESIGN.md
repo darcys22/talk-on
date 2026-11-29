@@ -7,10 +7,10 @@ Short version of the design doc, kept next to the code.
 1. **The procedure is the game.** One strike takes eight to ten manual
    steps. Nothing is automated, and skipping a step has a visible cost.
 2. **Everything has a physical source.** Measurements live on instruments,
-   handwritten notes, printed cards and radio displays. Controls live on the
+   handwritten notes, printed cards, instrument readouts and the wall radio log. Controls live on the
    3D equipment. A persistent pointer operates them; right-drag looks around.
-3. **You never leave the room.** The tower is the only set. The war is
-   something you see through glass and hear through a headset.
+3. **You stay at the observation post.** The tower room and its open roof
+   are the only set. The war is something you observe and hear over the radio.
 4. **Slow machines create planning.** The radio warms up, aircraft take
    time to arrive, the rangefinder traverses slowly. Good players use the wait.
 
@@ -18,28 +18,53 @@ Short version of the design doc, kept next to the code.
 
 Tower 9, a concrete observation post above a contested river valley in an
 invented war, alternate 1950s. Valve radios, brass and bakelite. You are the
-lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
+lone air controller. Access to the ground below is sealed; supplies come up
+by dumbwaiter. An internal steel stairway leads to the observation roof.
+The imported room is 11×8 metres, with narrow observation windows, a large
+sloped drafting table and clear walking aisles. Orders and the small-card printer share one
+rear corner; the clock and conversation printer occupy the centre of that
+wall. One radio cabinet stands beneath a suspended operator's drill in the
+other corner. Its transmission controls face the room; its tuning controls
+face inward from the cabinet's right side. Wall shelves, manuals, a thermos, mug,
+headphones and a tool rack add working detail above the walking paths.
+The roof is 3.6 metres above the room floor. Open grating stairs, bolted
+handrails and a guarded landing give a clear route up; perimeter rails sit
+below eye level for an unobstructed view of the valley. The wind bank is
+mounted on a braced weather mast high on the roof.
 
 ## The strike loop
 
 1. Take the request (teleprinter or ground unit).
-2. Find the target with handheld binoculars or the portable stereo rangefinder.
-3. Lower the rangefinder and copy its built-in compass bearing and range.
+2. Climb to the roof for a clear view and find the target with handheld
+   binoculars or the portable stereo rangefinder.
+   R equips the rangefinder; P places it and enters its sight. R leaves or
+   returns to a nearby placed instrument; P picks it up again.
+3. Leave the rangefinder sight with R and copy its built-in compass bearing
+   and range.
    The handheld sighting compass is an independent alternative.
-4. Read the air (wind vane, anemometer, light).
+4. Read the air at the roof-mounted wind bank and note the light.
 5. Read the available flight channels on the wall orders.
 6. Read the held reference map without moving. Walk to the sloped drafting table,
    drag a bearing line and range circle, then mark their crossing to
    record the fix on the handboard. Free dragged measurements remain
-   available. Optionally print a reference card at the separate card table and pin it to equipment.
-7. Switch on MAIN POWER, turn the receiver type cog and tune the desired
-   flight's working channel. Enter grid and heading at the separate
-   transmission desk; walk between equipment and keep a card only if useful.
-8. Check the readback. Use READBACK CORRECT for matching target instructions,
+   available. Optionally print a small reference card beside the orders
+   typewriter. Its large readings are an immutable snapshot; drag it to a
+   useful position on the clipboard or across the radio's front face.
+7. Switch on MAIN POWER. Choose one of the five numbered radio memories,
+   walk to the cabinet's right side, turn the type cog and tune the desired
+   flight's working channel. Each memory retains its own tuning and audio
+   settings. Return to the front to enter grid and heading and transmit.
+8. Read the pilot's response on the wall radio-log printer. Use READBACK CORRECT for matching target instructions,
    or REPEAT for a wrong readback. Neither authorizes weapon release.
 9. During the run-in, CLEARED HOT authorizes release. ABORT remains available
    until weapons are released. There is no second confirmation after clearance.
 10. Assess and correct.
+
+The cabinet's front-right action column groups the keyed handset and TRANSMIT
+at the top, CLEARED HOT in the middle and ABORT below. Confirm/repeat sit beside
+an engraved reminder to check the wall log. Frequency, radio type, mode,
+volume, signal, memory selection, grid and heading remain physical instrument
+readouts. Conversation and flight progress are printed on the wall.
 
 ## Three clocks
 
@@ -57,19 +82,19 @@ current HH:MM:SS as an observation.
 
 | Design element | In the prototype | Still to build |
 | --- | --- | --- |
-| Tower room | 9×8m imported room, tall windows, larger wall typewriters/text, live world controls | Further mechanical animation and environmental detail |
+| Tower room and roof | 11×8m imported room with narrow windows, a real internal stairway, guarded open roof, large wall typewriters/text, clear aisles and authored shelf/tool details | Further mechanical animation and environmental detail |
 | Binoculars | B looks through the binoculars; B again stows them; right drag aims | Sway, focus |
 | Portable optics | Authored props, built-in RF magnetic compass and 0.1° readout, retained deployed aim, optical reticles and separate coarse/fine mechanisms | More optical distortion and weather effects |
 | Compass and handboard | Eye-level handheld sighting compass; nearly blank notes with one heading, flowing readings, right-click erase and free writing | Hands/pencil animation and richer handwriting |
-| Maps | M raises a held geographic reference; a larger sloped drafting table uses direct dragging for lines/circles, live readings and snapped fixes; compact edge pencils leave the chart dominant | Multiple sheets, grease-pencil colors, wipe |
-| Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
-| Radio | Walk to separate receiver cabinet and transmission desk; MAIN POWER starts receivers, authored coarse/fine wheels, six manual grid drums, tuned channel selects flight, separate readback and release controls | Ground-net conversations, antenna/fuse faults, jamming |
-| Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
+| Maps | M raises a held geographic reference; a 2.72×1.97m sheet on a 38° drafting deck uses direct dragging for lines/circles, live readings and snapped fixes; compact edge pencils leave the chart dominant | Multiple sheets, grease-pencil colors, wipe |
+| Wind | Large dials on an authored roof weather mast, correct scales and click-to-record | Gusts, cloud base, daylight |
+| Radio | One authored cabinet: front grid/heading/transmission controls, perpendicular right-side receiver controls, five numbered memories, independent tuning, type cog, separate coarse/fine wheels and a clear transmit/clearance/abort column; wall printer carries the conversation | Ground-net conversations, antenna/fuse faults, jamming |
+| Reference card | Small-format printer beside orders, immutable designed readings, free placement on clipboard and radio front; optional reference | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Target marking | Grid-based strikes; no smoke projector in the room | Ground-laid smoke, colours and flares |
 | Exposure | Mortar near-misses, tower knocked out | Cracked glass, cut phone line, antenna knocked off line |
 | Missions | Untimed three-lesson tutorial followed by two operational assignments; data-driven targets and teaching orders | Twelve-mission campaign, tool unlocks, endless mode |
-| Feedback | Wind/generator/static loops, spatial aircraft and bombs, printer/switch effects, live wall radio log | Recorded pilot voice fragments |
+| Feedback | Soft wind/mechanical/static loops, broadband propeller/airflow, falling-air rush, muffled distant impacts, printer/switch effects and live wall radio log; airborne effects dissipate while crater/wreck scars persist | Recorded pilot voice fragments |
 
 ## Build order
 

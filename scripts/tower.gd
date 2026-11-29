@@ -4,10 +4,43 @@ extends Node3D
 ## Live paper, radio displays and instrument pivots remain ordinary Godot nodes.
 
 const FLOOR_Y := 30.0
+const ROOF_Y := FLOOR_Y + 3.60
+const PLAY_BOUNDS := Rect2(-5.15, -3.65, 10.30, 7.30)
+const STAIRS_RECT := Rect2(3.95, -2.80, 1.20, 4.00)
+const ROOF_OPENING := Rect2(3.80, -2.75, 1.55, 2.25)
+const ROOF_BOUNDS := Rect2(-5.80, -4.30, 11.60, 8.60)
+const ROOF_UNDERSIDE_Y := FLOOR_Y + 3.40
+const MAX_WALK_STEP := 0.25
+
+
+## Authored stair treads rise north from the room to the roof landing. Choose
+## only a nearby connected surface, so approaching a stair side or shaft never
+## snaps the observer between floors. The smooth walking slope avoids head bob.
+static func walk_height(at: Vector2, current_height: float) -> float:
+	if not PLAY_BOUNDS.has_point(at): return NAN
+	var lower := FLOOR_Y
+	if STAIRS_RECT.has_point(at):
+		lower += (STAIRS_RECT.end.y - at.y) / STAIRS_RECT.size.y * (ROOF_Y - FLOOR_Y)
+	var nearest := lower
+	if not ROOF_OPENING.has_point(at) and absf(ROOF_Y - current_height) < absf(lower - current_height):
+		nearest = ROOF_Y
+	return nearest if absf(nearest - current_height) <= MAX_WALK_STEP else NAN
+
+
+## Flat working surfaces for tripod feet. Stairs and an open roof shaft cannot
+## receive equipment; the operator's current level selects the physical deck.
+static func flat_floor_height(at: Vector2, current_height: float) -> float:
+	if not PLAY_BOUNDS.has_point(at): return NAN
+	if absf(current_height - ROOF_Y) <= MAX_WALK_STEP:
+		return NAN if ROOF_OPENING.has_point(at) else ROOF_Y
+	if absf(current_height - FLOOR_Y) <= MAX_WALK_STEP:
+		return NAN if STAIRS_RECT.has_point(at) else FLOOR_Y
+	return NAN
 
 var stations: Array = []
 var radio_model: Node3D
-var transmission_model: Node3D
+var card_printer_model: Node3D
+var card_output_anchor: Node3D
 var _orders_label: Label3D
 var _orders_anchor: Node3D
 var _control_surfaces: Array[Dictionary] = []
@@ -20,8 +53,6 @@ var _air_header: Label3D
 var _air_hint: Label3D
 var _wind_needle: Node3D
 var _speed_needle: Node3D
-var _printed_card: Node3D
-var _printed_card_label: Label3D
 var _refresh := 0.0
 
 
@@ -72,9 +103,7 @@ func _build_stations() -> void:
 	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
 	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")
 	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.72, 2.72 * 900.0 / 1240.0)})
-	radio_model = _place("radio", Vector3(-1.30, FLOOR_Y, 3.60), PI)
-	radio_model.scale = Vector3.ONE * 1.05
-	transmission_model = _place("transmission_desk", Vector3(1.05, FLOOR_Y, 2.30), PI)
+	radio_model = _place("radio", Vector3(3.40, FLOOR_Y, 2.80), PI)
 	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
 	orders.scale = Vector3.ONE * 1.35
 	_orders_anchor = orders.find_child("PaperTextAnchor", true, false) as Node3D
@@ -95,21 +124,15 @@ func _build_stations() -> void:
 		air_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		air_label.hide()
 		_air_labels.append(air_label)
-	var card_table := _place("card_printer", Vector3(-2.65, FLOOR_Y, -0.65))
-	_printed_card = card_table.find_child("PrintedStrikeCard", true, false) as Node3D
-	if _printed_card != null:
-		_printed_card.hide()
-		_printed_card_label = _paper(_printed_card.find_child("CardTextAnchor", true, false), 22, 0.0004, 760)
-		_printed_card_label.rotation_degrees.x = -90
-	var print_button := card_table.find_child("PrintButtonAnchor", true, false) as Node3D
-	var output_tray := card_table.find_child("OutputTrayAnchor", true, false) as Node3D
+	card_printer_model = _place("card_printer", Vector3(-4.65, FLOOR_Y, 3.00), PI)
+	var print_button := card_printer_model.find_child("PrintButtonAnchor", true, false) as Node3D
+	card_output_anchor = card_printer_model.find_child("OutputTrayAnchor", true, false) as Node3D
 	_add_station("card_print", print_button.global_position, 0.16, "PRINT DATA CARD")
-	_add_station("card_take", output_tray.global_position, 0.23, "COLLECT CARD")
-	var log_printer := _place("wall_teleprinter", Vector3(3.05, FLOOR_Y - 0.98, 3.68), PI)
+	var log_printer := _place("wall_teleprinter", Vector3(0, FLOOR_Y - 0.98, 3.68), PI)
 	log_printer.scale = Vector3.ONE * 1.35
 	_log_label = _paper(log_printer.find_child("PaperTextAnchor", true, false), 48, 0.00084, 1120)
 	_left_ink(_log_label)
-	var board := _place("radio_procedure_board", Vector3(3.05, FLOOR_Y + 2.90, 3.91), PI)
+	var board := _place("radio_procedure_board", Vector3(3.05, FLOOR_Y + 2.85, 1.50), PI)
 	board.scale = Vector3.ONE * 1.25
 	var instruction_anchor := board.find_child("InstructionTextAnchor", true, false) as Node3D
 	var heading := _paper(instruction_anchor, 52, 0.0010, 1270)
@@ -117,7 +140,7 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. B BINOCULARS / C SIGHTING COMPASS\n3. F RANGEFINDER / V LOOK / LOWER\n   P PLACE / PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG BEARING / CIRCLE; MARK CROSSING\n6. MAIN POWER / TYPE / HOLD LEFT + PULL WHEELS\n7. DESK: ENTER GRID / TRANSMIT / CHECK READBACK\n   MATCH: READBACK CORRECT / WRONG: REPEAT\n8. RUN-IN: CLEARED HOT / ABORT BEFORE RELEASE"
+	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. STAIRS TO ROOF / B BINOCULARS / C COMPASS\n3. R CARRY RANGEFINDER; P PLACE + LOOK\n   R LEAVE / RETURN; P PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG BEARING / CIRCLE; MARK CROSSING\n6. MAIN POWER / SELECT R1-R5 / TUNE SIDE DIALS\n7. ENTER GRID + HEADING / KEY HANDSET\n   WALL LOG: MATCH READBACK / CONFIRM\n8. CLEARED HOT / ABORT BEFORE RELEASE"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
@@ -129,7 +152,7 @@ func _build_stations() -> void:
 	_add_station("clock_note", clock_face.global_position, 0.28, "Write clock time on handboard",
 		{"hit_anchor": clock_face, "hit_rect": Rect2(-0.28, -0.28, 0.56, 0.56), "hit_circle": 0.28})
 	_update_clock()
-	var wind := _place("wind_instruments", Vector3(-4.42, FLOOR_Y + 2.97, -1.6), PI * 0.5)
+	var wind := _place("wind_instruments", Vector3(-5.20, ROOF_Y + 1.85, -1.6), PI * 0.5)
 	wind.scale = Vector3.ONE * 1.6
 	_wind_needle = wind.find_child("DirectionNeedle", true, false) as Node3D
 	_speed_needle = wind.find_child("SpeedNeedle", true, false) as Node3D
@@ -178,24 +201,6 @@ func _update_paper() -> void:
 	# Large type fills the physical continuous-paper sheet.
 	log_lines.append_array(printed_log.slice(maxi(0, printed_log.size() - 16)))
 	_log_label.text = "\n".join(log_lines)
-	var printed: Dictionary = Game.printed_card
-	if _printed_card != null:
-		_printed_card.visible = not printed.is_empty() and Game.card_mount == "printer"
-	var card_text := "DATA CARD / NOT PRINTED"
-	if not printed.is_empty():
-		var snapshot: PackedStringArray = ["DATA CARD %03d" % int(printed.get("serial", 0)),
-			"GRID %s" % str(printed.get("grid", "--")),
-			"BRG %05.1f / RNG %d m" % [float(printed.get("bearing", 0)), int(printed.get("range", 0))],
-			"%07.3f %s %s" % [float(printed.get("frequency", 0)), str(printed.get("radio_set", "")), str(printed.get("mode", ""))]]
-		for entry: Dictionary in printed.get("entries", []).slice(-4):
-			if str(entry.get("kind", "")) not in ["bearing", "range", "plot", "frequency"]:
-				snapshot.append_array(_wrap_ink(str(entry.get("text", "")), 48))
-		var notes := str(printed.get("notes", "")).strip_edges()
-		if not notes.is_empty():
-			snapshot.append_array(_wrap_ink(notes, 48).slice(0, 3))
-		card_text = "\n".join(snapshot)
-	if _printed_card_label != null:
-		_printed_card_label.text = card_text
 
 
 func clock_seconds_since_midnight() -> float:

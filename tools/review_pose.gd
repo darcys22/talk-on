@@ -11,6 +11,6 @@ static func at_station(main: Node, id: String) -> void:
 		"map":
 			main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.4), (main.surfaces.map as WorldSurface).global_position + Vector3(0.25, 0, 0), Player.FOV_NORMAL)
 		"transmit":
-			main.player.focus_at(Vector3(1.4, Tower.FLOOR_Y, -0.4), Vector3(0.5, Tower.FLOOR_Y + 1.25, 1.85), 68.0)
+			main.player.focus_at(Vector3(3.40, Tower.FLOOR_Y, -0.10), Vector3(3.40, Tower.FLOOR_Y + 1.40, 1.65), 66.0)
 		"tuning":
-			main.player.focus_at(Vector3(-1.3, Tower.FLOOR_Y, 1.2), Vector3(-1.3, Tower.FLOOR_Y + 1.3, 3.1), 64.0)
+			main.player.focus_at(Vector3(0.75, Tower.FLOOR_Y, 2.80), Vector3(1.76, Tower.FLOOR_Y + 1.32, 2.80), 68.0)

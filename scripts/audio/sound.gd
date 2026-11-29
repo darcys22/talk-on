@@ -199,7 +199,7 @@ func _process(delta: float) -> void:
 	generator_player.volume_db = -25.0 + linear_to_db(maxf(_generator_gain * duck, 0.0001))
 	generator_player.pitch_scale = 0.85 + 0.15 * Game.radio.warm
 	var talking := Game.radio.phase in [Radio.Phase.SENDING, Radio.Phase.READBACK]
-	var squelch: bool = Game.radio.sets[Game.radio.active_set].squelch
+	var squelch: bool = Game.radio.sets[Game.radio.active_radio].squelch
 	var receiving := Game.radio.is_ready() and (talking or not squelch)
 	var static_gain := (1.0 - Game.radio.signal_strength() * 0.65) * Game.radio.volume if receiving else 0.0
 	(players.static as AudioStreamPlayer).volume_db = -32.0 + linear_to_db(maxf(static_gain * duck, 0.0001))

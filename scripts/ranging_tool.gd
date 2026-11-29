@@ -2,6 +2,9 @@ class_name RangingTool
 extends Node3D
 ## Portable stereo optics. Every visible control is part of an authored prop.
 
+const OPERATOR_REACH := 1.4
+const TRIPOD_CLEARANCE := 0.4
+
 var player: Player
 var equipped := ""
 var deployed := false
@@ -140,31 +143,53 @@ func stow() -> void:
 
 
 func toggle_rangefinder() -> void:
-	if optics_active: lower_optics()
 	if deployed:
-		pick_up()
+		if optics_active and equipped == "rangefinder":
+			lower_optics()
+			status = "Rangefinder left on its tripod. R looks through; P picks it up."
+		elif within_reach():
+			if optics_active: lower_optics()
+			equipped = "rangefinder"
+			toggle_optics()
+		else:
+			status = "Walk closer to the placed rangefinder."
 	else:
+		if optics_active: lower_optics()
 		equipped = "" if equipped == "rangefinder" else "rangefinder"
+		status = "Rangefinder held. P places it on its tripod." if equipped == "rangefinder" else "Rangefinder stowed."
 	Sound.paper()
+
+
+func within_reach() -> bool:
+	return deployed and absf(player.global_position.y - tripod.global_position.y) <= Tower.MAX_WALK_STEP and Vector2(player.global_position.x - tripod.global_position.x, player.global_position.z - tripod.global_position.z).length() <= OPERATOR_REACH
+
+
+func lower_binoculars() -> void:
+	if equipped == "binoculars":
+		lower_optics()
 
 
 func toggle_optics() -> void:
 	if optics_active:
 		lower_optics()
 		return
-	if equipped == "" and not deployed: return
-	if deployed and equipped != "binoculars" and player.global_position.distance_to(tripod.global_position) > 2.8: return
-	if deployed and equipped != "binoculars": equipped = "rangefinder"
+	if equipped != "binoculars":
+		if not deployed:
+			status = "Place the rangefinder with P before using its eyepiece."
+			return
+		if not within_reach():
+			status = "Walk closer to the placed rangefinder."
+			return
+		equipped = "rangefinder"
 	optics_active = true
 	player.optics_active = true
 	_update_camera()
 	view_camera.make_current()
+	if equipped == "rangefinder": status = "Rangefinder sight. R leaves it in place; P picks it up."
 	Sound.click()
 
 
 func lower_optics() -> void:
-	if optics_active and deployed and equipped == "rangefinder":
-		player.look_heading(yaw, pitch)
 	if equipped == "binoculars":
 		equipped = ""
 		_binocular_rig.hide()
@@ -176,24 +201,40 @@ func lower_optics() -> void:
 
 func deploy() -> bool:
 	if deployed: return pick_up()
-	if equipped != "rangefinder": return false
+	if equipped != "rangefinder":
+		status = "Use R to equip the rangefinder before placing it."
+		return false
 	lower_optics()
+	var operator_floor := Tower.flat_floor_height(Vector2(player.global_position.x, player.global_position.z), player.global_position.y)
+	if is_nan(operator_floor):
+		status = "Stand on a level floor before placing the tripod."
+		return false
 	var forward := -player.global_transform.basis.z
 	var at := player.global_position + forward * 0.9
-	at.x = clampf(at.x, -3.7, 3.7)
-	at.z = clampf(at.z, -3.1, 3.1)
-	at.y = Tower.FLOOR_Y
+	var placement_bounds := Tower.PLAY_BOUNDS.grow(-TRIPOD_CLEARANCE - 0.05)
+	at.x = clampf(at.x, placement_bounds.position.x, placement_bounds.end.x)
+	at.z = clampf(at.z, placement_bounds.position.y, placement_bounds.end.y)
 	var floor_point := Vector2(at.x, at.z)
-	var furniture: Array[Rect2] = [
-		Rect2(-1.5, -2.0, 3.0, 2.5).grow(0.4),
-		Rect2(-3.25, -1.35, 1.25, 1.7).grow(0.4),
-		Rect2(-0.325, 1.75, 2.75, 1.1).grow(0.35),
-		Rect2(-4.3, 2.75, 8.6, 1.25),
-	]
-	for footprint in furniture:
-		if footprint.has_point(floor_point):
-			status = "No clear floor in front. Step away from the furniture before placing the tripod."
-			return false
+	# All three feet need the operator's current deck. Sampling the footprint
+	# also keeps legs away from the stair opening and the guarded roof edge.
+	for east in [-TRIPOD_CLEARANCE, 0.0, TRIPOD_CLEARANCE]:
+		for north in [-TRIPOD_CLEARANCE, 0.0, TRIPOD_CLEARANCE]:
+			var support := Tower.flat_floor_height(floor_point + Vector2(east, north), operator_floor)
+			if is_nan(support) or not is_equal_approx(support, operator_floor):
+				status = "The tripod needs clear, level floor under every foot. Step away from the stairs or roof opening."
+				return false
+	at.y = operator_floor
+	if is_equal_approx(operator_floor, Tower.FLOOR_Y):
+		var furniture: Array[Rect2] = [
+			Rect2(-1.52, -1.96, 3.04, 1.72).grow(TRIPOD_CLEARANCE),
+			Rect2(1.75, 1.6, 3.15, 2.15).grow(TRIPOD_CLEARANCE),
+			Rect2(-5.2, 2.05, 1.1, 1.35).grow(TRIPOD_CLEARANCE),
+			Rect2(-5.5, 2.75, 11.0, 1.25),
+		]
+		for footprint in furniture:
+			if footprint.has_point(floor_point):
+				status = "No clear floor in front. Step away from the furniture before placing the tripod."
+				return false
 	tripod.global_position = at
 	_base_heading = fposmod(-rad_to_deg(player.rotation.y), 360)
 	yaw = _base_heading
@@ -208,12 +249,13 @@ func deploy() -> bool:
 	tripod.show()
 	_held.hide()
 	Sound.click()
+	toggle_optics()
 	return true
 
 
 func pick_up() -> bool:
 	if not deployed: return false
-	if Vector2(player.global_position.x - tripod.global_position.x, player.global_position.z - tripod.global_position.z).length() > 2.8:
+	if not within_reach():
 		status = "Approach the tripod to pick up the rangefinder."
 		return false
 	lower_optics()
@@ -226,6 +268,7 @@ func pick_up() -> bool:
 	_update_bearing_display()
 	tripod.hide()
 	_held.show()
+	status = "Rangefinder picked up. P places it again; R stows it."
 	Sound.paper()
 	return true
 
@@ -303,6 +346,7 @@ func _process(_delta: float) -> void:
 	_sync_held_aim()
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): _drag = ""
 	if not enabled and optics_active: lower_optics()
+	if optics_active and equipped == "rangefinder" and not within_reach(): lower_optics()
 	_held.visible = enabled and equipped == "rangefinder" and not deployed and not optics_active
 	_binocular_rig.visible = enabled and equipped == "binoculars" and not optics_active
 	if deployed: body.visible = true
@@ -321,7 +365,7 @@ func _update_camera() -> void:
 		view_camera.global_transform = body.global_transform
 		view_camera.global_position += -body.global_transform.basis.z * 0.50
 	else:
-		view_camera.global_transform = player.camera.global_transform
+		view_camera.global_transform = player.camera.get_camera_transform()
 		_sync_held_aim()
 	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else 4.0
 
@@ -374,7 +418,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 			if not best.is_empty() and absf(distance - float(best.distance)) <= 0.15:
 				preferred = score < float(best.score)
 			if distance > 0 and distance < 3.2 and preferred:
-				var prompt: String = str({"Eyepiece": "Look through the eyepiece", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
+				var prompt: String = str({"Eyepiece": "Look through the eyepiece" if deployed or model == binocular_model else "Place the rangefinder with P before looking through", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
 				best = {"id": id, "position": pointer, "distance": distance, "score": score, "model": model, "screen_center": camera.unproject_position(marker.global_position), "prompt": prompt}
 	return best
 

@@ -9,7 +9,7 @@ const N_MAX := 2500.0
 const PANEL := Vector2(1240, 900)
 const MAP_AREA := Rect2(44, 82, 1152, 704)
 const MAP_BOUNDS := Rect2(E_MIN, N_MIN, E_MAX - E_MIN, N_MAX - N_MIN)
-const CARD_RECT := Rect2(930, 651, 256, 142)
+const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
 const BEARING_INK := Color("3c5b72")
 const DISTANCE_INK := Color("9a4936")
 const SNAP_PIXELS := 12.0
@@ -23,7 +23,7 @@ var marked_points: Array[Dictionary] = []
 var tool := "measure"
 var tool_buttons: Dictionary = {}
 var plot_button: Button
-var card_button: Button
+var _card_guard: Control
 var selected_line := -1
 var selected_ray := -1
 var selected_circle := -1
@@ -44,6 +44,9 @@ func _ready() -> void:
 	super._ready()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if reference_only else Control.MOUSE_FILTER_STOP
 	Game.mission_started.connect(func(_index: int) -> void: clear_plot())
+	if not reference_only:
+		Game.data_card_changed.connect(_refresh_card_guard)
+		_refresh_card_guard()
 
 
 func _build() -> void:
@@ -62,8 +65,12 @@ func _build() -> void:
 		tool_buttons[id] = button
 	plot_button = _edge_button("WRITE GRID", Rect2(756, 844, 202, 40), _commit)
 	plot_button.name = "WriteGrid"
-	card_button = _edge_button("PIN CARD", Rect2(966, 844, 230, 40), _move_card)
-	card_button.name = "MapCardButton"
+	_card_guard = Control.new()
+	_card_guard.name = "PhysicalReferenceCardGuard"
+	_card_guard.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card_guard.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	_card_guard.gui_input.connect(func(_event: InputEvent) -> void: _card_guard.accept_event())
+	frame.add_child(_card_guard)
 
 
 func _edge_button(caption: String, rect: Rect2, action: Callable) -> Button:
@@ -122,8 +129,6 @@ func handle_mouse(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if not event.pressed:
 				if is_dragging(): _finish_drag()
-			elif CARD_RECT.has_point(point) and Game.card_mount == "map":
-				_move_card()
 			elif _chart_rect().has_point(point):
 				_start_drag(point)
 	queue_redraw()
@@ -342,10 +347,29 @@ func _commit() -> void:
 	else: _record_selected()
 
 
-func _move_card() -> void:
-	if Game.card_mount == "map": Game.take_data_card()
-	elif Game.card_carried: Game.attach_data_card("map")
-	_paper_sound()
+func _card_design_rect() -> Rect2:
+	var surface := get_viewport().get_parent() as WorldSurface
+	var physical := surface.physical_size if surface != null else Vector2(2.72, 2.72 * PANEL.y / PANEL.x)
+	var dimensions := REFERENCE_CARD_SIZE / physical * PANEL
+	return Rect2(Game.card_offset("map") * PANEL - dimensions * 0.5, dimensions)
+
+
+func reference_card_rect() -> Rect2:
+	if Game.card_mount != "map" or not Game.has_data_card():
+		return Rect2()
+	var rect := _card_design_rect()
+	var start := viewport_point(rect.position)
+	return Rect2(start, viewport_point(rect.end) - start)
+
+
+func _refresh_card_guard() -> void:
+	if _card_guard == null:
+		return
+	_card_guard.visible = Game.card_mount == "map" and Game.has_data_card()
+	if _card_guard.visible:
+		var rect := _card_design_rect()
+		_card_guard.position = rect.position
+		_card_guard.size = rect.size
 
 
 func _paper_sound() -> void:
@@ -357,8 +381,7 @@ func _process(_delta: float) -> void:
 	if not visible: return
 	if not reference_only:
 		plot_button.disabled = (selected_line < 0 and selected_point < 0) or is_dragging()
-		card_button.disabled = Game.card_mount != "map" and not Game.card_carried
-		card_button.text = "TAKE CARD" if Game.card_mount == "map" else "PIN CARD"
+		_refresh_card_guard()
 	queue_redraw()
 
 
@@ -577,7 +600,6 @@ func _draw() -> void:
 	_draw_constructions()
 	_draw_lines()
 	_draw_marks()
-	_draw_card()
 	legend(_selection_reading(), Vector2(44, 62), 23, RED)
 	legend(_message, Vector2(44, 834), 16, INK, 1152)
 
@@ -716,14 +738,3 @@ func _selection_reading() -> String:
 	if selected_ray >= 0: return "BEARING %05.1f°" % float(bearing_rays[selected_ray].bearing)
 	if selected_circle >= 0: return "RANGE %d m" % int(round(distance_circles[selected_circle].radius))
 	return "100 METRE GRID / DRAG TO DRAW"
-
-
-func _draw_card() -> void:
-	if Game.card_mount != "map" or Game.printed_card.is_empty(): return
-	paper(CARD_RECT)
-	draw_rect(Rect2(CARD_RECT.position + Vector2(90, -7), Vector2(76, 15)), STEEL)
-	var card: Dictionary = Game.printed_card
-	legend("%05.1f° / %d m" % [float(card.get("bearing", 0)), int(card.get("range", 0))], CARD_RECT.position + Vector2(12, 32), 20, INK)
-	legend("GRID " + str(card.get("grid", "--")), CARD_RECT.position + Vector2(12, 63), 23, RED)
-	legend("%.3f %s %s" % [float(card.get("frequency", 0)), card.get("set_id", ""), card.get("mode", "")], CARD_RECT.position + Vector2(12, 96), 17, INK)
-	legend("CLICK TO TAKE", CARD_RECT.position + Vector2(12, 126), 16, INK)

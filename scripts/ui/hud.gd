@@ -38,9 +38,9 @@ func _ready() -> void:
 	_tools.add_theme_constant_override("h_separation", 8)
 	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "optics", "deploy"]:
+	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "optics": "LOOK THROUGH [V]", "deploy": "PLACE [P]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [R]", "binoculars": "BINOCULARS [B]", "deploy": "PLACE [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
 		button.custom_minimum_size = Vector2(132, 30)
@@ -98,9 +98,9 @@ func _make_label(font_size: int) -> Label:
 func _process(_delta: float) -> void:
 	_prompt_label.text = prompt
 	_tools.visible = show_tools
-	var sight := _tools.get_node("ToolOptics") as Button
-	sight.visible = rangefinder_available
-	sight.text = "LOWER [V]" if rangefinder_optics else "LOOK THROUGH [V]"
+	var rangefinder := _tools.get_node("ToolRangefinder") as Button
+	rangefinder.text = "LEAVE RF [R]" if rangefinder_optics else ("USE RF [R]" if rangefinder_deployed else ("STOW RF [R]" if rangefinder_available else "RANGEFINDER [R]"))
+	rangefinder.disabled = rangefinder_deployed and not rangefinder_available
 	var tripod := _tools.get_node("ToolDeploy") as Button
 	tripod.visible = rangefinder_available or rangefinder_deployed
 	tripod.disabled = not rangefinder_available

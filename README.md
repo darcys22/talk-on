@@ -6,7 +6,7 @@ You find the target, fix its position, and talk an aircraft onto it over a
 heavy analog radio. Every strike is a manual procedure and the game never
 does a step for you.
 
-This is a playable **prototype**: one room, one valley, three missions and
+This is a playable **prototype**: one tower with a walkable observation roof, one valley, three missions and
 the full strike loop. It now includes original textured Blender models,
 ambient wind, generator and radio noise, aircraft, bomb and machinery sounds.
 Pilot conversations are still text; there are no recorded voices yet.
@@ -35,29 +35,37 @@ Or download a ready-made build from the **Actions** tab of this repository
 | Step | Where | What you do |
 | --- | --- | --- |
 | 1 | Orders and clock | Read the wall orders. Click an AIR line to record its callsign's type and frequency. Click the wall clock to write its **HH:MM:SS** reading on your handboard. |
-| 2 | Rangefinder | **F** equips the stereo rangefinder and **V** looks through or lowers it. Align the split reticle with the coarse/fine range wheels. Lower the eyepiece to see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
+| 2 | Rangefinder | **R** equips the stereo rangefinder in carry mode. **P** places its tripod and immediately opens the sight; it can only be used when placed. Align the split reticle with the coarse/fine range wheels. **R** leaves the eyepiece so you can see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
 | 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. **V** also fully stows them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
 | 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
 | 5 | Plotting table | **M** raises a reference map without moving you. Walk to the larger sloped drafting table. Choose a small pencil label along its near edge: **BEARING** drags from an origin toward your bearing; **CIRCLE** drags from a centre out to your range. Read the changing figures beside your stroke. Drag a line or circle to adjust it, or its small square grip to move its origin. **POINT** marks their crossing and writes the fix on the handboard. **MEASURE** draws a measured line with one drag. Plotting never fills radio digits. |
-| 6 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
-| 7 | Receiver cabinet | Walk to the tuning cabinet. Pull **MAIN POWER** and let the valves warm; it supplies the receivers together. Turn the type wheel, then the coarse and fine tuning wheels to reach a flight channel. The frequency, signal needle and callsign identify contact. |
-| 8 | Transmission desk | Walk to the adjacent operating desk. Turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
-| 9 | Transmission desk | Check the pilot's readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
-| 10 | Optics | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
+| 6 | Card table, optional | Beside the orders typewriter, press the red **PRINT DATA CARD** button. Drag the small card from its tray onto a chosen spot on your handboard, plotting paper or radio face. Drag to reposition; right-click to discard the card without erasing notes beneath it. Right-drag still looks around. Printing retains an immutable snapshot. |
+| 7 | Radio right side | Pull **MAIN POWER** and let the valves warm. Select a numbered radio **R1–R5** using the top wheel. On the cabinet’s right face, choose VHF and tune the assigned AIR channel with the coarse/fine wheels. The signal needle shows reception. Program another numbered radio for a second flight, then switch between your saved channels. |
+| 8 | Radio front | On the integrated radio front, turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
+| 9 | Wall radio log | Read the pilot’s replies on the typewriter under the clock. Check the readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
+| 10 | Optics | Watch the strike and assess the result. The wall typewriter under the clock is the only conversation and strike-progress display; the cabinet has no countdown or pilot readout. |
 
-With the rangefinder carried, **P** places its tripod on clear floor in front
-of you. Its pan and elevation mounts have separate coarse and fine handwheels.
-Use its eyepiece to observe, then lower it to read the built-in compass and
-range drum. The deployed instrument keeps its aim while you walk away or use
-other tools. Click the carry handle or press **P** nearby to pick it up and
-move it. Furniture blocks placement; step into a clear aisle first.
+With the rangefinder carried, **P** places its tripod on clear floor and enters
+the sight. **R** leaves the sight while the tripod stays in place; press **R**
+nearby or click its eyepiece to use it again. Its pan and elevation mounts have
+separate coarse and fine handwheels, and its aim stays fixed when you walk away.
+Approach within arm's reach to use it. Leaving its sight preserves your body's
+position and facing. Binoculars always open along your current view.
+Press **P** while viewing or nearby to pick it up; it returns to carry mode.
+**R** then stows it. Furniture blocks placement; use a clear aisle.
 
-The large wind instruments are high on the west wall near the roof. Click a
+Walk up the internal stairs to reach the roof's clear observation deck. The
+lower room has narrower windows; neither floors nor tools have a teleport
+shortcut. The rangefinder can be set up on either flat deck and retains its
+deployed height and aim. The resting notepad sits low in the bottom-right;
+Tab raises it for reading and writing.
+
+The large wind instruments are on a mast at the roof's west edge. Click a
 dial to record it. Keep the receiver volume audible to hear the flight.
 Opening squelch lets background radio hiss through; it does not tune a channel.
 
 The opening assignment is an **untimed three-lesson tutorial**. Destroy the trucks,
-then new orders introduce tanks and the tripod/UHF radio, followed by infantry,
+then new orders introduce tanks, tripod ranging and radio presets, followed by infantry,
 wind and attack heading. You stay at your equipment with notes and tuning intact.
 Practice sorties are unlimited, and radio use cannot trigger mortar punishment.
 Hints follow your current observations and the pilot conversation.
@@ -76,9 +84,9 @@ yellow ground panels. The physical wall clock always shows time of day.
 | Hold left + pull | Turn the grabbed wheel from any point on its face; release to stop |
 | Right click | Erase a handboard observation or map line |
 | B / BINOCULARS | Look through binoculars; B or V fully stows them |
-| F / RANGEFINDER | Equip or stow the rangefinder; pick it up when nearby |
-| V / LOOK THROUGH | Look through or lower the equipped optic |
-| P / PLACE / PICK UP | Deploy the carried rangefinder on its tripod, or pick it up nearby |
+| R / RANGEFINDER | Equip or stow a carried RF; enter or leave a nearby placed RF |
+| V | Fully stow binoculars |
+| P / PLACE / PICK UP | Place RF and immediately view; pick up a placed RF, including from its sight |
 | Esc | Pause; when typing, first release the text field |
 | C / COMPASS | Look through or lower the handheld sighting compass; click its bearing to note |
 | Tab / HANDBOARD | Raise or lower the readable handboard |
@@ -90,11 +98,12 @@ yellow ground panels. The physical wall clock always shows time of day.
 | Plotting table: BEARING / CIRCLE | Drag to draw or adjust; drag the small square to move the origin |
 | Plotting table: MEASURE / POINT | Drag a measured line; click a crossing to record its grid |
 | Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
-| Radio: type wheel | Choose VHF, UHF, FM1, FM2 or HF |
+| Radio: top selector | Select an independent programmed radio R1–R5; its lamp lights |
+| Radio: right-side type wheel | Configure the selected radio as VHF, UHF, FM or HF |
 | Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
 | Radio: six digit wheels | Enter the operating grid independently of map notes |
 
-There are five independent sets, inspired by the radio complement documented
+There are five independent programmable radios, inspired by the radio complement documented
 in the [official DCS AH-64D manual](https://www.digitalcombatsimulator.com/upload/iblock/c22/hyhtbs5kqjyjauapanut3az7bbs3p3b1/DCS_AH-64D_Quick_Start_Manual_EN.pdf).
 They are fictional analog counterparts, with simplified operation:
 
@@ -102,10 +111,14 @@ They are fictional analog counterparts, with simplified operation:
 | --- | --- | --- |
 | VHF | ARC-186 / AM | 108.000–151.975 (transmission from 116.000) |
 | UHF | ARC-164 / AM | 225.000–399.975 |
-| FM1, FM2 | Two ARC-201 / FM sets | 30.000–87.975 |
+| FM | ARC-201 / FM | 30.000–87.975 |
 | HF | ARC-220 / USB, LSB, AM | 2.000–29.999 |
 
-Each set keeps its own frequency, mode, volume and squelch. **MAIN POWER**
+Each numbered radio keeps its own type, frequency, mode, volume and squelch.
+R1 and R2 initially use VHF, so you can preset two flight channels together.
+Flight channels are distinct randomized VHF/AM frequencies on valid 25 kHz
+steps, assigned once when new orders arrive and stable for that assignment.
+**MAIN POWER**
 starts the station and powers the receivers; there is no second power switch
 to operate during the normal procedure. The printed
 AIR orders identify the assigned channels for each available flight; other bands are available
@@ -149,6 +162,7 @@ docs/DESIGN.md           Design summary and roadmap
 ```
 
 New missions and aircraft are data only: edit the JSON files, no code needed.
+AIR frequency templates are replaced by fresh assigned channels when orders arrive.
 All tuning numbers are game placeholders, not real-world figures.
 
 ## Art and objects
@@ -189,7 +203,8 @@ through the player's camera at two window sizes.
 1. **Test**: downloads Godot, imports the project and runs the headless
    tests, which load the real scene, exercise compass/range/map/printer/card
    interactions, check independent radios, fly one complete strike, exercise all
-   training lessons and measure actual mixer output. All six suites must pass.
+   training lessons, check airborne-effect cleanup and measure actual mixer output.
+   All nine suites must pass, including continuous stair walking and rooftop equipment.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
    preset generates `build/html/<commit>/index.html` and the supporting engine

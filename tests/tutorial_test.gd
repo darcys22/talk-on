@@ -27,7 +27,8 @@ func _ready() -> void:
 	_check(Game.flights_left == sorties, "practice flights can be called again after a miss or abort")
 	Game.radio.toggle_generator()
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
-	Game.radio.set_frequency(124.35)
+	var saved_frequency := float(Game.mission.frequency)
+	Game.radio.set_frequency(saved_frequency)
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
 	Game.set_field_notes("Keep this observation between lessons.")
 	var note_count := Game.recorded_entries.size()
@@ -54,7 +55,7 @@ func _ready() -> void:
 			_check(Game.targets_alive() > 0 and main.valley.get("_unit_nodes").size() == Game.targets.size() + Game.friendlies.size(), "the valley renders each new training target group")
 			_check(main.player.global_transform.is_equal_approx(player_pose), "lesson transitions never move the observer")
 			_check(Game.recorded_entries.size() == note_count and Game.field_notes_text.contains("between lessons"), "the handboard remains intact across lessons")
-			_check(Game.radio.generator_on and Game.radio.warm >= 1 and is_equal_approx(Game.radio.freq, 124.35), "new orders retain power, warmth and manual tuning")
+			_check(Game.radio.generator_on and Game.radio.warm >= 1 and is_equal_approx(Game.radio.freq, saved_frequency), "new orders retain power, warmth and manual tuning")
 			_check(Game.tutorial_hint().contains("Drag a bearing"), "each new target asks for a fresh plot instead of reusing the previous grid")
 		else:
 			Game.tick(Game.END_DELAY + 0.1)

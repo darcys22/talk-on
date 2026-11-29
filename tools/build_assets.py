@@ -99,6 +99,8 @@ def make_textures() -> None:
 
     instrument_face_image().save(TEXTURES / "instrument_faces.png", optimize=True)
     clock_face_image().save(TEXTURES / "clock_face.png", optimize=True)
+    reference_card_stock_image().save(TEXTURES / "reference_card_stock.png", optimize=True)
+    room_plaster_image().save(TEXTURES / "room_plaster.png", optimize=True)
     ridge_albedo_image().save(TEXTURES / "ridge_albedo.png", optimize=True)
 
     card = Image.new("RGB", (512, 512), (24, 33, 27))
@@ -273,7 +275,7 @@ def image_material(name: str, filename: str, roughness: float = 0.65, emission: 
 
 
 def make_materials() -> None:
-    global ATLAS, FACES, CHART, COMPASS, CLOCK, RIDGE, GLASS, GLOW, TEMP
+    global ATLAS, FACES, CHART, COMPASS, CLOCK, RIDGE, CARD_STOCK, ROOM_PLASTER, GLASS, GLOW, TEMP
     ATLAS = image_material("Aged workshop / enamel, brass, timber", "workshop_albedo.png")
     nodes, links = ATLAS.node_tree.nodes, ATLAS.node_tree.links
     bsdf = nodes.get("Principled BSDF")
@@ -294,6 +296,9 @@ def make_materials() -> None:
     FACES = image_material("Printed instrument vellum", "instrument_faces.png", 0.55, 0.1)
     COMPASS = image_material("Engraved floating compass card", "compass_card.png", 0.55, 0.1)
     CLOCK = image_material("Original field-clock enamel dial", "clock_face.png", 0.65)
+    CARD_STOCK = image_material("Original unbleached reference-card stock", "reference_card_stock.png", 0.94)
+    ROOM_PLASTER = image_material("Original weathered observation-post plaster", "room_plaster.png", 0.95)
+    ROOM_PLASTER.node_tree.nodes.get("Principled BSDF").inputs["Specular IOR Level"].default_value = 0.18
     RIDGE = image_material("Weathered valley rock and grass", "ridge_albedo.png", 0.98)
     RIDGE.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = 0.0
     CHART = image_material("Printed linen-backed sector chart", "sector_chart.png", 0.92)
@@ -601,12 +606,9 @@ def control_button(parent, name, at, title, palette=CREAM, radius=0.045, label_s
     return button
 
 
-def build_radio():
-    root = group("ReceiverTuningCabinet")
-    for x in (-0.65, 0.65):
-        box(root, "Receiver cast pedestal foot", (0.20, 0.38, 0.50), (x, 0.20, 0), IRON, 0.024)
-        box(root, "Vibration isolation shoe", (0.24, 0.055, 0.54), (x, 0.035, 0), RUBBER, 0.010)
-    head = group("RaisedReceiverMechanism", root, (0, 0.25, 0))
+def build_receiver_panel(parent):
+    head = group("ReceiverSidePanel", parent, (0.95, 0.25, 0))
+    head.rotation_euler.z = math.pi / 2
     box(head, "Rounded receiver cast enclosure", (1.70, 1.76, 0.66), (0, 1.03, 0), OLIVE, 0.055)
     box(head, "Recessed receiver service casting", (1.57, 1.62, 0.075), (0, 1.03, 0.35), IRON, 0.027)
     box(head, "Machine enamel receiver face", (1.49, 1.55, 0.065), (0, 1.03, 0.40), OLIVE, 0.022)
@@ -615,7 +617,7 @@ def build_radio():
         for i in range(15):
             box(head, "Receiver case pressed ventilation louver", (0.012, 0.025, 0.32), (side * 0.855, 0.45 + i * 0.078, 0), IRON, 0.004)
         tube(head, "Cast lifting handle", [(side * 0.67, 1.92, -0.12), (side * 0.67, 2.00, -0.12), (side * 0.48, 2.00, -0.12), (side * 0.48, 1.92, -0.12)], 0.022, IRON)
-    readout_pod(head, "StatusReadoutAnchor", (0, 1.78, 0.50), 1.20, 0.08)
+    plaque(head, "RECEIVER / TUNE SELECTED BANK", (0, 1.78, 0.50), 1.20, 0.085, large=True)
     readout_pod(head, "FrequencyReadoutAnchor", (0.15, 1.37, 0.50), 0.75, 0.10)
     group("CoarseTuneWheelReadout", head, (0.15, 1.37, 0.514))
     cast_control_wheel(head, "TypeWheel", (-0.48, 1.22, 0.56), 0.16, RED, (-0.48, 1.54, 0.50))
@@ -639,82 +641,82 @@ def build_radio():
     lamp["dynamic_part"] = True
     rod(head, "Antenna insulated feedthrough", (0.65, 1.93, -0.13), (0.65, 2.10, -0.13), 0.030, BAKELITE)
     tube(head, "Screened antenna conduit", [(0.65, 1.92, -0.13), (0.65, 1.82, -0.30), (0.37, 1.66, -0.32)], 0.018, BRASS)
-    return root
+    return head
 
 
-def build_transmission_desk():
-    root = group("TargetTransmissionDesk")
-    for x in (-1.13, 1.13):
-        for z in (-0.33, 0.33):
-            box(root, "Heavy oak desk leg", (0.12, 0.86, 0.12), (x, 0.43, z), WOOD, 0.018)
-            box(root, "Cast steel desk foot ferrule", (0.15, 0.12, 0.15), (x, 0.07, z), IRON, 0.014)
-        box(root, "Desk cross-braced side stretcher", (0.085, 0.10, 0.75), (x, 0.26, 0), WOOD, 0.012)
-        rod(root, "Desk diagonal steel stay", (x, 0.30, -0.31), (x, 1.83, 0.24), 0.025, IRON, 12)
-    box(root, "Oak through-tenon front stretcher", (2.39, 0.12, 0.10), (0, 0.26, 0.30), WOOD, 0.012)
-    box(root, "Thick worn oak transmission desk top", (2.65, 0.105, 0.95), (0, 0.86, -0.04), WOOD, 0.032)
-    for x in (-1.22, 1.22):
-        box(root, "Desk top steel corner strap", (0.11, 0.018, 0.86), (x, 0.922, -0.04), IRON, 0.006)
-    box(root, "Raised counter mechanism frame", (2.44, 1.53, 0.26), (0, 1.235, 0.28), IRON, 0.040)
-    box(root, "Cast counter gearbox fascia", (2.32, 1.40, 0.13), (0, 1.235, 0.40), OLIVE, 0.030)
-    bolts(root, (0, 1.235, 0), 2.23, 1.29, 0.475, 0.014)
-    for i, x in enumerate((-0.85, -0.51, -0.17, 0.17, 0.51, 0.85)):
+def build_radio():
+    root = group("UnifiedFiveBankRadioCabinet")
+    # One continuous cabinet carries the front fire-control desk and its
+    # perpendicular receiver face. Controls are authored moving mesh groups.
+    for x in (-1.10, 1.10):
+        for z in (-0.66, 0.66):
+            box(root, "Vibration isolated cast cabinet shoe", (0.27, 0.11, 0.29), (x, 0.07, z), IRON, 0.018)
+            box(root, "Rubber machine isolation sole", (0.25, 0.025, 0.27), (x, 0.018, z), RUBBER, 0.006)
+    box(root, "Continuous radiused instrument cabinet", (2.65, 2.17, 1.75), (0, 1.235, 0), OLIVE, 0.055)
+    box(root, "Machined iron cabinet plinth", (2.72, 0.16, 1.82), (0, 0.18, 0), IRON, 0.025)
+    box(root, "Heavy upper rolled cabinet cornice", (2.72, 0.085, 1.82), (0, 2.315, 0), IRON, 0.018)
+    for x in (-1.29, 1.29):
+        box(root, "Oil-dark oak cabinet side cheek", (0.09, 2.06, 1.72), (x, 1.24, 0), WOOD, 0.018)
+        for z in (-0.83, 0.83):
+            box(root, "Steel cabinet edge binding", (0.12, 2.10, 0.045), (x, 1.24, z), IRON, 0.008)
+            for y in (0.30, 0.65, 1.0, 1.35, 1.70, 2.13):
+                rod(root, "Cabinet binding brass rivet", (x, y, z - 0.018), (x, y, z + 0.018), 0.010, BRASS, 8)
+    box(root, "Front recessed instrument bulkhead", (2.46, 1.99, 0.055), (0, 1.25, 0.895), IRON, 0.020)
+    box(root, "Olive machined transmission fascia", (2.36, 1.88, 0.045), (0, 1.26, 0.940), OLIVE, 0.018)
+    bolts(root, (0, 1.26, 0), 2.25, 1.78, 0.969, 0.012)
+    for i in range(10):
+        box(root, "Left service panel pressed ventilation", (0.02, 0.024, 0.42), (-1.337, 0.49 + i * 0.115, -0.10), IRON, 0.004)
+    for y in (0.55, 1.85):
+        box(root, "Rear service hinge leaf", (0.15, 0.11, 0.018), (-0.95, y, -0.889), STEEL, 0.007)
+    tube(root, "Shielded rear power harness", [(0.95, 0.34, -0.89), (0.98, 0.10, -0.90), (0.30, 0.045, -0.91), (-0.45, 0.05, -0.90)], 0.018, RUBBER)
+    front = group("FrontControls", root)
+    for i, x in enumerate((-1.08, -0.77, -0.46, -0.15, 0.16, 0.47)):
         name = "GridDigitWheel%d" % (i + 1)
-        cast_control_wheel(root, name, (x, 1.45, 0.57), 0.09, BAKELITE)
-        readout_pod(root, name + "Readout", (x, 1.72, 0.51), 0.22, 0.16)
-    plaque(root, "EASTING", (-0.51, 1.585, 0.48), 0.72, 0.039)
-    plaque(root, "NORTHING", (0.51, 1.585, 0.48), 0.72, 0.039)
-    group("GridReadoutAnchor", root, (0, 1.85, 0.52))
-    readout_pod(root, "TransmissionChannelReadoutAnchor", (0, 1.92, 0.51), 1.10, 0.07)
-    cast_control_wheel(root, "HeadingCoarseWheel", (-0.58, 0.97, 0.58), 0.18, RED)
-    cast_control_wheel(root, "HeadingFineWheel", (-0.16, 0.97, 0.58), 0.105, BAKELITE)
-    readout_pod(root, "HeadingReadoutAnchor", (-0.42, 1.26, 0.51), 0.64, 0.13)
-    group("HeadingCoarseWheelReadout", root, (-0.42, 1.26, 0.524))
-    group("HeadingFineWheelReadout", root, (-0.16, 1.14, 0.49))
-    plaque(root, "ATTACK HEADING / COARSE", (-0.58, 0.74, 0.48), 0.58, 0.050)
-    plaque(root, "FINE", (-0.16, 0.81, 0.48), 0.25, 0.045)
-    readout_pod(root, "TransmissionReadoutAnchor", (0.48, 1.20, 0.51), 0.96, 0.24)
-    group("ContactReadoutAnchor", root, (0.48, 1.20, 0.524))
-    readout_pod(root, "TransmissionStatusReadoutAnchor", (0.45, 0.56, 0.51), 0.96, 0.11)
-    control_button(root, "ConfirmButton", (0.16, 0.92, 0.58), "READBACK\nCORRECT", OLIVE, 0.070, (0.34, 0.14, 0.72))
-    control_button(root, "TransmitButton", (0.53, 0.92, 0.58), "TRANSMIT", RED, 0.100, (0.34, 0.14, 0.72))
-    control_button(root, "RepeatButton", (0.90, 0.92, 0.58), "REPEAT", CREAM, 0.070, (0.34, 0.14, 0.72))
-    for x, name, title, color in ((-1.15, "ClearLever", "CLEARED HOT", OLIVE), (1.18, "AbortLever", "ABORT", RED)):
-        lever = control_lever(root, name, (x, 0.85, 0.61), "", color)
-        plaque(root, "CLEARED\nHOT" if name == "ClearLever" else "ABORT", (x, 1.14, 0.59), 0.33, 0.13, large=True)
-        # Deep flanking guards make the critical levers deliberate, prominent actions.
-        for side in (-1, 1):
-            rod(root, "Critical lever protective guard", (x + side * 0.09, 0.78, 0.53), (x + side * 0.09, 1.07, 0.65), 0.014, IRON, 16)
-        group(name + "Readout", root, (x, 1.21, 0.52))
-    handset = group("Handset", root, (-1.15, 1.50, 0.59), True)
-    tube(handset, "Contoured transmission handset", [(0, 0.21, 0.02), (-0.03, 0.13, 0.04), (-0.03, -0.13, 0.04), (0, -0.21, 0.02)], 0.033, BAKELITE)
-    for y in (-0.24, 0.24):
-        ball(handset, "Transmission receiver shell", (0, y, 0.02), (0.064, 0.052, 0.049), BAKELITE, 24)
-        torus(handset, "Handset ear cushion", (0, y, 0.064), 0.045, 0.008, RUBBER)
+        cast_control_wheel(front, name, (x, 1.43, 1.055), 0.09, BAKELITE)
+        readout_pod(front, name + "Readout", (x, 1.72, 0.995), 0.22, 0.16)
+    plaque(front, "EASTING", (-0.77, 1.575, 0.981), 0.72, 0.040)
+    plaque(front, "NORTHING", (0.16, 1.575, 0.981), 0.72, 0.040)
+    group("GridReadoutAnchor", front, (-0.30, 1.86, 1.01))
+    plaque(front, "RADIO MEMORY BANK / 1 — 5", (-0.29, 1.965, 0.995), 1.60, 0.075)
+    cast_control_wheel(front, "HeadingCoarseWheel", (-0.93, 0.96, 1.065), 0.18, RED)
+    cast_control_wheel(front, "HeadingFineWheel", (-0.52, 0.96, 1.065), 0.105, BAKELITE)
+    readout_pod(front, "HeadingReadoutAnchor", (-0.73, 1.25, 0.995), 0.66, 0.13)
+    group("HeadingCoarseWheelReadout", front, (-0.73, 1.25, 1.009))
+    group("HeadingFineWheelReadout", front, (-0.52, 1.14, 0.995))
+    plaque(front, "ATTACK HEADING / COARSE", (-0.93, 0.735, 0.981), 0.57, 0.050)
+    plaque(front, "FINE", (-0.52, 0.79, 0.981), 0.23, 0.045)
+    plaque(front, "CHECK WALL LOG\nREADBACK", (0.30, 1.20, 0.995), 0.90, 0.24, large=True)
+    plaque(front, "MANUAL FIRE CONTROL / FIELD RADIO", (0.10, 0.45, 0.995), 1.32, 0.11)
+    control_button(front, "ConfirmButton", (0.06, 0.88, 1.065), "READBACK\nCORRECT", OLIVE, 0.070, (0.34, 0.14, 0.66))
+    control_button(front, "RepeatButton", (0.49, 0.88, 1.065), "REPEAT", CREAM, 0.070, (0.34, 0.14, 0.66))
+    # Deliberately ordered action column: transmit, clearance, abort.
+    box(front, "Right action column raised casting", (0.46, 1.92, 0.052), (1.015, 1.28, 0.992), IRON, 0.020)
+    handset = group("Handset", front, (0.93, 1.98, 1.065), True)
+    tube(handset, "Moulded keyed transmission handset", [(0, 0.20, 0.02), (-0.025, 0.12, 0.04), (-0.025, -0.12, 0.04), (0, -0.20, 0.02)], 0.030, BAKELITE)
+    for y in (-0.23, 0.23):
+        ball(handset, "Handset earpiece shell", (0, y, 0.02), (0.058, 0.048, 0.047), BAKELITE, 24)
+        torus(handset, "Handset rubber ear cushion", (0, y, 0.060), 0.042, 0.007, RUBBER)
     group("HandsetHit", handset, (0, 0, 0.08))
-    group("HandsetReadout", root, (-1.15, 1.86, 0.52))
-    plaque(root, "KEY HANDSET", (-1.15, 1.84, 0.49), 0.32, 0.06)
-    cable = [(-1.15 + math.sin(i * 0.55) * 0.015, 1.23 - i * 0.004, 0.62 + math.cos(i * 0.55) * 0.015) for i in range(130)]
-    tube(root, "Coiled transmission handset cable", cable, 0.006, RUBBER)
-    socket = group("CardSocket", root, (-0.99, 0.55, 0.50))
-    box(socket, "Pinned reference backing", (0.35, 0.22, 0.016), (0, 0, 0), WOOD, 0.010)
-    card = group("ClippedStrikeCard", socket, (0, 0, 0.018), True)
-    box(card, "Optional printed reference card", (0.31, 0.17, 0.002), (0, 0, 0), PAPER, 0.001)
-    group("ReferenceCardTextAnchor", card, (0, 0.075, 0.004))
-    group("CardTextAnchor", card, (0, 0.075, 0.004))
-    control_button(root, "CardClip", (-0.99, 0.73, 0.56), "REFERENCE", BRASS, 0.030)
-    # Cabinet drawer, dovetail corners and actual wiring give the desk construction depth.
-    box(root, "Desk under-top oak drawer", (0.72, 0.18, 0.35), (-0.70, 0.67, -0.19), WOOD, 0.020)
-    tube(root, "Drawer brass pull", [(-0.85, 0.67, 0.012), (-0.85, 0.67, 0.055), (-0.55, 0.67, 0.055), (-0.55, 0.67, 0.012)], 0.012, BRASS)
-    for x in (-1.24, 1.24):
-        for y in (0.82, 0.89):
-            box(root, "Exposed oak desk dovetail", (0.045, 0.025, 0.11), (x, y, 0.38), WOOD, 0.003)
-    tube(root, "Shielded receiver link cable", [(1.16, 0.77, -0.24), (1.43, 0.12, -0.23), (1.75, 0.055, -0.75), (2.19, 0.07, -1.12)], 0.018, RUBBER)
-    rod(root, "Desk task-lamp clamped pedestal", (1.03, .92, -.25), (1.03, 1.90, -.25), .023, IRON, 24)
-    rod(root, "Task-lamp articulated arm", (1.03, 1.90, -.25), (.65, 2.08, .03), .018, BRASS, 20)
-    rod(root, "Task-lamp pivot screw", (.99, 1.90, -.25), (1.07, 1.90, -.25), .035, STEEL, 16)
-    shade = rod(root, "Turned steel task-lamp shade", (.65, 2.12, .03), (.65, 2.03, .03), .12, IRON, 40, .055)
-    bulb = ball(root, "Warm transmission task-lamp bulb", (.65, 2.022, .03), (.045, .018, .045), CREAM, 24)
-    bulb.data.materials.clear(); bulb.data.materials.append(GLOW); del bulb["atlas_palette"]
+    control_button(front, "TransmitButton", (1.16, 1.80, 1.065), "TRANSMIT", RED, 0.082, (0.37, 0.115, 1.57))
+    cable = [(0.91 + math.sin(i * 0.55) * 0.013, 1.71 - i * 0.0035, 1.10 + math.cos(i * 0.55) * 0.013) for i in range(115)]
+    tube(front, "Coiled keyed-handset lead", cable, 0.006, RUBBER)
+    for name, y, caption_y, title, color in (("ClearLever", 1.12, 1.41, "CLEARED\nHOT", OLIVE), ("AbortLever", 0.67, 0.98, "ABORT", RED)):
+        control_lever(front, name, (1.03, y, 1.075), "", color)
+        plaque(front, title, (1.03, caption_y, 1.055), 0.35, 0.13, large=True)
+        for side in (-1, 1):
+            rod(front, "Guarded critical-action quadrant", (1.03 + side * 0.105, y - 0.06, 1.015), (1.03 + side * 0.105, y + 0.22, 1.13), 0.012, IRON, 16)
+        group(name + "Readout", front, (1.03, caption_y + 0.09, 1.010))
+    cast_control_wheel(front, "RadioSelectWheel", (-1.06, 2.08, 1.05), 0.105, RED, (-1.06, 2.29, 0.995))
+    for i in range(5):
+        x = -0.54 + i * 0.26
+        rod(front, "Memory lamp brass mounting bezel", (x, 2.16, 0.985), (x, 2.16, 1.015), 0.042, BRASS, 32)
+        lens = ball(front, "Radio%dLamp" % (i + 1), (x, 2.16, 1.022), (0.030, 0.030, 0.018), CREAM, 24)
+        lens.data.materials.clear(); lens.data.materials.append(GLOW); del lens["atlas_palette"]
+        lens["dynamic_part"] = True
+        plaque(front, str(i + 1), (x, 2.255, 0.990), 0.10, 0.060, large=True)
+    group("ReferenceCardMount", front, (-0.96, 0.50, 1.004))
+    plaque(front, "TOWER NINE / FIVE-BANK FIELD RADIO", (-0.20, 0.255, 0.983), 1.65, 0.055)
+    build_receiver_panel(root)
     return root
 
 
@@ -746,6 +748,45 @@ def build_clock():
     for i in range(4):
         a = i * math.tau / 4 + math.pi / 4
         rod(root, "Clock bezel fastening", (math.cos(a) * 0.30, math.sin(a) * 0.30, 0.005), (math.cos(a) * 0.30, math.sin(a) * 0.30, 0.028), 0.010, STEEL, 6)
+    return root
+
+
+def room_plaster_image():
+    rng = np.random.default_rng(556902)
+    cloud = Image.fromarray(rng.integers(0, 255, (256, 256), dtype=np.uint8)).filter(ImageFilter.GaussianBlur(11))
+    grain = (np.asarray(cloud).astype(float) - 127) * 0.7 + rng.normal(0, .45, (256,256))
+    pixels = np.clip(np.array((119,121,111))[None,None,:] + grain[...,None], 0, 255).astype(np.uint8)
+    return Image.fromarray(pixels)
+
+
+def reference_card_stock_image():
+    rng = np.random.default_rng(556901)
+    grain = rng.normal(0, 0.85, (128, 128))
+    cloud = Image.fromarray(rng.integers(0, 255, (128, 128), dtype=np.uint8)).filter(ImageFilter.GaussianBlur(7))
+    grain += (np.asarray(cloud).astype(float) - 127) * 0.3
+    color = np.clip(np.array((224, 215, 187))[None, None, :] + grain[..., None], 0, 255).astype(np.uint8)
+    return Image.fromarray(color)
+
+
+def build_reference_card():
+    root = group("ImmutablePrintedReferenceCard")
+    width, height, cut = 0.13, 0.09, 0.0015
+    outline = [(-width/2 + cut, -height/2), (width/2-cut, -height/2),
+               (width/2, -height/2+cut), (width/2, height/2-cut),
+               (width/2-cut, height/2), (-width/2+cut, height/2),
+               (-width/2, height/2-cut), (-width/2, -height/2+cut)]
+    shell = [(x, y, z) for z in (-.0006, .0006) for x, y in outline]
+    faces = [tuple(reversed(range(8)))] + [(i, (i+1)%8, (i+1)%8+8, i+8) for i in range(8)]
+    mesh(root, "Clipped paper edges and card reverse", shell, faces, PAPER, 0)
+    paper = mesh(root, "ReferenceCardPaper", [(x, y, .0006) for x, y in outline], [tuple(range(8))], PAPER, 0)
+    paper.data.materials.clear(); paper.data.materials.append(CARD_STOCK); del paper["atlas_palette"]
+    paper["dynamic_part"] = True
+    uv = paper.data.uv_layers.new(name="Reference card print UV")
+    for loop in paper.data.loops:
+        x, y = outline[loop.vertex_index]
+        uv.data[loop.index].uv = (x/width+.5, y/height+.5)
+    group("CardPrintAnchor", root, (0, 0, .002))
+    group("CardTextAnchor", root, (-.058, .036, .002))
     return root
 
 
@@ -1050,22 +1091,19 @@ def build_card_printer():
     for x in (-0.30, 0.30):
         for i in range(6):
             box(root, "Card printer air vent", (0.015, 0.025, 0.32), (x, 1.07 + i * 0.028, -0.08), IRON, 0.003)
-    box(root, "Card stock feed cassette", (0.42, 0.11, 0.37), (0.10, 1.32, -0.04), BAKELITE, 0.014)
+    box(root, "Card stock feed cassette", (0.21, 0.09, 0.16), (0.10, 1.31, -0.04), BAKELITE, 0.014)
     for i in range(5):
-        box(root, "Stacked blank card stock", (0.36, 0.003, 0.27), (0.10, 1.38 + i * 0.003, -0.04), PAPER, 0.001)
+        box(root, "Stacked blank card stock", (0.13, 0.002, 0.09), (0.10, 1.36 + i * 0.002, -0.04), PAPER, 0.001)
     rod(root, "Card print push-button collar", (-0.32, 1.28, 0.16), (-0.32, 1.31, 0.16), 0.085, BRASS, 32)
     rod(root, "Large red PRINT push-button", (-0.32, 1.31, 0.16), (-0.32, 1.35, 0.16), 0.066, RED, 32)
     group("PrintButtonAnchor", root, (-0.32, 1.365, 0.16))
     plaque(root, "PRINT DATA CARD", (0, 1.12, 0.38), 0.72, 0.11)
-    box(root, "Card output slot", (0.48, 0.055, 0.018), (0.10, 1.015, 0.381), BAKELITE, 0.006)
-    box(root, "Separate data-card delivery tray", (0.56, 0.035, 0.50), (0.10, 0.985, 0.65), IRON, 0.013)
+    box(root, "Card output slot", (0.17, 0.020, 0.018), (0.10, 1.015, 0.381), BAKELITE, 0.006)
+    box(root, "Separate data-card delivery tray", (0.23, 0.035, 0.25), (0.10, 0.985, 0.53), IRON, 0.013)
     for side in (-1, 1):
-        box(root, "Card tray raised edge", (0.018, 0.075, 0.48), (0.10 + side * 0.27, 1.018, 0.65), OLIVE, 0.004)
-    output = group("PrintedStrikeCard", root, (0.10, 1.010, 0.64), True)
-    box(output, "Fresh printed data card", (0.35, 0.003, 0.24), (0, 0, 0), PAPER, 0.001)
-    group("CardTextAnchor", output, (0, 0.005, -0.09))
-    group("OutputTrayAnchor", root, (0.10, 1.055, 0.64))
-    plaque(root, "COLLECT CARD", (0.10, 0.974, 0.914), 0.46, 0.065)
+        box(root, "Card tray raised edge", (0.012, 0.045, 0.23), (0.10 + side * 0.109, 1.008, 0.53), OLIVE, 0.004)
+    group("OutputTrayAnchor", root, (0.10, 0.998, 0.53))
+    plaque(root, "COLLECT CARD", (0.10, 0.974, 0.661), 0.25, 0.045)
     bolts(root, (0, 1.10, 0), 0.75, 0.24, 0.385, 0.012)
     tube(root, "Printer armoured power lead", [(-0.42, 1.08, -0.20), (-0.51, 0.74, -0.28), (-0.46, 0.12, -0.27)], 0.014, RUBBER)
     return root
@@ -1181,6 +1219,24 @@ def build_board():
     box(root, "Painted instruction field", (1.32, 0.70, 0.008), (0, 0, 0.028), PAPER, 0.003)
     group("InstructionTextAnchor", root, (0, 0.32, 0.036))
     bolts(root, (0, 0, 0), 1.32, 0.68, 0.038, 0.009)
+    # At its 1.25 runtime scale the top plates meet the 3.4m ceiling. The
+    # folded straps sit on the timber borders, clear of the printed drill.
+    strap_profile = [(0.255, 0.027), (0.385, 0.027), (0.429, -0.032),
+                     (0.438, -0.032), (0.438, -0.085), (0.432, -0.085),
+                     (0.432, -0.039), (0.380, 0.021), (0.255, 0.021)]
+    for x in (-0.68, 0.68):
+        vertices = [(xx, y, z) for xx in (x - 0.016, x + 0.016) for y, z in strap_profile]
+        count = len(strap_profile)
+        faces = [tuple(reversed(range(count))), tuple(range(count, count * 2))]
+        faces += [(i, (i + 1) % count, (i + 1) % count + count, i + count) for i in range(count)]
+        mesh(root, "Bent worn brass suspension strap", vertices, faces, BRASS, 0.001)
+        box(root, "Ceiling suspension mounting plate", (0.14, 0.006, 0.12), (x, 0.438, -0.045), IRON, 0.003)
+        for z in (-0.084, -0.007):
+            rod(root, "Ceiling captive threaded stud", (x, 0.425, z), (x, 0.450, z), 0.007, BRASS, 12)
+            rod(root, "Ceiling suspension hex nut", (x, 0.425, z), (x, 0.435, z), 0.012, STEEL, 6)
+        for y in (0.282, 0.355):
+            rod(root, "Board suspension face stud", (x, y, 0.018), (x, y, 0.040), 0.009, BRASS, 8)
+            box(root, "Suspension stud screwdriver slot", (0.010, 0.0018, 0.002), (x, y, 0.041), IRON, 0)
     return root
 
 
@@ -1225,54 +1281,254 @@ def build_valley_ridge():
     return root
 
 
+def turned_profile(parent, name, profile, at, palette=OLIVE, segments=48):
+    """Revolve an edited solid/hollow profile, including real inner surfaces."""
+    vertices, rings = [], []
+    for radius, height in profile:
+        if radius == 0:
+            rings.append([len(vertices)])
+            vertices.append((at[0], at[1] + height, at[2]))
+        else:
+            ring = []
+            for i in range(segments):
+                a = i * math.tau / segments
+                ring.append(len(vertices))
+                vertices.append((at[0] + math.cos(a) * radius, at[1] + height, at[2] + math.sin(a) * radius))
+            rings.append(ring)
+    faces = []
+    for first, second in zip(rings[:-1], rings[1:]):
+        for i in range(segments):
+            j = (i + 1) % segments
+            if len(first) == 1:
+                faces.append((first[0], second[j], second[i]))
+            elif len(second) == 1:
+                faces.append((first[i], first[j], second[0]))
+            else:
+                faces.append((first[i], first[j], second[j], second[i]))
+    obj = mesh(parent, name, vertices, faces, palette, 0.001)
+    for poly in obj.data.polygons: poly.use_smooth = True
+    return obj
+
+
+def add_room_details(parent):
+    shelf = group("PersonalEquipmentWallShelf", parent, (-1.35, 2.26, 3.84))
+    shelf.rotation_euler.z = math.pi
+    box(shelf, "Oak shelf with worn rounded nosing", (1.25, 0.045, 0.35), (0, 0, 0.18), WOOD, 0.012)
+    for x in (-0.48, 0.48):
+        box(shelf, "Shelf riveted wall mounting strap", (0.045, 0.36, 0.035), (x, -0.10, 0.02), IRON, 0.006)
+        rod(shelf, "Shelf diagonal forged bracket", (x, -0.25, 0.035), (x, -0.023, 0.31), 0.014, IRON, 12)
+        bolts(shelf, (x, -0.09, 0), 0.024, 0.25, 0.044, 0.005)
+    turned_profile(shelf, "Hollow enamel coffee mug", [(0, 0), (.032, 0), (.043, .006), (.045, .085), (.044, .100), (.038, .104), (.035, .096), (.035, .014), (0, .014)], (-0.38, .025, .22), CREAM)
+    torus(shelf, "Rolled chipped enamel mug rim", (-0.38, .125, .22), .041, .003, IRON, "y")
+    tube(shelf, "Curved mug handle", [(-.339, .106, .22), (-.315, .108, .22), (-.300, .087, .22), (-.305, .058, .22), (-.338, .050, .22)], .006, CREAM)
+    turned_profile(shelf, "Ribbed insulated field thermos", [(0, 0), (.038, 0), (.046, .012), (.046, .230), (.041, .250), (.031, .263), (.031, .282), (0, .282)], (-.15, .025, .18), OLIVE)
+    for yy in (.05, .08, .20, .23):
+        torus(shelf, "Thermos machined body band", (-.15, yy, .18), .046, .003, BRASS, "y")
+    turned_profile(shelf, "Thermos screw-on drinking cup", [(0, 0), (.035, 0), (.038, .006), (.038, .045), (.032, .051), (0, .051)], (-.15, .275, .18), BAKELITE)
+    for i, color in enumerate((LEATHER, OLIVE, RED, WOOD)):
+        x = .10 + i * .075
+        box(shelf, "Bound field manual paper block", (.055, .235 + i * .01, .205), (x, .147 + i * .005, .20), PAPER, .003)
+        for xx in (-.034, .034):
+            box(shelf, "Field manual cloth-bound cover", (.009, .255 + i * .01, .225), (x + xx, .147 + i * .005, .20), color, .003)
+        box(shelf, "Embossed cloth manual spine", (.072, .255 + i * .01, .013), (x, .147 + i * .005, .315), color, .004)
+        label(shelf, "FIELD\n09", (x, .18, .323), .012, BRASS)
+        for yy in (.08, .24):
+            box(shelf, "Manual spine gilt rule", (.049, .003, .001), (x, yy, .323), BRASS, 0)
+    phones = group("HangingPaddedHeadphones", shelf, (.40, -.36, .18))
+    band = [(math.cos(i * math.pi / 20) * .12, .12 + math.sin(i * math.pi / 20) * .12, 0) for i in range(21)]
+    tube(phones, "Spring steel headphone band", band, .008, STEEL)
+    tube(phones, "Padded leather headphone headband", band[3:-3], .013, LEATHER)
+    for side in (-1, 1):
+        ball(phones, "Bakelite headphone ear shell", (side * .12, .09, 0), (.033, .059, .048), BAKELITE, 24)
+        ball(phones, "Soft headphone earpad", (side * .104, .09, .005), (.025, .049, .039), RUBBER, 24)
+        rod(phones, "Headphone articulated hanger", (side * .12, .12, 0), (side * .12, .19, 0), .006, BRASS, 16)
+    tube(phones, "Headphone lead on wall hook", [(.12, .065, 0), (.16, .035, .01), (.17, -.02, -.03), (.12, -.02, -.07)], .004, RUBBER)
+    rod(shelf, "Headphone brass wall hook", (.40, -.02, .03), (.40, -.10, .15), .010, BRASS, 16)
+    rack = group("WallMountedToolRack", parent, (-5.35, 2.65, .05))
+    rack.rotation_euler.z = math.pi / 2
+    box(rack, "Tool rack oak mounting board", (.92, .48, .035), (0, 0, 0), WOOD, .012)
+    bolts(rack, (0, 0, 0), .84, .40, .025, .008)
+    plaque(rack, "TOOLS / RETURN AFTER USE", (0, .177, .030), .76, .043)
+    for i, x in enumerate((-.32, -.16, .02)):
+        rod(rack, "Tool hanging hook", (x, .11, .025), (x, .11, .068), .006, BRASS, 12)
+        if i < 2:
+            rod(rack, "Forged spanner shank", (x, -.16, .064), (x, .055, .064), .014 if i == 0 else .010, STEEL, 8)
+            for side in (-1, 1):
+                rod(rack, "Open-jaw spanner prong", (x + side * .021, .038, .064), (x + side * .034, .095, .064), .010, STEEL, 8)
+            torus(rack, "Ring-end spanner", (x, -.17, .064), .022, .007, STEEL)
+        else:
+            rod(rack, "Screwdriver fluted bakelite grip", (x, -.13, .064), (x, -.045, .064), .024, RED, 12)
+            rod(rack, "Screwdriver hardened shaft", (x, -.045, .064), (x, .10, .064), .005, STEEL, 12)
+            box(rack, "Screwdriver flat blade", (.012, .025, .003), (x, .108, .064), STEEL, .001)
+    for coil in range(5):
+        torus(rack, "Coiled spare insulated wire", (.28, -.03, .07 + coil * .007), .105 - coil * .006, .004, RUBBER)
+    tube(rack, "Spare wire tucked loose end", [(.28, -.13, .07), (.33, -.18, .07), (.39, -.12, .07)], .004, RUBBER)
+
+
+def add_roof_access(parent):
+    stairs = group("ObservationRoofStairs", parent, dynamic=True)
+    group("StairBaseAnchor", stairs, (4.55, 0, 1.20))
+    group("StairTopAnchor", stairs, (4.55, 3.60, -2.80))
+    roof = group("WalkableObservationRoof", parent, dynamic=True)
+    group("RoofDeckAnchor", roof, (0, 3.60, 0))
+    # A real cut slab, not a black painted hatch. Its underside stays at3.40m.
+    for x0, x1, z0, z1 in ((-5.8, 3.8, -4.3, 4.3), (5.35, 5.8, -4.3, 4.3),
+                           (3.8, 5.35, -4.3, -2.75), (3.8, 5.35, -.5, 4.3)):
+        box(roof, "Cut reinforced-concrete roof slab", (x1-x0, .18, z1-z0), ((x0+x1)/2, 3.49, (z0+z1)/2), CONCRETE, .004)
+    # Continuous plate cells include inset dark seam bands without overlapping
+    # coplanar faces. Every walkable point is exactly roofY3.60.
+    east = {-5.8, 5.8, 3.8, 5.35}
+    north = {-4.3, 4.3, -2.75, -.5}
+    for i in range(-5, 6): east.update((i-.007, i+.007))
+    for i in range(-4, 5): north.update((i-.007, i+.007))
+    east, north = sorted(east), sorted(north)
+    vertices, faces, palettes = [], [], []
+    for x0, x1 in zip(east[:-1], east[1:]):
+        for z0, z1 in zip(north[:-1], north[1:]):
+            x, z = (x0+x1)/2, (z0+z1)/2
+            if 3.8 < x < 5.35 and -2.75 < z < -.5: continue
+            index = len(vertices)
+            vertices += [(x0, 3.6, z0), (x1, 3.6, z0), (x1, 3.6, z1), (x0, 3.6, z1)]
+            faces.append((index, index+3, index+2, index+1))
+            palettes.append(IRON if x1-x0 < .02 or z1-z0 < .02 else FLOOR)
+    deck = mesh(roof, "Continuous seamed traction-plate roof deck", vertices, faces, FLOOR, 0)
+    for poly, palette in zip(deck.data.polygons, palettes): poly.material_index = palette
+    for x in (3.78, 5.37):
+        box(roof, "Stairwell cut-edge steel channel", (.075, .19, 2.33), (x, 3.495, -1.625), IRON, .008)
+        box(roof, "Raised stairwell safety curb", (.040, .10, 2.25), (x, 3.65, -1.625), BRASS, .004)
+    for z in (-2.77, -.48):
+        box(roof, "Hatch end folded steel flashing", (1.62, .035, .07), (4.575, 3.585, z), STEEL, .005)
+    # Edited C-channel stringers. The open channel points into the stair.
+    section = [(-.05,-.10), (.05,-.10), (.05,-.085), (-.035,-.085),
+               (-.035,.085), (.05,.085), (.05,.10), (-.05,.10)]
+    for side, x in ((1, 3.90), (-1, 5.20)):
+        vertices = []
+        for y, z in ((-.08, 1.20), (3.52, -2.80)):
+            for u, v in section:
+                vertices.append((x+side*u, y+v*.743294146, z+v*.668964732))
+        n = len(section)
+        faces = [tuple(reversed(range(n))), tuple(range(n,n*2))]
+        faces += [(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)]
+        mesh(stairs, "Rolled open-channel stair stringer", vertices, faces, IRON, .003)
+        box(stairs, "Stringer bolted floor shoe", (.23,.04,.34), (x,.045,1.16), IRON, .009)
+        for xx in (-.075,.075):
+            rod(stairs, "Stringer floor anchor stud", (x+xx,.03,1.12), (x+xx,.10,1.12), .010, BRASS, 8)
+    for i in range(20):
+        height = (i+1)*.18
+        centre = 1.20-(i+.5)*.20
+        for x in (3.93,5.17):
+            box(stairs, "Tread outer folded flange", (.045,.045,.19), (x,height-.0225,centre), IRON, .003)
+            box(stairs, "Stringer tread mounting cleat", (.022,.14,.10), (x,height-.085,centre), STEEL, .003)
+            rod(stairs, "Tread cleat through bolt", (x-.027,height-.08,centre), (x+.027,height-.08,centre), .008, BRASS, 8)
+        # Open, intersecting bars form actual holes through every tread.
+        for bar in range(17):
+            x = 3.97+bar*(1.16/16)
+            box(stairs, "Serrated stair grating bearing bar", (.013,.027,.175), (x,height-.0135,centre), STEEL, .0015)
+        for offset in (-.058,.058):
+            box(stairs, "Stair grating cross rod", (1.22,.018,.012), (4.55,height-.026,centre+offset), IRON, .002)
+        box(stairs, "Folded worn tread nosing", (1.28,.045,.022), (4.55,height-.0225,centre+.095), BRASS, .003)
+        for x in (3.98,5.12):
+            rod(stairs, "Tread fixing hex bolt", (x,height-.008,centre+.060), (x,height+.008,centre+.060), .008, IRON, 6)
+    # Railings follow the rise; roof guards protect the shaft sides while the
+    # north landing stays open so the observer can exit to the west.
+    for x in (3.88,5.22):
+        for k in range(6):
+            z = 1.20-k*.80
+            y = k*.72
+            rod(stairs, "Stair safety stanchion", (x,y+.02,z), (x,y+1.04,z), .025, IRON, 20)
+            box(stairs, "Stair handrail welded gusset", (.065,.13,.04), (x,y+.10,z), STEEL, .005)
+        for above, radius in ((1.04,.029),(.54,.019)):
+            rod(stairs, "Continuous inclined handrail", (x,above,1.22), (x,3.60+above,-2.82), radius, BRASS if above>1 else IRON, 24)
+    def guard(a,b):
+        length = math.dist(a,b)
+        count = max(1,math.ceil(length/1.6))
+        for i in range(count+1):
+            f=i/count;x=a[0]+(b[0]-a[0])*f;z=a[2]+(b[2]-a[2])*f
+            box(roof, "Roof rail bolted footplate", (.15,.025,.15), (x,3.6125,z), IRON, .004)
+            rod(roof, "Roof safety rail stanchion", (x,3.62,z), (x,4.65,z), .025, IRON, 20)
+            for xx in (-.048,.048):
+                rod(roof, "Roof guard anchor bolt", (x+xx,3.61,z+.045), (x+xx,3.643,z+.045), .006, BRASS, 8)
+        rod(roof, "Continuous rounded roof handrail", (a[0],4.65,a[2]), (b[0],4.65,b[2]), .029, IRON, 24)
+        rod(roof, "Roof intermediate guard rail", (a[0],4.13,a[2]), (b[0],4.13,b[2]), .020, STEEL, 20)
+    for a,b in (((-5.5,0,-4),(5.5,0,-4)),((5.5,0,-4),(5.5,0,4)),((5.5,0,4),(-5.5,0,4)),((-5.5,0,4),(-5.5,0,-4)),
+                ((3.78,0,-2.75),(3.78,0,-.50)),((5.37,0,-2.75),(5.37,0,-.50)),((3.78,0,-.50),(5.37,0,-.50))):guard(a,b)
+    for x in (-5.50,5.50):
+        box(roof, "Roof perimeter folded toe board", (.035,.13,8.0), (x,3.665,0), IRON, .004)
+    for z in (-4.,4.):
+        box(roof, "Roof perimeter folded toe board", (11.,.13,.035), (0,3.665,z), IRON, .004)
+    # Two weather-meter posts sit beyond the player's western walk bound.
+    mast = group("RoofWeatherInstrumentMast", roof, dynamic=True)
+    for z in (-2.12,-1.08):
+        box(mast, "Weather mast bolted baseplate", (.22,.035,.22), (-5.31,3.6175,z), IRON, .006)
+        rod(mast, "Twin painted steel weather mast", (-5.31,3.63,z), (-5.31,5.86,z), .033, OLIVE, 24)
+        for xx in (-.073,.073):
+            for zz in (-.073,.073):
+                rod(mast, "Weather mast foundation stud", (-5.31+xx,3.61,z+zz), (-5.31+xx,3.67,z+zz), .008, BRASS, 8)
+        for y in (5.16,5.75):
+            box(mast, "Weather bank mounting bracket", (.18,.055,.070), (-5.25,y,z), IRON, .006)
+    rod(mast, "Weather mast diagonal brace", (-5.31,3.88,-2.12), (-5.31,5.72,-1.08), .014, STEEL, 16)
+    rod(mast, "Weather mast rear crossmember", (-5.31,5.45,-2.22), (-5.31,5.45,-.98), .025, BRASS, 20)
+    hood=[(-5.50,5.88,-2.43),(-5.50,5.88,-.77),(-5.10,5.81,-.77),(-5.10,5.81,-2.43),
+          (-5.50,5.866,-2.43),(-5.50,5.866,-.77),(-5.10,5.796,-.77),(-5.10,5.796,-2.43)]
+    mesh(mast,"Folded weather-meter rain hood",hood,[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],OLIVE,.004)
+    mount=group("WindInstrumentMount",roof,(-5.20,5.45,-1.60));mount.rotation_euler.z=math.pi/2
+    sign=group("RoofAccessWayfinding",stairs,(3.72,1.45,1.16));sign.rotation_euler.z=-math.pi/2
+    rod(stairs,"Roof access sign upright",(3.89,.04,1.16),(3.89,1.62,1.16),.018,IRON,20)
+    rod(stairs,"Roof access sign side bracket",(3.89,1.45,1.16),(3.72,1.45,1.16),.015,BRASS,16)
+    plaque(sign,"ROOF ACCESS",(0,.045,0),.52,.15,large=True)
+    arrow=[(-.018,-.15,.014),(.018,-.15,.014),(.018,-.09,.014),(.06,-.09,.014),(0,-.025,.014),(-.06,-.09,.014),(-.018,-.09,.014)]
+    mesh(sign,"Embossed upward roof access arrow",arrow,[tuple(range(7))],CREAM,0)
+
+
 def build_room():
     root = group("RivetedObservationPost")
-    # Interior is 9 x 8 metres. Broad 1.75m-high windows retain roof machinery.
+    # Interior is 11 x 8 metres. Narrower 1m-high windows sit below the accessible roof.
     box(root, "Concrete tower shaft", (6.4, 30, 6), (0, -15.15, 0), CONCRETE, 0.06)
-    box(root, "Floor structural slab", (9.6, 0.30, 8.6), (0, -0.15, 0), CONCRETE, 0.03)
-    box(root, "Ceiling slab", (9.6, 0.22, 8.6), (0, 3.51, 0), CONCRETE, 0.025)
-    box(root, "Rear solid bulkhead", (9.6, 3.4, 0.3), (0, 1.7, 4.15), CONCRETE, 0.02)
+    box(root, "Floor structural slab", (11.6, 0.30, 8.6), (0, -0.15, 0), CONCRETE, 0.03)
+    box(root, "Rear solid bulkhead", (11.6, 3.4, 0.3), (0, 1.7, 4.15), CONCRETE, 0.02)
     for side in (-1, 1):
-        box(root, "Side lower wall", (0.3, 0.9, 8.6), (side * 4.65, 0.45, 0), CONCRETE, 0.02)
-        box(root, "Side upper wall", (0.3, 0.75, 8.6), (side * 4.65, 3.025, 0), CONCRETE, 0.02)
-    box(root, "Front lower wall", (9.6, 0.9, 0.3), (0, 0.45, -4.15), CONCRETE, 0.02)
-    box(root, "Front upper wall", (9.6, 0.75, 0.3), (0, 3.025, -4.15), CONCRETE, 0.02)
-    for x in (-4.5, 4.5):
+        box(root, "Side lower wall", (0.3, 1.3, 8.6), (side * 5.65, 0.65, 0), CONCRETE, 0.02)
+        box(root, "Side upper wall", (0.3, 1.1, 8.6), (side * 5.65, 2.85, 0), CONCRETE, 0.02)
+    box(root, "Front lower wall", (11.6, 1.3, 0.3), (0, 0.65, -4.15), CONCRETE, 0.02)
+    box(root, "Front upper wall", (11.6, 1.1, 0.3), (0, 2.85, -4.15), CONCRETE, 0.02)
+    for x in (-5.5, 5.5):
         for z in (-4.0, 4.0):
             box(root, "Steel corner column", (0.16, 3.4, 0.16), (x, 1.7, z), IRON, 0.018)
     for row in range(8):
-        for col in range(9):
-            box(root, "Pressed steel floor tile", (0.982, 0.022, 0.982), (-4 + col, 0.014, -3.5 + row), FLOOR, 0.006)
+        for col in range(11):
+            box(root, "Pressed steel floor tile", (0.982, 0.022, 0.982), (-5 + col, 0.014, -3.5 + row), FLOOR, 0.006)
     for z in (-3.96, 3.96):
-        for x in range(-4, 5):
-            box(root, "Lower enamel wall panel", (0.98, 0.70, 0.04), (x, 0.43, z), OLIVE, 0.012)
+        for x in range(-5, 6):
+            box(root, "Lower enamel wall panel", (0.98, 1.10, 0.04), (x, 0.65, z), OLIVE, 0.012)
             for sx in (-0.45, 0.45):
                 rod(root, "Wall panel rivet", (x + sx, 0.13, z - 0.03), (x + sx, 0.13, z + 0.03), 0.009, STEEL, 8)
     for side in (-1, 1):
         for z in range(-3, 4):
-            box(root, "Side enamel wall panel", (0.04, 0.70, 0.98), (side * 4.46, 0.43, z), OLIVE, 0.012)
-        box(root, "Timber side window sill", (0.34, 0.065, 8.05), (side * 4.48, 0.9, 0), WOOD, 0.015)
+            box(root, "Side enamel wall panel", (0.04, 1.10, 0.98), (side * 5.46, 0.65, z), OLIVE, 0.012)
+        box(root, "Timber side window sill", (0.34, 0.065, 8.05), (side * 5.48, 1.3, 0), WOOD, 0.015)
         for z in (-2.7, 0, 2.7):
-            box(root, "Steel window mullion", (0.055, 1.75, 0.065), (side * 4.52, 1.775, z), IRON, 0.007)
-    box(root, "Timber front sill", (9.08, 0.065, 0.34), (0, 0.9, -3.99), WOOD, 0.015)
-    for x in (-3, 0, 3):
-        box(root, "Front mullion", (0.055, 1.75, 0.055), (x, 1.775, -4.02), IRON, 0.007)
-    for x in (-3.2, 0, 3.2):
+            box(root, "Steel window mullion", (0.055, 1.00, 0.065), (side * 5.52, 1.80, z), IRON, 0.007)
+    box(root, "Timber front sill", (11.08, 0.065, 0.34), (0, 1.3, -3.99), WOOD, 0.015)
+    for x in (-3.7, 0, 3.7):
+        box(root, "Front mullion", (0.055, 1.00, 0.055), (x, 1.80, -4.02), IRON, 0.007)
+    for x in (-4.2, 0):
         box(root, "Deep ceiling rib", (0.12, 0.16, 8.05), (x, 3.30, 0), IRON, 0.012)
+    for z0, z1 in ((-4.025, -2.75), (-.50, 4.025)):
+        box(root, "Stair-opening split ceiling rib", (.12,.16,z1-z0), (4.2,3.30,(z0+z1)/2),IRON,.008)
     for z in (-2.8, 0, 2.8):
-        box(root, "Cross ceiling rib", (9.05, 0.09, 0.12), (0, 3.35, z), IRON, 0.009)
+        box(root, "Cross ceiling rib", (11.05, 0.09, 0.12), (0, 3.35, z), IRON, 0.009)
     for y in (2.78, 2.94, 3.10):
-        tube(root, "Back wall service pipe", [(-4.4, y, 3.88), (-2.2, y, 3.88), (-2.0, y + 0.08, 3.88), (1.6, y + 0.08, 3.88)], 0.022, IRON)
-        for x in (-3.6, -1.7, 0.3):
+        tube(root, "Back wall service pipe", [(-5.4, y, 3.88), (-2.2, y, 3.88), (-2.0, y + 0.08, 3.88), (1.6, y + 0.08, 3.88)], 0.022, IRON)
+        for x in (-4.6, -1.7, 0.3):
             rod(root, "Pipe coupling", (x - 0.025, y + 0.08, 3.88), (x + 0.025, y + 0.08, 3.88), 0.032, BRASS)
-    for x in (-4.33, 4.33):
+    for x in (-5.33, 5.33):
         tube(root, "Floor to ceiling riser", [(x, 0.08, 3.83), (x, 2.95, 3.83), (x, 3.13, 3.65), (x, 3.13, 1.4)], 0.037, IRON)
         for y in (0.3, 1.35, 2.5):
             rod(root, "Riser clamped union", (x, y - 0.025, 3.83), (x, y + 0.025, 3.83), 0.051, BRASS)
-    tube(root, "Armoured ceiling cable", [(-4.0, 3.20, 3.77), (-4.0, 3.20, 0.3), (-0.1, 3.20, 0.3), (-0.1, 3.20, -3.5)], 0.019, RUBBER)
-    box(root, "Ventilation box", (0.12, 0.36, 0.72), (-4.41, 2.99, -0.4), OLIVE, 0.023)
+    tube(root, "Armoured ceiling cable", [(-5.0, 3.20, 3.77), (-5.0, 3.20, 0.3), (-0.1, 3.20, 0.3), (-0.1, 3.20, -3.5)], 0.019, RUBBER)
+    box(root, "Ventilation box", (0.12, 0.36, 0.72), (-5.41, 2.99, -0.4), OLIVE, 0.023)
     for i in range(10):
-        box(root, "Vent grille slat", (0.02, 0.018, 0.64), (-4.33, 2.84 + i * 0.03, -0.4), IRON, 0.003)
+        box(root, "Vent grille slat", (0.02, 0.018, 0.64), (-5.33, 2.84 + i * 0.03, -0.4), IRON, 0.003)
     box(root, "Sealed access hatch", (0.62, 1.22, 0.06), (-1.80, 0.65, 3.90), OLIVE, 0.022)
     for y in (0.16, 1.14):
         rod(root, "Hatch hinge", (-2.13, y, 3.86), (-2.13, y + 0.12, 3.86), 0.019, STEEL)
@@ -1288,31 +1544,32 @@ def build_room():
             a = i * math.tau / 6
             rod(fixture, "Lantern guard", (math.cos(a) * 0.11, -0.14, math.sin(a) * 0.11), (math.cos(a) * 0.11, 0.1, math.sin(a) * 0.11), 0.008, IRON, 8)
         torus(fixture, "Lantern cage foot", (0, -0.14, 0), 0.11, 0.012, IRON, "y")
-    for at in ((3.87, 0.23, 2.35), (3.87, 0.67, 2.35)):
-        box(root, "Signal stores chest", (0.70, 0.43, 0.51), at, WOOD, 0.025)
-        for x in (-0.25, 0.25):
-            box(root, "Chest iron band", (0.04, 0.44, 0.53), (at[0] + x, at[1], at[2]), IRON, 0.007)
-    for x in (-3.0, 0.0, 3.0):
-        for y in (0.96, 2.58):
+    for x in (-3.7, 0.0, 3.7):
+        for y in (1.36, 2.23):
             box(root, "Window mullion mounting shoe", (0.18, 0.12, 0.13), (x, y, -4.00), IRON, 0.012)
             for offset in (-0.055, 0.055):
                 rod(root, "Window shoe fixing bolt", (x + offset, y, -3.91), (x + offset, y, -3.88), 0.012, BRASS, 6)
         for offset in (-0.043, 0.043):
-            box(root, "Front frame compressed weather seal", (0.012, 1.61, 0.015), (x + offset, 1.775, -3.979), RUBBER, 0.003)
+            box(root, "Front frame compressed weather seal", (0.012, .86, 0.015), (x + offset, 1.80, -3.979), RUBBER, 0.003)
     for side in (-1, 1):
         for z in (-2.7, 0, 2.7):
-            box(root, "Side frame bolted mounting shoe", (0.13, 0.12, 0.18), (side * 4.47, 0.97, z), IRON, 0.012)
-            rod(root, "Window latch hinge", (side * 4.40, 1.15, z - 0.065), (side * 4.40, 1.15, z + 0.065), 0.018, BRASS, 16)
-            rod(root, "Forged window latch handle", (side * 4.40, 1.15, z), (side * 4.30, 1.27, z), 0.017, IRON, 16)
+            box(root, "Side frame bolted mounting shoe", (0.13, 0.12, 0.18), (side * 5.47, 1.36, z), IRON, 0.012)
+            rod(root, "Window latch hinge", (side * 5.40, 1.65, z - 0.065), (side * 5.40, 1.65, z + 0.065), 0.018, BRASS, 16)
+            rod(root, "Forged window latch handle", (side * 5.40, 1.65, z), (side * 5.30, 1.77, z), 0.017, IRON, 16)
             for offset in (-0.044, 0.044):
-                box(root, "Side frame compressed weather seal", (0.015, 1.61, 0.012), (side * 4.47, 1.775, z + offset), RUBBER, 0.003)
+                box(root, "Side frame compressed weather seal", (0.015, .86, 0.012), (side * 5.47, 1.80, z + offset), RUBBER, 0.003)
     for side in (-1, 1):
         for z in (-3.91, 3.91):
             # Edited triangular gusset under each corner, plus a sheet-metal sill cap.
-            vertices = [(side * 4.43, .82, z), (side * 4.15, .82, z), (side * 4.43, .54, z), (side * 4.43, .82, z + .04), (side * 4.15, .82, z + .04), (side * 4.43, .54, z + .04)]
+            vertices = [(side * 5.43, 1.22, z), (side * 5.15, 1.22, z), (side * 5.43, .94, z), (side * 5.43, 1.22, z + .04), (side * 5.15, 1.22, z + .04), (side * 5.43, .94, z + .04)]
             mesh(root, "Triangular riveted window-sill gusset", vertices, [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], IRON, .006)
-            box(root, "Corner sill protective folded cap", (.34, .017, .34), (side * 4.43, .94, z), IRON, .010)
-    plaque(root, "POST 09 / RIVER SECTOR", (-4.06, 1.85, 3.95), .60, .16)
+            box(root, "Corner sill protective folded cap", (.34, .017, .34), (side * 5.43, 1.34, z), IRON, .010)
+    plaque(root, "POST 09 / RIVER SECTOR", (-5.06, 1.85, 3.95), .60, .16)
+    add_room_details(root)
+    add_roof_access(root)
+    for obj in descendants(root):
+        if obj.type == "MESH" and obj.get("atlas_palette") == CONCRETE:
+            obj["room_plaster"] = True
     return root
 
 
@@ -1636,6 +1893,20 @@ def prepare_mesh(obj):
     bpy.context.view_layer.objects.active = obj
     for modifier in list(obj.modifiers):
         bpy.ops.object.modifier_apply(modifier=modifier.name)
+    if obj.get("room_plaster"):
+        uv = obj.data.uv_layers.active or obj.data.uv_layers.new(name="Room plaster UV")
+        uv.name = "UVMap"
+        for poly in obj.data.polygons:
+            normal = obj.matrix_world.to_3x3() @ poly.normal
+            axis = max(range(3), key=lambda i: abs(normal[i]))
+            for loop_index in poly.loop_indices:
+                co = obj.matrix_world @ obj.data.vertices[obj.data.loops[loop_index].vertex_index].co
+                u,v = (co.y,co.z) if axis == 0 else (co.x,co.z) if axis == 1 else (co.x,co.y)
+                uv.data[loop_index].uv = (u*.35,v*.35)
+            poly.material_index = 0
+        obj.data.materials.clear(); obj.data.materials.append(ROOM_PLASTER)
+        del obj["atlas_palette"]
+        return
     if "atlas_palette" not in obj:
         return
     if not obj.data.uv_layers:
@@ -1791,7 +2062,7 @@ def main():
     make_textures()
     make_materials()
     builders = {
-        "valley_ridge": build_valley_ridge, "radio": build_radio, "transmission_desk": build_transmission_desk, "reference_map": build_reference_map, "field_gate": build_field_gate, "map_table": build_table,
+        "valley_ridge": build_valley_ridge, "radio": build_radio, "reference_map": build_reference_map, "reference_card": build_reference_card, "field_gate": build_field_gate, "map_table": build_table,
         "portable_rangefinder": build_portable_rangefinder, "rangefinder_tripod": build_rangefinder_tripod, "binoculars": build_binoculars,
         "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
         "compass": build_compass, "handboard": build_handboard,

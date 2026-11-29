@@ -74,7 +74,7 @@ func _draw_rangefinder(centre: Vector2, radius: float, scale: float) -> void:
 	_engraved_line(lower + Vector2(0, 4 * scale), lower + Vector2(0, radius * 0.62), scale * 1.5, Color(0.40, 0.15, 0.10, 0.88))
 	_text("COINCIDENCE / METRES", centre + Vector2(0, -radius * 0.82), 12 * scale, INK)
 	_text("DRUM  %04d m" % int(round(tool.drum)), centre + Vector2(0, radius * 0.81), 21 * scale, INK)
-	_text("WHEEL FOCUSES  /  CLICK READING TO NOTE  /  V LOWER", Vector2(centre.x, maxf(18 * scale, centre.y - radius - 20 * scale)), 13 * scale, LIGHT)
+	_text("WHEEL FOCUSES / CLICK TO NOTE / R LEAVE / P PICK UP", Vector2(centre.x, maxf(18 * scale, centre.y - radius - 20 * scale)), 13 * scale, LIGHT)
 
 
 func _draw_binoculars(centre: Vector2, radius: float, scale: float) -> void:

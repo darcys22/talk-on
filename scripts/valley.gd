@@ -7,9 +7,12 @@ const GROUND := Color(0.36, 0.42, 0.28)
 const ENEMY := Color(0.2, 0.2, 0.17)
 const FRIEND := Color(0.42, 0.45, 0.32)
 const PANEL := Color(0.95, 0.85, 0.15)
+const SMOKE_LIFETIME := 10.0
 
 var _units: Node3D
 var _effects: Node3D
+var _ground_marks: Node3D
+var _airborne_effects: Node3D
 var _unit_nodes: Dictionary = {}
 var _plane: Node3D
 var _plane_dir := Vector3.ZERO
@@ -25,7 +28,14 @@ func _ready() -> void:
 	_units = Node3D.new()
 	add_child(_units)
 	_effects = Node3D.new()
+	_effects.name = "StrikeEffects"
 	add_child(_effects)
+	_ground_marks = Node3D.new()
+	_ground_marks.name = "GroundMarks"
+	_effects.add_child(_ground_marks)
+	_airborne_effects = Node3D.new()
+	_airborne_effects.name = "AirborneEffects"
+	_effects.add_child(_airborne_effects)
 	_build_plane()
 	Game.mission_started.connect(_on_mission_started)
 	Game.objectives_changed.connect(_refresh_units)
@@ -186,14 +196,14 @@ func _build_landmarks() -> void:
 # --- Units -----------------------------------------------------------------
 
 func _on_mission_started(_index: int) -> void:
+	_clear_effects(_ground_marks)
 	_refresh_units()
 
 
 func _refresh_units() -> void:
 	for child in _units.get_children():
 		child.queue_free()
-	for child in _effects.get_children():
-		child.queue_free()
+	_clear_effects(_airborne_effects)
 	_unit_nodes.clear()
 	_plane.visible = false
 	for unit: Dictionary in Game.targets + Game.friendlies:
@@ -201,6 +211,12 @@ func _refresh_units() -> void:
 		node.position = Game.world_of(unit.en)
 		_units.add_child(node)
 		_unit_nodes[unit.id] = node
+
+
+func _clear_effects(container: Node3D) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
 
 
 func _make_unit(unit: Dictionary) -> Node3D:
@@ -214,9 +230,12 @@ func _on_unit_destroyed(unit: Dictionary) -> void:
 		return
 	node.visible = false
 	var at := Game.world_of(unit.en)
-	_box(Vector3(4, 1.2, 5), at + Vector3(0, 0.6, 0), Color(0.06, 0.06, 0.06), _effects)
-	var column := _cylinder(3.0, 60.0, at + Vector3(0, 30, 0), Color(0.1, 0.1, 0.1, 0.55), 5.0, _effects)
+	var wreck := _box(Vector3(4, 1.2, 5), at + Vector3(0, 0.6, 0), Color(0.06, 0.06, 0.06), _ground_marks)
+	wreck.name = "GroundWreck"
+	var column := _cylinder(3.0, 60.0, at + Vector3(0, 30, 0), Color(0.1, 0.1, 0.1, 0.55), 5.0, _airborne_effects)
+	column.name = "WreckSmoke"
 	column.rotation_degrees.z = 8.0
+	_fade_airborne(column, SMOKE_LIFETIME, 15.0, Vector3(1.8, 1.25, 1.8))
 
 
 # --- Strike effects --------------------------------------------------------
@@ -225,18 +244,21 @@ func _on_impacts(points: Array, radius: float) -> void:
 	for p: Vector2 in points:
 		var at := Game.world_of(p)
 		# A scar that stays for the rest of the mission.
-		_cylinder(radius * 0.45, 0.3, at + Vector3(0, 0.25, 0), Color(0.12, 0.1, 0.08), -1.0, _effects)
+		var scar := _cylinder(radius * 0.45, 0.3, at + Vector3(0, 0.25, 0), Color(0.12, 0.1, 0.08), -1.0, _ground_marks)
+		scar.name = "GroundScar"
 		var flash := _sphere(radius * 0.5, at + Vector3(0, radius * 0.3, 0), Color(1.0, 0.7, 0.25, 0.95))
 		var dust := _sphere(radius * 0.35, at + Vector3(0, radius * 0.3, 0), Color(0.45, 0.42, 0.38, 0.7))
-		# Each tween belongs to its own node, so clearing effects also stops it.
-		var burst := flash.create_tween().set_parallel(true)
-		burst.tween_property(flash, "scale", Vector3.ONE * 1.8, 0.35)
-		burst.tween_property(flash.material_override, "albedo_color:a", 0.0, 0.5)
-		burst.chain().tween_callback(flash.queue_free)
-		var settle := dust.create_tween().set_parallel(true)
-		settle.tween_property(dust, "scale", Vector3(1.5, 2.0, 1.5), 6.0)
-		settle.tween_property(dust.material_override, "albedo_color:a", 0.0, 6.0)
-		settle.chain().tween_callback(dust.queue_free)
+		_fade_airborne(flash, 0.5, 0.0, Vector3.ONE * 1.8)
+		_fade_airborne(dust, 6.0, 3.0, Vector3(1.5, 2.0, 1.5))
+
+
+func _fade_airborne(effect: MeshInstance3D, lifetime: float, rise: float, size: Vector3) -> void:
+	# Binding ownership to the visual also cancels its callbacks on reset.
+	var fade := effect.create_tween().set_parallel(true)
+	fade.tween_property(effect, "position:y", effect.position.y + rise, lifetime)
+	fade.tween_property(effect, "scale", size, lifetime)
+	fade.tween_property(effect.material_override, "albedo_color:a", 0.0, lifetime)
+	fade.chain().tween_callback(effect.queue_free)
 
 
 func _build_plane() -> void:
@@ -303,5 +325,5 @@ func _sphere(radius: float, pos: Vector3, color: Color) -> MeshInstance3D:
 	node.mesh = mesh
 	node.material_override = _mat(color)
 	node.position = pos
-	_effects.add_child(node)
+	_airborne_effects.add_child(node)
 	return node
