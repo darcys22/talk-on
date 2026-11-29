@@ -33,14 +33,14 @@ func _ready() -> void:
 	_prompt_label.offset_top = -148.0
 	_prompt_label.offset_bottom = -104.0
 	_tools = GridContainer.new()
-	_tools.columns = 5
+	_tools.columns = 6
 	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tools.add_theme_constant_override("h_separation", 8)
 	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "deploy"]:
+	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "watch", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [R]", "binoculars": "BINOCULARS [B]", "deploy": "PLACE [P]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [R]", "binoculars": "BINOCULARS [B]", "watch": "WATCH [Q]", "deploy": "PLACE [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
 		button.custom_minimum_size = Vector2(132, 30)

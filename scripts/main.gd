@@ -181,6 +181,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_R: _open_tool("rangefinder")
 				KEY_V: _open_tool("lower_binoculars")
 				KEY_P: _open_tool("deploy")
+				KEY_Q: _open_tool("watch")
 		"pause":
 			if key == KEY_ESCAPE: set_mode("walk")
 			elif key == KEY_R: start_mission(Game.mission_index)
@@ -351,6 +352,7 @@ func mechanism_at(pointer: Vector2) -> Dictionary:
 
 func _foreground_obstruction(pointer: Vector2) -> float:
 	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
+	obstruction = minf(obstruction, player.watch_occlusion_distance(pointer))
 	return minf(obstruction, minf(_reference_map_distance(pointer), _deck_distance(pointer)))
 
 
@@ -440,8 +442,15 @@ func _open_tool(which: String) -> void:
 	if mode != "walk": return
 	_release_text_focus()
 	_cancel_pointer_drag()
-	if ranging.optics_active and which in ["compass", "handboard", "map"]: ranging.lower_optics()
+	if ranging.optics_active and which in ["compass", "handboard", "map", "watch"]: ranging.lower_optics()
+	if which in ["compass", "map", "binoculars", "rangefinder", "deploy"]: player.watch_raised = false
 	match which:
+		"watch":
+			player.watch_raised = not player.watch_raised
+			if player.watch_raised:
+				player.map_raised = false
+				player.compass_raised = false
+				ranging.stow()
 		"compass":
 			player.compass_raised = not player.compass_raised
 			if player.compass_raised:
@@ -490,6 +499,9 @@ func _cancel_pointer_drag() -> void:
 
 func _use_station(station: Dictionary) -> void:
 	match str(station.id):
+		"radio_log_note":
+			if Game.note_radio_log_line(str(station.get("displayed_text", "")), int(station.get("source_id", -1)), int(station.get("part", 0))):
+				_show_notice("Printed radio line copied to your field notes.")
 		"clock_note":
 			var seconds := tower.clock_seconds_since_midnight()
 			Game.note_reading("time", seconds, "Time")
@@ -526,6 +538,7 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var obstruction := _foreground_obstruction(at)
 	var targets: Array = tower.stations.duplicate()
 	targets.append_array(player.compass_targets())
+	targets.append_array(player.watch_targets())
 	for station: Dictionary in targets:
 		var offset: Vector3 = station.pos - origin
 		var distance := offset.length()

@@ -14,6 +14,8 @@ signal data_card_changed
 signal unit_destroyed(unit: Dictionary)
 signal impacts(points: Array, radius: float)
 signal aircraft_run(aim: Vector2, heading: float, duration: float)
+signal aircraft_run_started(call_id: String, flight: String, aim: Vector2, heading: float, duration: float)
+signal aircraft_run_cancelled(call_id: String)
 signal tower_shaken(strength: float)
 
 const GRID_ORIGIN := Vector2(-2000.0, -500.0)
@@ -78,6 +80,7 @@ var last_impacts: Array = []
 var _print_serial := 0
 var _card_order := 0
 var _next_note_id := 0
+var _next_radio_log_id := 0
 
 var _end_timer := -1.0
 var _end_reason := ""
@@ -154,7 +157,8 @@ static func world_of(en: Vector2, y: float = 0.0) -> Vector3:
 # --- Mission flow ----------------------------------------------------------
 
 func say(who: String, text: String) -> void:
-	radio_log.append({"who": who, "text": text})
+	_next_radio_log_id += 1
+	radio_log.append({"id": _next_radio_log_id, "who": who, "text": text})
 	if radio_log.size() > 60:
 		radio_log.pop_front()
 	log_line.emit(who, text)
@@ -215,9 +219,8 @@ func tick(delta: float) -> void:
 		if _end_timer <= 0.0:
 			_finish()
 		return
-	if targets_alive() == 0:
+	if targets_alive() == 0 and not radio.has_active_calls():
 		if is_tutorial() and tutorial_stage < tutorial_lesson_count() - 1:
-			if radio.phase != Radio.Phase.IDLE: return
 			if _lesson_delay < 0.0:
 				_lesson_delay = 8.0
 				say("INSTRUCTOR", "Target destroyed. Good work. Stay at your equipment; the next training target is being prepared.")
@@ -228,7 +231,7 @@ func tick(delta: float) -> void:
 			_schedule_end("Training complete" if is_tutorial() else "All targets destroyed", END_DELAY)
 	elif not is_tutorial() and time_left <= 0.0:
 		_schedule_end("Out of time", 1.0)
-	elif not is_tutorial() and flights_left.is_empty() and radio.phase == Radio.Phase.IDLE:
+	elif not is_tutorial() and flights_left.is_empty() and not radio.has_active_calls():
 		_schedule_end("No flights left", END_DELAY)
 
 
@@ -282,12 +285,16 @@ func _advance_tutorial() -> void:
 func tutorial_hint() -> String:
 	if not is_tutorial() or not running: return ""
 	var prefix := "TRAINING %d/%d — " % [tutorial_stage + 1, tutorial_lesson_count()]
-	if targets_alive() == 0: return prefix + "Target destroyed. Stay at your post for the next orders."
-	match radio.phase:
+	var selected_call := radio.current_conversation()
+	match int(selected_call.get("phase", Radio.Phase.IDLE)):
 		Radio.Phase.SENDING: return prefix + "Listen for the pilot's readback."
 		Radio.Phase.READBACK: return prefix + "Compare the readback with your grid. READBACK CORRECT if it matches; REPEAT if wrong."
 		Radio.Phase.INBOUND: return prefix + "Flight inbound. Watch the valley and wait for the run-in call."
 		Radio.Phase.RUN_IN: return prefix + "CLEARED HOT authorises release. ABORT cancels before weapons release."
+	if targets_alive() == 0:
+		if radio.has_active_calls():
+			return prefix + "Other aircraft are still active. Return to their saved channels; check the wall log and complete or ABORT their calls."
+		return prefix + "Target destroyed. Stay at your post for the next orders."
 	if not notepad.has("bearing") or not notepad.has("range"):
 		return prefix + "Walk upstairs for a clear view. B observes; C sights bearings. R carries RF; P places it; R leaves the sight. Click readings to note."
 	var current_plot := recorded_entries.any(func(entry: Dictionary) -> bool: return int(entry.id) > _lesson_note_start and entry.kind == "plot")
@@ -442,6 +449,14 @@ func recorded_radio_memories() -> Array[Dictionary]:
 	return memories
 
 
+## Preserve the clicked printed row verbatim; never interpret it as controls.
+func note_radio_log_line(text: String, source_id: int = -1, part: int = 0) -> bool:
+	if text.strip_edges() == "" or text.contains("\n") or text.contains("\r"):
+		return false
+	_record_note("radio_log", {"radio_log": text, "radio_log_source": source_id, "radio_log_part": part})
+	return true
+
+
 func note_plot(start_en: Vector2, end_en: Vector2) -> bool:
 	if not start_en.is_finite() or not end_en.is_finite() or start_en.distance_to(end_en) < 0.01:
 		return false
@@ -462,7 +477,7 @@ func note_reading(key: String, value: float, label: String = "", unit: String = 
 	if key == "range":
 		note_range(value)
 		return
-	if key in ["frequency", "radio_set", "set_id", "mode", "grid", "plot_start", "plot_end"] or key.begins_with("radio_memory_"):
+	if key in ["frequency", "radio_set", "set_id", "mode", "grid", "plot_start", "plot_end"] or key.begins_with("radio_memory_") or key.begins_with("radio_log"):
 		return
 	if key == "wind_direction":
 		value = fposmod(value, 360.0)
@@ -487,6 +502,8 @@ func _record_note(kind: String, values: Dictionary, label: String = "", unit: St
 
 func _entry_text(values: Dictionary, label: String = "", unit: String = "", key: String = "") -> String:
 	var parts: PackedStringArray = []
+	if values.has("radio_log"):
+		return str(values.radio_log)
 	if key.begins_with("radio_memory_") and values.has(key):
 		var memory: Dictionary = values[key]
 		var identity := str(memory.radio_id)
@@ -525,6 +542,8 @@ func clear_note(key: String) -> void:
 	var keys: Array[String] = [key]
 	if key in ["frequency", "radio_set", "set_id", "mode"]:
 		keys = ["frequency", "radio_set", "set_id", "mode"]
+	if key in ["radio_log", "radio_log_source", "radio_log_part"]:
+		keys = ["radio_log", "radio_log_source", "radio_log_part"]
 	var changed := false
 	for index in range(recorded_entries.size() - 1, -1, -1):
 		var values: Dictionary = recorded_entries[index].values

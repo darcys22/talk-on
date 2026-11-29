@@ -10,6 +10,7 @@ const WARM_TIME := 8.0
 const SEND_TIME := 3.0
 const RUN_IN_TIME := 12.0
 const GO_AROUND_TIME := 30.0
+const READBACK_TIMEOUT := 90.0
 const MIN_SIGNAL := 0.6
 const RADIO_IDS := ["R1", "R2", "R3", "R4", "R5"]
 const TYPE_IDS := ["VHF", "UHF", "FM", "HF"]
@@ -30,11 +31,28 @@ var target_mode := "AM"
 var ground_frequency := 47.3
 var tuning_tolerance := 0.0125
 var air_nets: Array[Dictionary] = []
-var phase: Phase = Phase.IDLE
-var timer := 0.0
-var pending: Dictionary = {}
-var cleared := false
-var go_arounds := 0
+## One conversation per aircraft, independent of the preset used to reach it.
+var conversations: Dictionary = {}
+var _next_call_id := 0
+var _last_flight := ""
+var _fixture_state: Dictionary = {"phase": Phase.IDLE, "timer": 0.0, "pending": {}, "cleared": false, "go_arounds": 0}
+# Compatibility views for procedure fixtures. Gameplay-wide gates use
+# has_active_calls(); operator actions always resolve the actually tuned call.
+var phase: Phase:
+	get: return _state_view().phase
+	set(value): _state_view().phase = value
+var timer: float:
+	get: return float(_state_view().timer)
+	set(value): _state_view().timer = value
+var pending: Dictionary:
+	get: return _state_view().pending
+	set(value): _state_view().pending = value
+var cleared: bool:
+	get: return bool(_state_view().cleared)
+	set(value): _state_view().cleared = value
+var go_arounds: int:
+	get: return int(_state_view().go_arounds)
+	set(value): _state_view().go_arounds = value
 var status := "Station power is off. Choose a set and enter the target grid."
 
 var freq: float:
@@ -59,6 +77,7 @@ var volume: float:
 func _init(owner: Node) -> void:
 	game = owner
 	_reset_sets()
+	game.mission_ended.connect(_on_mission_ended)
 
 
 func _reset_sets() -> void:
@@ -76,16 +95,24 @@ func _reset_sets() -> void:
 
 
 func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mode: String = "AM", new_ground_frequency: float = 47.3, new_tolerance: float = 0.0125, new_air_nets: Array = []) -> void:
+	cancel_all()
 	_reset_sets()
 	active_radio = "R1"
 	generator_on = false
-	phase = Phase.IDLE
-	timer = 0.0
-	pending = {}
-	cleared = false
-	go_arounds = 0
 	status = "Station power is off. Choose a set and enter the target grid."
 	configure_contacts(new_target_freq, new_target_set, new_target_mode, new_ground_frequency, new_tolerance, new_air_nets)
+
+
+func cancel_all() -> void:
+	for call: Dictionary in active_conversations():
+		game.aircraft_run_cancelled.emit(str(call.id))
+	conversations.clear()
+	_last_flight = ""
+	_fixture_state = {"phase": Phase.IDLE, "timer": 0.0, "pending": {}, "cleared": false, "go_arounds": 0}
+
+
+func _on_mission_ended(_result: Dictionary) -> void:
+	cancel_all()
 
 
 ## New orders change available contacts while preserving the operator's knobs.
@@ -246,8 +273,8 @@ func signal_strength() -> float:
 	for net in air_nets:
 		if _net_available(net):
 			strength = maxf(strength, _net_signal(net))
-	if not pending.is_empty():
-		strength = maxf(strength, _net_signal({"set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency}))
+	for call: Dictionary in active_conversations():
+		strength = maxf(strength, _net_signal(_pending_net(call)))
 	# Ground traffic is audible on the two FM sets, but never selects an aircraft.
 	if active_type() == "FM":
 		strength = maxf(strength, _net_signal({"set_id": "FM", "mode": "FM", "frequency": ground_frequency}))
@@ -261,18 +288,18 @@ func _net_signal(net: Dictionary) -> float:
 
 
 func _net_available(net: Dictionary) -> bool:
-	return game.flights_left.has(str(net.get("flight", "")))
+	var flight := str(net.get("flight", ""))
+	return game.flights_left.has(flight) or conversations.has(flight)
 
 
 func contact_data() -> Dictionary:
 	if not is_ready() or volume <= 0.01:
 		return {}
 	var candidates: Array[Dictionary] = air_nets.duplicate(true)
-	if not pending.is_empty():
-		candidates.push_front({"flight": pending.flight, "set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency})
+	for call: Dictionary in active_conversations():
+		candidates.push_front(_pending_net(call))
 	for net in candidates:
-		var pending_contact := not pending.is_empty() and str(net.flight) == str(pending.flight)
-		if not _net_available(net) and not pending_contact:
+		if not _net_available(net):
 			continue
 		if absf(freq - float(net.frequency)) > tuning_tolerance or _net_signal(net) < MIN_SIGNAL:
 			continue
@@ -309,19 +336,56 @@ func memory_description(radio_id: String) -> Dictionary:
 
 
 func _sync_idle_contact() -> void:
-	if phase != Phase.IDLE or game.card.is_empty():
+	if game.card.is_empty():
 		return
 	var flight := contact_flight()
 	if str(game.card.get("flight", "")) != flight:
 		game.card.flight = flight
 
 
-func callsign() -> String:
-	var aircraft: Dictionary = game.aircraft.get(pending.get("flight", ""), {})
+func callsign(call: Dictionary = {}) -> String:
+	if call.is_empty(): call = _state_view()
+	var aircraft: Dictionary = game.aircraft.get(call.pending.get("flight", ""), {})
 	return str(aircraft.get("callsign", "Flight")).to_upper()
 
 
-func _air_contact_problem(use_pending: bool = false) -> String:
+func has_active_calls() -> bool:
+	return not conversations.is_empty()
+
+
+func active_conversations() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for call: Dictionary in conversations.values(): result.append(call)
+	return result
+
+
+func conversation_for_flight(flight: String) -> Dictionary:
+	return conversations.get(flight, {})
+
+
+## Exact channel identity, even if station power/contact is temporarily lost.
+func current_conversation() -> Dictionary:
+	for call: Dictionary in active_conversations():
+		var packet: Dictionary = call.pending
+		if active_type() == str(packet.radio_set) and str(sets[active_radio].mode) == str(packet.mode) and absf(freq - float(packet.frequency)) <= tuning_tolerance:
+			return call
+	return {}
+
+
+func _state_view() -> Dictionary:
+	var selected := current_conversation()
+	if not selected.is_empty(): return selected
+	if conversations.has(_last_flight): return conversations[_last_flight]
+	if not conversations.is_empty(): return conversations.values()[0]
+	return _fixture_state
+
+
+func _pending_net(call: Dictionary) -> Dictionary:
+	var packet: Dictionary = call.pending
+	return {"flight": packet.flight, "set_id": packet.radio_set, "mode": packet.mode, "frequency": packet.frequency}
+
+
+func _air_contact_problem(use_pending: bool = false, call: Dictionary = {}) -> String:
 	if not generator_on:
 		return "Station power is off."
 	if not bool(sets[active_radio].power):
@@ -332,13 +396,16 @@ func _air_contact_problem(use_pending: bool = false) -> String:
 		return "That VHF channel is receive-only. Transmit starts at 116.000 MHz."
 	if volume <= 0.01:
 		return "Turn up the selected set's volume to hear the flight."
-	if use_pending and not pending.is_empty():
-		if active_type() != str(pending.radio_set):
-			return "This flight is on %s. Select a radio programmed for that type." % str(pending.radio_set)
-		if str(sets[active_radio].mode) != str(pending.mode):
-			return "This flight requires %s mode." % str(pending.mode)
-		if absf(freq - float(pending.frequency)) > tuning_tolerance or _net_signal({"set_id": pending.radio_set, "mode": pending.mode, "frequency": pending.frequency}) < MIN_SIGNAL:
-			return "Return to %s %.3f MHz for %s." % [pending.radio_set, pending.frequency, callsign()]
+	if use_pending:
+		if call.is_empty(): call = _state_view()
+		var packet: Dictionary = call.pending
+		if packet.is_empty(): return "No active call on this AIR channel."
+		if active_type() != str(packet.radio_set):
+			return "This flight is on %s. Select a radio programmed for that type." % str(packet.radio_set)
+		if str(sets[active_radio].mode) != str(packet.mode):
+			return "This flight requires %s mode." % str(packet.mode)
+		if absf(freq - float(packet.frequency)) > tuning_tolerance or _net_signal(_pending_net(call)) < MIN_SIGNAL:
+			return "Return to %s %.3f MHz for %s." % [packet.radio_set, packet.frequency, callsign(call)]
 		return ""
 	if not contact_data().is_empty():
 		return ""
@@ -362,10 +429,10 @@ func transmit_problem() -> String:
 	if game.is_tutorial() and game.targets_alive() == 0:
 		return "Target destroyed. New orders are printing; wait for your next lesson."
 	var problem := _air_contact_problem()
-	if problem != "":
-		return problem
-	if phase != Phase.IDLE:
-		return "Channel is busy."
+	if problem != "": return problem
+	var contact := contact_data()
+	if conversations.has(str(contact.flight)):
+		return "%s already has an active call on this channel. Check the wall log, or cancel that call." % str(contact.callsign).to_upper()
 	if not game.is_valid_grid(str(game.card.get("grid", ""))):
 		return "Enter a valid target grid (000-000) on the radio."
 	return ""
@@ -374,85 +441,97 @@ func transmit_problem() -> String:
 func transmit_card() -> bool:
 	var problem := transmit_problem()
 	if problem != "":
-		status = problem
-		game.say("RADIO", problem)
+		_reject(problem)
 		return false
 	var contact := contact_data()
-	game.card.flight = str(contact.flight)
-	pending = {
-		"flight": str(contact.flight), "grid": str(game.card.grid),
-		"heard_grid": "", "heading": int(game.card.heading),
-		"radio_set": str(contact.set_id), "mode": str(contact.mode), "frequency": float(contact.frequency),
-		"radio_id": active_radio,
-		"card_serial": int(game.printed_card.get("serial", 0)) if game.card_inserted else 0,
+	var flight := str(contact.flight)
+	game.card.flight = flight
+	_next_call_id += 1
+	var call := {
+		"id": "%s-%d" % [flight, _next_call_id],
+		"phase": Phase.IDLE, "timer": 0.0, "cleared": false,
+		"go_arounds": 0, "readback_wait": 0.0,
+		"pending": {
+			"flight": flight, "grid": str(game.card.grid),
+			"heard_grid": "", "heading": int(game.card.heading),
+			"radio_set": str(contact.set_id), "mode": str(contact.mode), "frequency": float(contact.frequency),
+			"radio_id": active_radio,
+			"card_serial": int(game.printed_card.get("serial", 0)) if game.card_inserted else 0,
+		},
 	}
-	go_arounds = 0
-	cleared = false
-	_send()
+	conversations[flight] = call
+	_last_flight = flight
+	_send(call)
 	return true
 
 
+func _operator_call(required_phase: int = -1) -> Dictionary:
+	var call := current_conversation()
+	if call.is_empty():
+		var problem := _air_contact_problem()
+		_reject(problem if problem != "" else "No active call on this AIR channel. Tune the aircraft's channel shown in the wall log.")
+		return {}
+	var problem := _air_contact_problem(true, call)
+	if problem != "":
+		_reject(problem)
+		return {}
+	if required_phase >= 0 and int(call.phase) != required_phase:
+		_reject("%s is not ready for that instruction. Check its latest message on the wall log." % callsign(call))
+		return {}
+	return call
+
+
 func confirm_readback() -> void:
-	if phase != Phase.READBACK:
+	var call := _operator_call(Phase.READBACK)
+	if call.is_empty(): return
+	if str(call.pending.get("heard_grid", "")) == "":
+		_reject("Wait for the pilot's readback.")
 		return
-	var problem := _air_contact_problem(true)
-	if problem != "" or str(pending.get("heard_grid", "")) == "":
-		_reject(problem if problem != "" else "Wait for the pilot's readback.")
-		return
-	game.consume_flight(pending.flight)
-	var aircraft: Dictionary = game.aircraft.get(pending.flight, {})
-	phase = Phase.INBOUND
-	timer = float(aircraft.get("eta", 60.0))
-	game.say("YOU", "Readback correct.")
-	game.say(callsign(), "Inbound. %d seconds." % int(timer))
-	status = "Flight inbound."
+	game.consume_flight(str(call.pending.flight))
+	var aircraft: Dictionary = game.aircraft.get(call.pending.flight, {})
+	call.phase = Phase.INBOUND
+	call.timer = float(aircraft.get("eta", 60.0))
+	game.say("YOU", "%s, readback correct." % callsign(call))
+	game.say(callsign(call), "Inbound. %d seconds." % int(call.timer))
+	status = "%s inbound." % callsign(call)
 
 
 func say_again() -> void:
-	if phase != Phase.READBACK:
-		return
-	var problem := _air_contact_problem(true)
-	if problem != "":
-		_reject(problem)
-		return
-	game.say("YOU", "Negative. Say again.")
-	_send()
+	var call := _operator_call(Phase.READBACK)
+	if call.is_empty(): return
+	game.say("YOU", "%s, negative. Say again." % callsign(call))
+	_send(call)
 
 
 func clear_hot() -> void:
-	if phase != Phase.RUN_IN:
-		_reject("No aircraft is running in.")
-		return
-	var problem := _air_contact_problem(true)
-	if problem != "":
-		_reject(problem + " Clearance was not transmitted.")
-		return
-	if cleared:
-		return
-	cleared = true
+	var call := _operator_call(Phase.RUN_IN)
+	if call.is_empty() or bool(call.cleared): return
+	call.cleared = true
 	game.add_exposure(game.EXPOSURE_SHORT, false)
-	game.say("YOU", "Cleared hot.")
-	status = "Cleared hot. Abort is still live."
+	game.say("YOU", "%s, cleared hot." % callsign(call))
+	status = "%s cleared hot. Abort is still live." % callsign(call)
 
 
 func abort() -> void:
-	if phase == Phase.IDLE:
-		return
-	var problem := _air_contact_problem(true)
-	if problem != "":
-		_reject(problem + " Abort was not transmitted.")
-		return
-	match phase:
+	var call := _operator_call()
+	if call.is_empty(): return
+	match int(call.phase):
 		Phase.INBOUND, Phase.RUN_IN:
 			game.add_exposure(game.EXPOSURE_SHORT, false)
-			game.say("YOU", "Abort, abort, abort.")
-			game.say(callsign(), "Aborting. Returning to base.")
-			status = "Strike aborted. That flight has gone home."
+			game.say("YOU", "%s, abort, abort, abort." % callsign(call))
+			game.say(callsign(call), "Aborting. Returning to base.")
+			status = "%s aborted. That flight has gone home." % callsign(call)
 		Phase.READBACK, Phase.SENDING:
-			game.say("YOU", "Disregard my last.")
-			status = "Call cancelled."
-	phase = Phase.IDLE
-	pending = {}
+			game.say("YOU", "%s, disregard my last." % callsign(call))
+			status = "%s call cancelled." % callsign(call)
+	_retire_call(call, true)
+
+
+func _retire_call(call: Dictionary, cancel_run: bool = false) -> void:
+	if cancel_run:
+		game.aircraft_run_cancelled.emit(str(call.id))
+	conversations.erase(str(call.pending.flight))
+	_fixture_state = {"phase": Phase.IDLE, "timer": 0.0, "pending": {}, "cleared": false, "go_arounds": 0}
 	_sync_idle_contact()
 
 
@@ -467,93 +546,93 @@ func tick(delta: float) -> void:
 			if bool(sets[id].power) and float(sets[id].warm) < 1.0:
 				sets[id].warm = minf(float(sets[id].warm) + delta / WARM_TIME, 1.0)
 	_sync_idle_contact()
-	match phase:
+	# Snapshot the collection: a completed/aborted call may retire during a tick.
+	for call: Dictionary in active_conversations():
+		_tick_call(call, delta)
+
+
+func _tick_call(call: Dictionary, delta: float) -> void:
+	match int(call.phase):
 		Phase.SENDING:
-			timer -= delta
-			if timer <= 0.0:
-				_readback()
+			call.timer -= delta
+			if float(call.timer) <= 0.0: _readback(call)
 		Phase.READBACK:
-			if str(pending.get("heard_grid", "")) == "" and _air_contact_problem(true) == "":
-				_deliver_readback()
+			call.readback_wait += delta
+			if float(call.readback_wait) >= READBACK_TIMEOUT:
+				game.say("RADIO", "%s received no readback acknowledgement. Call expired; the aircraft is available again." % callsign(call))
+				status = "%s call expired. Retune and transmit again." % callsign(call)
+				_retire_call(call, true)
+			elif str(call.pending.get("heard_grid", "")) == "" and _air_contact_problem(true, call) == "":
+				_deliver_readback(call)
 		Phase.INBOUND:
-			timer -= delta
-			if timer <= RUN_IN_TIME:
-				_begin_run_in()
+			call.timer -= delta
+			if float(call.timer) <= RUN_IN_TIME: _begin_run_in(call)
 		Phase.RUN_IN:
-			timer -= delta
-			if timer <= 0.0:
-				_end_run_in()
+			call.timer -= delta
+			if float(call.timer) <= 0.0: _end_run_in(call)
 
 
-func _send() -> void:
+func _send(call: Dictionary) -> void:
 	game.add_exposure(game.EXPOSURE_PER_TRANSMISSION, true)
-	phase = Phase.SENDING
-	timer = SEND_TIME
-	pending.heard_grid = ""
-	game.say("YOU", "%s, Tower Nine. Target grid %s. Attack heading %03d. %s." % [
-		callsign(), pending.grid, pending.heading, "No mark"])
-	status = "Transmitting."
+	call.phase = Phase.SENDING
+	call.timer = SEND_TIME
+	call.readback_wait = 0.0
+	call.pending.heard_grid = ""
+	game.say("YOU", "%s, Tower Nine. Target grid %s. Attack heading %03d. No mark." % [callsign(call), call.pending.grid, call.pending.heading])
+	status = "Transmitting to %s." % callsign(call)
 
 
-func _readback() -> void:
-	phase = Phase.READBACK
-	var problem := _air_contact_problem(true)
-	if problem != "":
-		_reject(problem + " Re-establish contact for the readback.")
+func _readback(call: Dictionary) -> void:
+	call.phase = Phase.READBACK
+	call.readback_wait = 0.0
+	if _air_contact_problem(true, call) != "":
+		# The pilot waits on its own channel; another channel remains usable.
+		game.say("RADIO", "%s has a readback waiting on %s %.3f MHz." % [callsign(call), call.pending.radio_set, call.pending.frequency])
 		return
-	_deliver_readback()
+	_deliver_readback(call)
 
 
-func _deliver_readback() -> void:
-	var error_chance := 0.10 + 0.5 * (1.0 - signal_strength())
-	pending.heard_grid = pending.grid
+func _deliver_readback(call: Dictionary) -> void:
+	var error_chance := 0.10 + 0.5 * (1.0 - _net_signal(_pending_net(call)))
+	call.pending.heard_grid = call.pending.grid
 	if game.rng.randf() < error_chance:
-		pending.heard_grid = garble(pending.grid, game.rng)
-	game.say(callsign(), "Copy grid %s, heading %03d. %s. Confirm." % [
-		pending.heard_grid, pending.heading, "No mark"])
-	status = "Check the readback against your entered target grid."
+		call.pending.heard_grid = garble(call.pending.grid, game.rng)
+	game.say(callsign(call), "Copy grid %s, heading %03d. No mark. Confirm." % [call.pending.heard_grid, call.pending.heading])
+	status = "Check %s's readback against your entered target grid." % callsign(call)
 
 
-func _aim() -> Vector2:
-	return game.en_of_grid(pending.heard_grid)
+func _aim(call: Dictionary) -> Vector2:
+	return game.en_of_grid(str(call.pending.heard_grid))
 
 
-func _begin_run_in() -> void:
-	phase = Phase.RUN_IN
-	cleared = false
-	var aim := _aim()
-	game.aircraft_run.emit(aim, float(pending.heading), timer)
-	if _air_contact_problem(true) == "":
-		game.say(callsign(), "Running in, heading %03d. Request clearance." % pending.heading)
-		status = "CLEAR HOT or ABORT."
+func _begin_run_in(call: Dictionary) -> void:
+	call.phase = Phase.RUN_IN
+	call.cleared = false
+	var aim := _aim(call)
+	game.aircraft_run_started.emit(str(call.id), str(call.pending.flight), aim, float(call.pending.heading), float(call.timer))
+	if _air_contact_problem(true, call) == "":
+		game.say(callsign(call), "Running in, heading %03d. Request clearance." % call.pending.heading)
+		status = "%s: CLEARED HOT or ABORT." % callsign(call)
 	else:
-		_reject("AIR contact lost. Return to %s %.3f MHz before the clearance window closes." % [pending.radio_set, pending.frequency])
+		game.say("RADIO", "%s is running in. Return to %s %.3f MHz for clearance." % [callsign(call), call.pending.radio_set, call.pending.frequency])
 
 
-func _end_run_in() -> void:
-	if cleared:
-		var aim := _aim()
-		game.resolve_strike(pending.flight, aim, float(pending.heading))
-		if _air_contact_problem(true) == "":
-			game.say(callsign(), "Weapons away. Off target.")
-		status = "Strike delivered. Assess it through your optics."
-		phase = Phase.IDLE
-		pending = {}
-		_sync_idle_contact()
-	elif go_arounds < 1:
-		go_arounds += 1
-		phase = Phase.INBOUND
-		timer = GO_AROUND_TIME + RUN_IN_TIME
-		if _air_contact_problem(true) == "":
-			game.say(callsign(), "No clearance. Going around.")
-		status = "Flight going around for one more pass."
+func _end_run_in(call: Dictionary) -> void:
+	if bool(call.cleared):
+		game.resolve_strike(str(call.pending.flight), _aim(call), float(call.pending.heading))
+		if _air_contact_problem(true, call) == "": game.say(callsign(call), "Weapons away. Off target.")
+		status = "%s strike delivered. Assess it through your optics." % callsign(call)
+		_retire_call(call)
+	elif int(call.go_arounds) < 1:
+		call.go_arounds += 1
+		call.phase = Phase.INBOUND
+		call.timer = GO_AROUND_TIME + RUN_IN_TIME
+		if _air_contact_problem(true, call) == "": game.say(callsign(call), "No clearance. Going around.")
+		status = "%s going around for one more pass." % callsign(call)
 	else:
-		if _air_contact_problem(true) == "":
-			game.say(callsign(), "Fuel is low. Returning to base.")
-		status = "Flight has gone home."
-		phase = Phase.IDLE
-		pending = {}
-		_sync_idle_contact()
+		game.say("RADIO", "%s received no clearance and has returned to base." % callsign(call))
+		status = "%s has gone home." % callsign(call)
+		_retire_call(call)
 
 
 static func garble(grid: String, rng: RandomNumberGenerator) -> String:

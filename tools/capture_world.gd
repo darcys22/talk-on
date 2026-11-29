@@ -55,6 +55,10 @@ func _capture() -> void:
 		await _save("01_room_equipment")
 		_main.player.focus_at(Vector3(-4.3, Tower.FLOOR_Y, -3.2), Vector3(0, Tower.FLOOR_Y + 1.8, 2.8), 90)
 		await _save("01b_widened_room_interior")
+		var stair_sign := _main.tower.find_child("RoofAccessWayfinding", true, false) as Node3D
+		if stair_sign != null:
+			_main.player.focus_at(Vector3(4.65, Tower.FLOOR_Y, -3.2), stair_sign.global_position, 62)
+			await _save("01c_stair_rail_sign")
 		_prepare_map()
 		ReviewPose.at_station(_main, "map")
 		await _save("02_map_and_reference")
@@ -104,6 +108,12 @@ func _capture() -> void:
 		await _save("11b_compass_sight_alignment")
 		_main._open_tool("compass")
 		_main.player.leave_focus()
+		_main._open_tool("watch")
+		await _save("11c_worn_wristwatch")
+		_main._open_tool("handboard")
+		await _save("11d_watch_and_field_notes")
+		_main._open_tool("handboard")
+		_main._open_tool("watch")
 
 		# Carry only; place to use; leave the actual tripod, then pick it up.
 		_main.player.reset_post()
@@ -176,6 +186,14 @@ func _capture() -> void:
 		_main._open_tool("handboard")
 		_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.8), Vector3(0, Tower.FLOOR_Y + 1.1, 3.7), 54)
 		await _save("20d_wall_radio_log")
+		_main.tower._update_paper()
+		for station: Dictionary in _main.tower.stations:
+			if str(station.id) == "radio_log_note":
+				_main._use_station(station)
+				break
+		_main._open_tool("handboard")
+		await _save("20f_radio_log_copied_to_notes")
+		_main._open_tool("handboard")
 		_look_at_station("frequency_note")
 		await _save("21_wall_orders")
 		_main.player.focus_at(Vector3(1.40, Tower.FLOOR_Y, -0.4), Vector3(0, Tower.FLOOR_Y + 2.88, 3.82), 18)
@@ -196,6 +214,7 @@ func _capture() -> void:
 		Game.tick(0.1)
 		Game.tick(Game.END_DELAY + 0.1)
 		await _save("28_training_complete")
+		await _review_concurrent_aircraft()
 	print("WORLD REVIEW COMPLETE")
 	await _finish(0)
 
@@ -287,6 +306,32 @@ func _review_roof() -> void:
 			await _finish(1)
 	_look_from_current(Vector3(-5.20, Tower.ROOF_Y + 1.85, -1.6), 55)
 	await _save("22_wind_instruments")
+	if not _walk_review_path(Vector2(-2.5, 0.75)):
+		await _finish(1)
+	_look_from_current(Vector3(-4.8, Tower.FLOOR_Y + 6.4, -1.6), 55)
+	await _save("22b_roof_windsock")
+	var wind_speed: float = Game.wind_speed
+	Game.wind_speed = 0.0
+	await _save("22c_calm_windsock_clearance")
+	Game.wind_speed = wind_speed
+
+
+func _review_concurrent_aircraft() -> void:
+	_main.start_mission(0)
+	Sound.set_muted(true, false)
+	_main.valley.set_process(false)
+	var ascent := (Tower.stair_top() - Tower.stair_base()).normalized()
+	var landing := Tower.stair_top() + ascent * 0.3
+	for point: Vector2 in [Tower.stair_base() - ascent * 0.8, landing, ascent * landing.dot(ascent), Vector2.ZERO]:
+		if not _walk_review_path(point):
+			await _finish(1)
+	# The exact production signal drives two independent imported plane models.
+	Game.aircraft_run_started.emit("review-anvil", "dive_bomber", Vector2(0, 1100), 0.0, 4.0)
+	Game.aircraft_run_started.emit("review-magpie", "fighter", Vector2(350, 1000), 90.0, 4.0)
+	_look_from_current(Game.world_of(Vector2(100, 950), 140), 38)
+	await _save("33_two_aircraft_in_the_valley")
+	Game.aircraft_run_cancelled.emit("review-anvil")
+	Game.aircraft_run_cancelled.emit("review-magpie")
 
 
 func _draw_line(map: MapView, start: Vector2, end: Vector2) -> void:

@@ -350,6 +350,8 @@ func _process(delta: float) -> void:
 func _update_poses(delta: float) -> void:
 	var definition := _definition()
 	var digits := _grid_digits()
+	var call := Game.radio.current_conversation()
+	var sending := int(call.get("phase", Radio.Phase.IDLE)) == Radio.Phase.SENDING
 	for id: String in controls:
 		if not _rest.has(id): continue
 		var pivot: Node3D = controls[id].pivot
@@ -363,7 +365,7 @@ func _update_poses(delta: float) -> void:
 			"VolumeWheel": target = lerpf(2.3, -2.3, Game.radio.volume)
 			"GeneratorLever": target = -0.65 if Game.radio.generator_on else 0.65
 			"SquelchLever": target = -0.5 if bool(definition.squelch) else 0.5
-			"ClearLever": target = -0.65 if Game.radio.cleared else (0.65 if pressed else 0)
+			"ClearLever": target = -0.65 if bool(call.get("cleared", false)) else (0.65 if pressed else 0)
 			"AbortLever": target = -0.65 if pressed else 0
 		if id.begins_with("GridDigitWheel"):
 			target = -digits.substr(id.trim_prefix("GridDigitWheel").to_int() - 1, 1).to_int() * TAU / 10.0
@@ -371,7 +373,7 @@ func _update_poses(delta: float) -> void:
 		_pose_angles[id] = lerp_angle(float(_pose_angles.get(id, 0)), target, minf(delta * 22, 1))
 		pivot.transform = _rest[id]
 		pivot.rotate_object_local(axis, float(_pose_angles[id]))
-		if str(controls[id].kind) == "button" and (pressed or (id in ["Handset", "TransmitButton"] and Game.radio.phase == Radio.Phase.SENDING)):
+		if str(controls[id].kind) == "button" and (pressed or (id in ["Handset", "TransmitButton"] and sending)):
 			pivot.translate_object_local(Vector3(0, 0, -0.014))
 	if _needle != null:
 		_needle.transform = _rest["SignalNeedle"]

@@ -9,6 +9,7 @@ const PAPER_PHYSICAL_SIZE := Vector2(0.216, 0.290)
 const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
 
 var _entries: VBoxContainer
+var _page: VBoxContainer
 var _scroll: ScrollContainer
 var _notes: TextEdit
 var _entry_signature := ""
@@ -28,20 +29,27 @@ func _build() -> void:
 	design_size = PAPER_SIZE
 	make_text("FIELD NOTES", Rect2(48, 80, 804, 60), 42, INK)
 	_scroll = ScrollContainer.new()
+	_scroll.name = "FieldNotesPageScroll"
 	_scroll.position = Vector2(48, CONTENT_TOP)
-	_scroll.size = Vector2(804, 0)
+	_scroll.size = Vector2(804, PAPER_SIZE.y - CONTENT_TOP - 56.0)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	frame.add_child(_scroll)
+	_scroll.get_v_scroll_bar().custom_minimum_size.x = 24
+	_page = VBoxContainer.new()
+	_page.name = "FlowingNotesPage"
+	_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_page.add_theme_constant_override("separation", 22)
+	_scroll.add_child(_page)
 	_entries = VBoxContainer.new()
 	_entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_entries.add_theme_constant_override("separation", 10)
-	_scroll.add_child(_entries)
+	_page.add_child(_entries)
 	_notes = TextEdit.new()
 	_notes.name = "FreehandNotes"
-	_notes.position = Vector2(48, CONTENT_TOP)
-	_notes.size = Vector2(804, PAPER_SIZE.y - CONTENT_TOP - 56.0)
+	_notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notes.scroll_fit_content_height = true
 	_notes.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_notes.add_theme_font_override("font", mono_font())
 	_notes.add_theme_font_size_override("font_size", 40)
@@ -56,7 +64,8 @@ func _build() -> void:
 	_notes.add_theme_stylebox_override("normal", pencil_area)
 	_notes.add_theme_stylebox_override("focus", pencil_area)
 	_notes.text_changed.connect(func() -> void: Game.set_field_notes(_notes.text.left(2000)))
-	frame.add_child(_notes)
+	_notes.caret_changed.connect(_reveal_caret)
+	_page.add_child(_notes)
 	# The authored card is rendered above this paper by CardDrag. This invisible
 	# guard prevents an unhandled card click from editing or erasing notes below.
 
@@ -113,19 +122,33 @@ func _refresh_card_guard() -> void:
 			created_guard.gui_input.connect(func(_event: InputEvent) -> void: created_guard.accept_event())
 			frame.add_child(created_guard)
 			_card_guards[serial] = created_guard
+			if _notes.has_focus(): _notes.release_focus()
 		var rect := _card_design_rect(serial)
 		var guard := _card_guards[serial] as Control
 		guard.position = rect.position
 		guard.size = rect.size
-	if not mounted.is_empty() and _notes.has_focus(): _notes.release_focus()
 
 
 func _layout_content() -> void:
-	var readings_height := minf(_entries.get_combined_minimum_size().y, 610.0) if not Game.recorded_entries.is_empty() else 0.0
-	_scroll.visible = readings_height > 0.0
-	_scroll.size.y = readings_height
-	_notes.position.y = CONTENT_TOP + readings_height + (22.0 if readings_height > 0.0 else 0.0)
-	_notes.size.y = PAPER_SIZE.y - _notes.position.y - 56.0
+	var readings_height := _entries.get_combined_minimum_size().y if not Game.recorded_entries.is_empty() else 0.0
+	_entries.visible = not Game.recorded_entries.is_empty()
+	# Recorded lines and free writing share the entire sheet. Longer content
+	# continues below the paper instead of being trapped in a half-page pane.
+	_notes.custom_minimum_size.y = maxf(240.0, _scroll.size.y - readings_height - (22.0 if _entries.visible else 0.0))
+
+
+func _reveal_caret() -> void:
+	if not _notes.has_focus(): return
+	var caret_y := _notes.position.y + _notes.get_caret_draw_pos().y
+	if caret_y < _scroll.scroll_vertical + 12:
+		_scroll.scroll_vertical = int(maxf(caret_y - 12, 0))
+	elif caret_y > _scroll.scroll_vertical + _scroll.size.y - 64:
+		_scroll.scroll_vertical = int(caret_y - _scroll.size.y + 64)
+
+
+func _reveal_entry(entry_id: int) -> void:
+	var row := entry_control(entry_id)
+	if row != null: _scroll.ensure_control_visible(row)
 
 
 func _refresh_entries() -> void:
@@ -141,6 +164,8 @@ func _refresh_entries() -> void:
 		child.queue_free()
 	for observation: Dictionary in observations:
 		_make_entry(observation)
+	if not observations.is_empty():
+		_reveal_entry.call_deferred(int(observations.back().id))
 
 
 func _make_entry(observation: Dictionary) -> void:

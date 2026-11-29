@@ -11,7 +11,8 @@ const ROOF_OPENING := Rect2(-0.10, -3.95, 2.25, 1.55)
 const ROOF_BOUNDS := Rect2(-5.80, -4.30, 11.60, 8.60)
 const ROOF_UNDERSIDE_Y := FLOOR_Y + 3.40
 const MAX_WALK_STEP := 0.25
-const TABLE_FOOTPRINT := Rect2(-1.72, -1.30, 3.44, 2.30)
+const TABLE_FOOTPRINT := Rect2(-2.80, -1.32, 4.70, 3.00)
+const MAP_PAPER_SIZE := Vector2(3.80, 3.80 * 900.0 / 1240.0)
 
 
 static func stair_base() -> Vector2:
@@ -57,6 +58,9 @@ var _orders_label: Label3D
 var _orders_anchor: Node3D
 var _control_surfaces: Array[Dictionary] = []
 var _log_label: Label3D
+var _log_anchor: Node3D
+var _log_rows: Array[Label3D] = []
+var _log_signature := ""
 var _clock_hour_hand: Node3D
 var _clock_minute_hand: Node3D
 var _clock_second_hand: Node3D
@@ -65,13 +69,22 @@ var _air_header: Label3D
 var _air_hint: Label3D
 var _wind_needle: Node3D
 var _speed_needle: Node3D
+var _windsock: Node3D
+var _windsock_pitch: Node3D
+var _windsock_cloth: Array[Node3D] = []
 var _refresh := 0.0
 
 
 func _ready() -> void:
 	var room := _place("tower_room", Vector3(0, FLOOR_Y, 0))
 	room.name = "AuthoredObservationRoom"
+	_windsock = room.find_child("WindsockPivot", true, false) as Node3D
+	_windsock_pitch = room.find_child("WindsockPitch", true, false) as Node3D
+	for index in range(1, 7):
+		var cloth := room.find_child("WindsockCloth%d" % index, true, false) as Node3D
+		if cloth != null: _windsock_cloth.append(cloth)
 	_build_stations()
+	Game.log_line.connect(func(_who: String, _text: String) -> void: _update_radio_log())
 	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6), Vector3(.40, 2.005, 2.27)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at + Vector3.UP * FLOOR_Y
@@ -111,11 +124,11 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	map_table_model = _place("map_table", Vector3(0, FLOOR_Y, 0))
+	map_table_model = _place("map_table", Vector3(-0.45, FLOOR_Y, 0.45))
 	var table := map_table_model
 	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
 	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")
-	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.72, 2.72 * 900.0 / 1240.0)})
+	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": MAP_PAPER_SIZE})
 	radio_model = _place("radio", Vector3(3.40, FLOOR_Y, 2.80), PI)
 	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
 	orders.scale = Vector3.ONE * 1.35
@@ -143,8 +156,18 @@ func _build_stations() -> void:
 	_add_station("card_print", print_button.global_position, 0.16, "PRINT DATA CARD")
 	var log_printer := _place("wall_teleprinter", Vector3(0, FLOOR_Y - 0.98, 3.68), PI)
 	log_printer.scale = Vector3.ONE * 1.35
-	_log_label = _paper(log_printer.find_child("PaperTextAnchor", true, false), 48, 0.00084, 1120)
+	_log_anchor = log_printer.find_child("PaperTextAnchor", true, false) as Node3D
+	_log_label = _paper(_log_anchor, 48, 0.00084, 1120)
 	_left_ink(_log_label)
+	_log_label.text = "TOWER NINE / RADIO LOG\n--------------------------"
+	for index in 16:
+		var row := _paper(_log_anchor, 48, 0.00084, 1120)
+		row.name = "RadioLogInk%02d" % index
+		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.hide()
+		_log_rows.append(row)
 	var board := _place("radio_procedure_board", Vector3(3.05, FLOOR_Y + 2.85, 1.50), PI)
 	board.scale = Vector3.ONE * 1.25
 	var instruction_anchor := board.find_child("InstructionTextAnchor", true, false) as Node3D
@@ -153,7 +176,7 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. STAIRS TO ROOF / B BINOCULARS / C COMPASS\n3. R CARRY RANGEFINDER; P PLACE + LOOK\n   R LEAVE / RETURN; P PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG LINE / CIRCLE; CLAMPS TILT\n6. MAIN POWER / SIDE SELECT R1-R5 / TUNE\n7. CLICK R# TO NOTE ITS SAVED CHANNEL\n   PRINTER: FIELD / RADIOS; DRAG CARDS\n8. ENTER GRID + HEADING / KEY HANDSET\n   WALL LOG: MATCH READBACK / CONFIRM\n9. CLEARED HOT / ABORT BEFORE RELEASE"
+	instructions.text = "1. MAIN POWER ON; WAIT FOR STATION READY\n2. SIDE SELECTOR: CHOOSE R1-R5\n3. TYPE WHEEL: SELECT VHF / UHF / FM / HF\n4. TUNE COARSE + FINE TO FLIGHT FREQUENCY\n5. FRONT DRUMS: ENTER TARGET GRID\n6. HEADING WHEEL: ENTER ATTACK BEARING\n7. KEY HANDSET TO TRANSMIT\n8. READ WALL LOG; CHECK PILOT READBACK\n   CORRECT? CONFIRM. WRONG? REPEAT.\n9. WHEN APPROACHING: CLEARED HOT\n   ABORT LEVER CANCELS BEFORE RELEASE\n10. SELECT EACH FLIGHT'S CHANNEL TO REPLY"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
@@ -178,6 +201,7 @@ func get_control_surfaces() -> Array[Dictionary]:
 
 
 func _process(delta: float) -> void:
+	_update_windsock()
 	_refresh -= delta
 	if _refresh > 0.0:
 		return
@@ -207,17 +231,73 @@ func _update_paper() -> void:
 
 	_orders_label.text = "\n".join(lines)
 	_update_air_lines(mission)
-	var log_lines: PackedStringArray = ["TOWER NINE / RADIO LOG", "--------------------------", ""]
-	var printed_log: PackedStringArray = []
+	_update_radio_log()
+
+
+func _update_radio_log() -> void:
+	if _log_label == null: return
+	var printed: Array[Dictionary] = []
 	for entry: Dictionary in Game.radio_log.slice(-5):
-		printed_log.append_array(_wrap_ink(str(entry.who) + ": " + str(entry.text), 38))
-	# Large type fills the physical continuous-paper sheet.
-	log_lines.append_array(printed_log.slice(maxi(0, printed_log.size() - 16)))
-	_log_label.text = "\n".join(log_lines)
+		var part := 0
+		for paragraph: String in (str(entry.who) + ": " + str(entry.text)).replace("\r", "").split("\n"):
+			for text: String in _wrap_log_ink(paragraph):
+				printed.append({"displayed_text": text, "source_id": int(entry.get("id", -1)), "part": part})
+				part += 1
+	var visible_rows := printed.slice(maxi(0, printed.size() - _log_rows.size()))
+	var signature := str(visible_rows)
+	if signature == _log_signature: return
+	_log_signature = signature
+	stations = stations.filter(func(station: Dictionary) -> bool: return str(station.id) != "radio_log_note")
+	for row in _log_rows: row.hide()
+	var line_height := maxf(_log_label.font.get_height(_log_label.font_size) * _log_label.pixel_size, 0.048)
+	for index in visible_rows.size():
+		var line: Dictionary = visible_rows[index]
+		var row := _log_rows[index]
+		row.text = str(line.displayed_text)
+		var width := row.font.get_string_size(row.text, HORIZONTAL_ALIGNMENT_LEFT, -1, row.font_size).x * row.pixel_size
+		row.position = Vector3(_log_label.position.x + width * 0.5, -(3.0 + index) * line_height, 0.002)
+		row.show()
+		var metadata := line.duplicate(true)
+		metadata.hit_anchor = row
+		metadata.hit_rect = Rect2(-width * 0.5, -line_height * 0.5, width, line_height).grow(0.002)
+		_add_station("radio_log_note", row.global_position, 0.02, "Copy this printed radio line to field notes", metadata)
+	_fit_log_hits.call_deferred()
 
 
-func clock_seconds_since_midnight() -> float:
+func _wrap_log_ink(paragraph: String) -> PackedStringArray:
+	var wrapped: PackedStringArray = []
+	for line: String in _wrap_ink(paragraph, 38):
+		while line.length() > 38:
+			wrapped.append(line.left(38))
+			line = line.substr(38)
+		if line != "": wrapped.append(line)
+	return wrapped
+
+
+func _fit_log_hits() -> void:
+	for station: Dictionary in stations:
+		if str(station.id) != "radio_log_note": continue
+		var row := station.hit_anchor as Label3D
+		var bounds := row.get_aabb()
+		if bounds.size.x > 0.0 and bounds.size.y > 0.0:
+			station.hit_rect = Rect2(Vector2(bounds.position.x, bounds.position.y), Vector2(bounds.size.x, bounds.size.y)).grow(0.002)
+			station.pos = row.to_global(bounds.get_center())
+
+
+static func clock_seconds_since_midnight() -> float:
 	return 31200.0 + Game.elapsed_time # 08:40:00; a time-of-day clock, never a countdown.
+
+
+func _update_windsock() -> void:
+	if _windsock == null or _windsock_pitch == null: return
+	var strength := clampf(Game.wind_speed / 12.0, 0.0, 1.0)
+	var time := Time.get_ticks_msec() * 0.001
+	_windsock.rotation.y = -deg_to_rad(Game.wind_from) + sin(time * 0.7) * strength * 0.025
+	_windsock_pitch.rotation.x = lerpf(1.30, 0.04, strength)
+	for index in _windsock_cloth.size():
+		var cloth := _windsock_cloth[index]
+		cloth.rotation.x = sin(time * 2.8 - index * 0.65) * strength * 0.025
+		cloth.rotation.y = sin(time * 2.1 - index * 0.8) * strength * 0.018
 
 
 func _update_clock() -> void:

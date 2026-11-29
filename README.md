@@ -37,12 +37,12 @@ Or download a ready-made build from the **Actions** tab of this repository
 | 1 | Orders and clock | Read the wall orders. Click an AIR line to record its callsign's type and frequency. Click the wall clock to write its **HH:MM:SS** reading on your handboard. |
 | 2 | Rangefinder | **R** equips the stereo rangefinder in carry mode. **P** places its tripod and immediately opens the sight; it can only be used when placed. Align the split reticle with the coarse/fine range wheels. **R** leaves the eyepiece so you can see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
 | 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. **V** also fully stows them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
-| 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
+| 4 | Handboard | Start with blank paper. Instrument readings and clicked radio-log lines flow through the full sheet; scroll for more space and click the remaining paper to write your own notes. Right-click a recorded reading to erase it. **Q** raises your wristwatch; click its face to note the same time of day shown by the wall clock. The board stays beside you while plotting and using the radio. |
 | 5 | Plotting table | **M** raises a reference map without moving you. Walk to the larger sloped drafting table. Choose a small pencil label along its near edge: **BEARING** drags from an origin toward your bearing; **CIRCLE** drags from a centre out to your range. Read the changing figures beside your stroke. Drag a line or circle to adjust it, or its small square grip to move its origin. **POINT** marks their crossing and writes the fix on the handboard. **MEASURE** draws a measured line with one drag. Plotting never fills radio digits. |
 | 6 | Card printer, optional | Choose **FIELD** or **RADIOS** with the physical selector, then press **PRINT DATA CARD**. FIELD snapshots bearing/range/grid; RADIOS prints the preset labels you recorded, without requiring a plot. Multiple cards coexist. Drag each onto your handboard, plotting paper or radio; right-click discards only that card. Printed snapshots do not change when you edit notes or tune radios. |
 | 7 | Radio right side | Pull **MAIN POWER** and let the valves warm. The right receiver face holds the **R1–R5** selector, type and tuning wheels. Program separate flight channels and switch between them. Matching lights on the front and side show the active radio. Click an **R-number** on either face to note that slot's saved channel and assigned callsign; recording never selects or tunes it. |
 | 8 | Radio front | On the integrated radio front, turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
-| 9 | Wall radio log | Read the pilot’s replies on the typewriter under the clock. Check the readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
+| 9 | Wall radio log | Read the pilot’s replies on the typewriter under the clock. Click any printed line to copy it verbatim to your notes. Check the readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
 | 10 | Optics | Watch the strike and assess the result. The wall typewriter under the clock is the only conversation and strike-progress display; the cabinet has no countdown or pilot readout. |
 
 With the rangefinder carried, **P** places its tripod on clear floor and enters
@@ -65,10 +65,21 @@ Tab raises it for reading and writing.
 Hold either side clamp on the plotting table and drag up or down to tilt its
 deck between 15° and 55°. Scroll trims one degree; Shift makes fine adjustments.
 The paper, plotted constructions and pinned cards follow the hinged deck;
-the base and your viewing position stay in place.
+the base and your viewing position stay in place. Its rebuilt 4.2-metre deck
+holds a 3.8-metre map sheet, almost twice the previous plotting area. The large
+working surface follows the proportions of the [Iron Nest map-table reference](https://steamcommunity.com/sharedfiles/filedetails/?id=3673768517).
 
-The large wind instruments are on a mast at the roof's west edge. Click a
-dial to record it. Keep the receiver volume audible to hear the flight.
+Different aircraft have independent radio conversations and attack runs. You
+can send one flight, switch to a separately programmed channel and call another.
+Return to the correct frequency, radio type and mode for its readback, clearance
+or abort. Selecting a different preset does not stop an aircraft already inbound.
+Two presets tuned to one aircraft still share that aircraft's single call.
+Unanswered readbacks expire; aircraft without clearance go around once, then
+return home, releasing their channel. Printed notes remain references only.
+
+The large wind instruments are on a mast at the roof's west edge, with a stitched
+windsock above them. It blows away from the wind's source and hangs in calm air.
+Click a dial to record it. Keep the receiver volume audible to hear the flight.
 Opening squelch lets background radio hiss through; it does not tune a channel.
 
 The opening assignment is an **untimed three-lesson tutorial**. Destroy the trucks,
@@ -107,6 +118,8 @@ yellow ground panels. The physical wall clock always shows time of day.
 | Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
 | Radio: right-side selector | Select an independent programmed radio R1–R5; both faces' lamps follow |
 | Radio: click R-number | Record that slot's saved channel and callsign on the handboard |
+| Radio log: click a printed line | Copy that exact line onto your handboard |
+| Q / WATCH | Raise or lower the worn watch; click its dial to note the time |
 | Printer: FIELD / RADIOS | Select a field-data card or a radio-preset card before printing |
 | Plotting table: side clamps | Drag up/down to change board angle; scroll for trim |
 | Radio: right-side type wheel | Configure the selected radio as VHF, UHF, FM or HF |
@@ -216,8 +229,9 @@ through the player's camera at two window sizes.
    tests, which load the real scene, exercise compass/range/map/printer/card
    interactions, check independent radios, fly one complete strike, exercise all
    training lessons, check airborne-effect cleanup and measure actual mixer output.
-   All eleven suites must pass, including stair clearances, radio-reference cards,
-   articulated plotting controls and rooftop equipment.
+   All fourteen suites must pass, including concurrent radio calls and strikes,
+   stair clearances, radio-reference cards, full-page notes and log clicks,
+   articulated plotting controls, the worn watch and rooftop equipment.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
    preset generates `build/html/<commit>/index.html` and the supporting engine

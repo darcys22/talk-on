@@ -20,6 +20,7 @@ var tool_mode := "title"
 var compass_raised := false
 var handboard_raised := false
 var map_raised := false
+var watch_raised := false
 var text_entry_active := false
 var focus_fov := FOV_NORMAL
 var handboard_surface_anchor: Node3D
@@ -36,6 +37,9 @@ var _compass_sight_anchor: Node3D
 var _compass_readout: Label3D
 var _handboard_rig: Node3D
 var _map_rig: Node3D
+var _watch_rig: Node3D
+var _watch_face: Node3D
+var _watch_hands: Array[Node3D] = []
 
 
 func _ready() -> void:
@@ -65,6 +69,11 @@ func _ready() -> void:
 	if _map_rig != null:
 		reference_map_surface_anchor = _map_rig.find_child("ReferenceMapAnchor", true, false) as Node3D
 		reference_map_paper = _map_rig.find_child("ReferenceMapPaper", true, false) as MeshInstance3D
+	_watch_rig = _load_tool("res://assets/models/wristwatch.glb", Vector3(-0.10, -0.055, -0.25), Vector3.ZERO)
+	if _watch_rig != null:
+		_watch_face = _watch_rig.find_child("WatchFaceAnchor", true, false) as Node3D
+		for hand: String in ["WatchHourHand", "WatchMinuteHand", "WatchSecondHand"]:
+			_watch_hands.append(_watch_rig.find_child(hand, true, false) as Node3D)
 
 
 func _load_tool(path: String, at: Vector3, angles: Vector3) -> Node3D:
@@ -120,6 +129,25 @@ func compass_targets() -> Array[Dictionary]:
 	]
 
 
+func watch_targets() -> Array[Dictionary]:
+	if not watch_raised or _watch_face == null: return []
+	return [{"id": "clock_note", "pos": _watch_face.global_position, "radius": 0.027,
+		"prompt": "Write watch time on handboard", "hit_anchor": _watch_face,
+		"hit_rect": Rect2(-0.024, -0.024, 0.048, 0.048), "hit_circle": 0.024}]
+
+
+func watch_occlusion_distance(pointer: Vector2) -> float:
+	if not watch_raised or _watch_face == null: return INF
+	var inverse := _watch_rig.global_transform.affine_inverse()
+	var origin := inverse * camera.project_ray_origin(pointer)
+	var direction := inverse.basis * camera.project_ray_normal(pointer)
+	if absf(direction.z) < 0.00001: return INF
+	var distance := -origin.z / direction.z
+	var at := origin + direction * distance
+	# The wrist and coat cuff are held in front of the world's controls.
+	return distance if distance > 0 and Rect2(-0.045, -0.23, 0.09, 0.40).has_point(Vector2(at.x, at.y)) else INF
+
+
 func reset_post() -> void:
 	position = Vector3(2.35, Tower.FLOOR_Y, 0.95)
 	camera.position.y = EYE_HEIGHT
@@ -127,6 +155,7 @@ func reset_post() -> void:
 	compass_raised = false
 	handboard_raised = false
 	map_raised = false
+	watch_raised = false
 	focus_fov = FOV_NORMAL
 	camera.fov = FOV_NORMAL
 
@@ -177,6 +206,14 @@ func shake(strength: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if _watch_rig != null:
+		_watch_rig.visible = tool_mode == "walk" and watch_raised and not optics_active
+		var seconds := Tower.clock_seconds_since_midnight()
+		for index in _watch_hands.size():
+			var hand := _watch_hands[index]
+			if hand != null:
+				var period: float = [43200.0, 3600.0, 60.0][index]
+				hand.rotation.z = -TAU * fposmod(seconds, period) / period
 	if _compass_rig != null:
 		_compass_rig.visible = tool_mode == "walk" and compass_raised and not optics_active
 		if _compass_needle != null:

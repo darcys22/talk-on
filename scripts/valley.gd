@@ -18,6 +18,7 @@ var _plane: Node3D
 var _plane_dir := Vector3.ZERO
 var _plane_time := 0.0
 var _plane_total := 0.0
+var _planes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -42,6 +43,9 @@ func _ready() -> void:
 	Game.unit_destroyed.connect(_on_unit_destroyed)
 	Game.impacts.connect(_on_impacts)
 	Game.aircraft_run.connect(_on_aircraft_run)
+	Game.aircraft_run_started.connect(_on_aircraft_run_started)
+	Game.aircraft_run_cancelled.connect(_on_aircraft_run_cancelled)
+	Game.mission_ended.connect(_on_mission_ended)
 
 
 func _process(delta: float) -> void:
@@ -50,6 +54,13 @@ func _process(delta: float) -> void:
 		_plane.position += _plane_dir * 150.0 * delta
 		if _plane_time > _plane_total + 14.0:
 			_plane.visible = false
+	for call_id: String in _planes.keys():
+		var flight: Dictionary = _planes[call_id]
+		flight.elapsed += delta
+		var model: Node3D = flight.model
+		model.position += (flight.direction as Vector3) * 150.0 * delta
+		if float(flight.elapsed) > float(flight.duration) + 14.0:
+			_on_aircraft_run_cancelled(call_id)
 
 
 # --- Scenery ---------------------------------------------------------------
@@ -206,6 +217,7 @@ func _refresh_units() -> void:
 	_clear_effects(_airborne_effects)
 	_unit_nodes.clear()
 	_plane.visible = false
+	_clear_planes()
 	for unit: Dictionary in Game.targets + Game.friendlies:
 		var node := _make_unit(unit)
 		node.position = Game.world_of(unit.en)
@@ -275,6 +287,34 @@ func _on_aircraft_run(aim: Vector2, heading: float, duration: float) -> void:
 	_plane_time = 0.0
 	_plane_total = duration
 	_plane.visible = true
+
+
+func _on_aircraft_run_started(call_id: String, flight_id: String, aim: Vector2, heading: float, duration: float) -> void:
+	_on_aircraft_run_cancelled(call_id)
+	var model := ValleyAssets.aircraft()
+	model.name = "Aircraft_" + call_id
+	var direction := Strike.dir_from_bearing(heading)
+	model.position = Game.world_of(aim - direction * 150.0 * duration, 160.0)
+	model.rotation.y = -deg_to_rad(heading)
+	add_child(model)
+	_planes[call_id] = {"flight": flight_id, "model": model, "direction": Game.world_of(direction), "elapsed": 0.0, "duration": duration}
+
+
+func _on_aircraft_run_cancelled(call_id: String) -> void:
+	if not _planes.has(call_id): return
+	var model: Node3D = _planes[call_id].model
+	_planes.erase(call_id)
+	remove_child(model)
+	model.queue_free()
+
+
+func _clear_planes() -> void:
+	for call_id: String in _planes.keys(): _on_aircraft_run_cancelled(call_id)
+
+
+func _on_mission_ended(_result: Dictionary) -> void:
+	_plane.visible = false
+	_clear_planes()
 
 
 # --- Mesh helpers ----------------------------------------------------------

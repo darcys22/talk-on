@@ -275,7 +275,7 @@ def image_material(name: str, filename: str, roughness: float = 0.65, emission: 
 
 
 def make_materials() -> None:
-    global ATLAS, FACES, CHART, COMPASS, CLOCK, RIDGE, CARD_STOCK, ROOM_PLASTER, GLASS, GLOW, TEMP
+    global ATLAS, FACES, CHART, COMPASS, CLOCK, RIDGE, CARD_STOCK, ROOM_PLASTER, GLASS, GLOW, SKIN, TEMP
     ATLAS = image_material("Aged workshop / enamel, brass, timber", "workshop_albedo.png")
     nodes, links = ATLAS.node_tree.nodes, ATLAS.node_tree.links
     bsdf = nodes.get("Principled BSDF")
@@ -315,6 +315,13 @@ def make_materials() -> None:
     glow.inputs["Base Color"].default_value = (0.93, 0.55, 0.12, 1)
     glow.inputs["Emission Color"].default_value = (0.93, 0.55, 0.12, 1)
     glow.inputs["Emission Strength"].default_value = 2
+    SKIN = bpy.data.materials.new("Hand-painted warm field-operator skin")
+    SKIN.use_nodes = True
+    skin = SKIN.node_tree.nodes.get("Principled BSDF")
+    skin.inputs["Base Color"].default_value = (0.47, 0.285, 0.17, 1)
+    skin.inputs["Roughness"].default_value = 0.77
+    skin.inputs["Subsurface Weight"].default_value = 0.08
+    skin.inputs["Specular IOR Level"].default_value = 0.22
     TEMP = [bpy.data.materials.new("palette%d" % i) for i in range(16)]
 
 
@@ -764,6 +771,124 @@ def build_clock():
     return root
 
 
+def build_wristwatch():
+    """A raised operator's wrist, tailored cuff and 48mm mechanical watch."""
+    root=group("Wristwatch")
+
+    def loft(name,sections,palette,skin=False,sides=32):
+        vertices=[]
+        for x,y,z,ry,rz in sections:
+            for i in range(sides):
+                a=i*math.tau/sides
+                vertices.append((x,y+math.cos(a)*ry,z+math.sin(a)*rz))
+        faces=[tuple(reversed(range(sides)))]
+        for row in range(len(sections)-1):
+            for i in range(sides):
+                nxt=(i+1)%sides;a=row*sides+i;b=row*sides+nxt
+                faces.append((a,b,b+sides,a+sides))
+        faces.append(tuple(range((len(sections)-1)*sides,len(sections)*sides)))
+        obj=mesh(root,name,vertices,faces,palette,0)
+        for poly in obj.data.polygons:poly.use_smooth=True
+        if skin:
+            obj.data.materials.clear();obj.data.materials.append(SKIN);del obj["atlas_palette"]
+        return obj
+
+    # Edited anatomical cross-sections, with a relaxed closed hand extending
+    # from the wrist. The watch is the focal point; the cuff runs off-frame.
+    loft("Continuous operator wrist and shaped palm",[
+        (-.115,0,-.035,.031,.025),(-.065,0,-.034,.0315,.025),
+        (-.025,0,-.033,.0325,.025),(.025,0,-.033,.033,.025),
+        (.065,.001,-.034,.035,.026),(.100,.002,-.035,.041,.027),
+        (.145,.003,-.036,.044,.025),(.173,.004,-.038,.040,.022),
+        (.181,.004,-.041,.035,.019)],CREAM,True)
+    for i,y in enumerate((-.028,-.009,.012,.031)):
+        end=.224-abs(i-1.3)*.009
+        loft("Sculpted relaxed finger with folded knuckle",[
+            (.160,y,-.039,.010,.019),(.178,y,-.038,.0105,.019),
+            (.193,y,-.041,.010,.017),(end,y,-.050,.009,.014),
+            (end+.001,y,-.063,.008,.010),(end-.012,y,-.070,.006,.006)],CREAM,True,20)
+        tube(root,"Fine transverse knuckle crease",[(.188,y-.006,-.024),(.190,y,-.023),(.188,y+.006,-.024)],.00055,LEATHER)
+    loft("Shaped thumb resting against the closed hand",[
+        (.078,-.025,-.043,.016,.020),(.100,-.047,-.046,.018,.018),
+        (.131,-.056,-.052,.015,.016),(.155,-.049,-.063,.011,.012),
+        (.159,-.042,-.068,.006,.007)],CREAM,True,24)
+    loft("Heavy twill coat sleeve with tailored elbow folds",[
+        (-.30,0,-.039,.046,.039),(-.252,.002,-.038,.048,.041),
+        (-.221,-.001,-.037,.043,.036),(-.197,.002,-.038,.047,.040),
+        (-.175,0,-.036,.042,.035),(-.153,.001,-.037,.046,.038),
+        (-.126,0,-.035,.041,.034),(-.108,0,-.035,.040,.034)],OLIVE)
+    loft("Folded wool coat cuff with inner facing",[
+        (-.124,0,-.035,.043,.036),(-.119,0,-.035,.044,.037),
+        (-.096,0,-.035,.043,.036),(-.090,0,-.035,.040,.033)],CANVAS)
+    for x in (-.117,-.098):
+        points=[(x,math.cos(i*math.tau/40)*.043,-.035+math.sin(i*math.tau/40)*.0365)for i in range(41)]
+        tube(root,"Coat cuff double sewn edge",points,.0009,CREAM)
+    box(root,"Reinforced sleeve fastening tab",(.046,.016,.004),(-.128,-.018,.001),OLIVE,.003,(0,0,-.10))
+    rod(root,"Four-hole horn cuff button",(-.111,-.018,.002),(-.111,-.018,.006),.0065,BAKELITE,24)
+    for x,y in ((-.113,-.020),(-.109,-.020),(-.113,-.016),(-.109,-.016)):
+        rod(root,"Cuff button recessed sewing hole",(x,y,.006),(x,y,.0064),.00065,IRON,8)
+
+    # Full curved strap around the wrist, including its hidden return, buckle
+    # and stitched canvas edges. It joins real lugs on either end of the case.
+    vertices=[];steps=64
+    for layer in (0,.0022):
+        for i in range(steps+1):
+            a=math.radians(50+260*i/steps)
+            for x in (-.012,.012):
+                vertices.append((x,math.sin(a)*(.037+layer),-.034+math.cos(a)*(.031+layer)))
+    strip=(steps+1)*2;faces=[]
+    for i in range(steps):
+        a=i*2;faces.extend(((a,a+1,a+3,a+2),(a+strip,a+2+strip,a+3+strip,a+1+strip),
+                          (a,a+2,a+2+strip,a+strip),(a+1,a+1+strip,a+3+strip,a+3)))
+    faces.extend(((0,strip,strip+1,1),(strip-2,strip-1,2*strip-1,2*strip-2)))
+    mesh(root,"Continuous woven watch strap",vertices,faces,CANVAS,0)
+    for x in (-.009,.009):
+        for i in range(42):
+            a0=math.radians(53+254*i/42);a1=a0+math.radians(2.5)
+            tube(root,"Watch strap individual cream stitch",[(x,math.sin(a)*.0394,-.034+math.cos(a)*.0334)for a in (a0,a1)],.00045,CREAM)
+    tube(root,"Hollow brushed-steel strap buckle",[(-.015,-.011,-.068),(.015,-.011,-.068),(.015,.010,-.068),(-.015,.010,-.068),(-.015,-.011,-.068)],.0015,STEEL)
+    rod(root,"Strap buckle spring bar",(-.013,-.008,-.068),(.013,-.008,-.068),.0013,BRASS,16)
+    rod(root,"Strap buckle tongue",(0,-.008,-.068),(0,.008,-.069),.0010,STEEL,16)
+    for y in (-.022,-.016):
+        box(root,"Punched strap sizing hole",(.0025,.0035,.0006),(0,y,-.065),IRON,.0004)
+
+    case=group("ProfiledWatchCase",root)
+    case.rotation_euler.x=math.pi/2
+    turned_profile(case,"Turned 48mm brushed-steel watch case",[
+        (0,-.009),(.020,-.009),(.023,-.0075),(.024,-.004),(.024,.006),
+        (.023,.009),(.0218,.012),(.0205,.013),(.020,.0115),(.020,.008),(0,.008)],(0,0,0),STEEL,64)
+    torus(root,"Watch bezel brass retaining ring",(0,0,.0125),.0216,.0014,BRASS)
+    torus(root,"Watch case black sealing gasket",(0,0,-.004),.0238,.0009,RUBBER)
+    for side in (-1,1):
+        for x in (-.0155,.0155):
+            lug=[(x-.0035,side*.017,-.004),(x+.0035,side*.017,-.004),
+                 (x+.0030,side*.031,-.007),(x-.0030,side*.031,-.007),
+                 (x-.0035,side*.017,.005),(x+.0035,side*.017,.005),
+                 (x+.0030,side*.031,-.001),(x-.0030,side*.031,-.001)]
+            mesh(root,"Swept polished watch strap lug",lug,[(0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],STEEL,.001)
+        rod(root,"Watch strap removable spring bar",(-.018,side*.029,-.005),(.018,side*.029,-.005),.0016,BRASS,20)
+    rod(root,"Watch winding stem",(.022,0,.001),(.0275,0,.001),.0026,BRASS,20)
+    rod(root,"Knurled watch winding crown",(.026,0,.001),(.032,0,.001),.0058,STEEL,32)
+    for i in range(20):
+        a=i*math.tau/20;y=math.cos(a)*.0058;z=.001+math.sin(a)*.0058
+        rod(root,"Crown machined grip flute",(.0263,y,z),(.0317,y,z),.00045,IRON,6)
+    face_disc(root,"Watch enamel chronometer dial",(0,0,.012),.0203,None,False,CLOCK)
+    group("WatchFaceAnchor",root,(0,0,.0123))
+    for name,length,width,depth,color in (("WatchHourHand",.0118,.0008,.0135,IRON),
+            ("WatchMinuteHand",.0170,.00055,.0143,IRON),("WatchSecondHand",.0190,.00016,.0151,RED)):
+        hand=group(name,root,(0,0,depth),True)
+        outline=[(-width,-.0035,0),(width,-.0035,0),(width*.8,length*.72,0),(0,length,0),(-width*.8,length*.72,0)]
+        mesh(hand,"Balanced shaped mechanical watch pointer",outline,[tuple(range(5))],color,0)
+        if name!="WatchSecondHand":
+            box(hand,"Inset luminous watch hand fill",(width*.7,length*.53,.00015),(0,length*.48,.00015),CREAM,0)
+    ball(root,"Jewelled watch hand retaining cap",(0,0,.016),(.0017,.0017,.0008),BRASS,24)
+    face_disc(root,"Slightly domed watch mineral crystal",(0,0,.017),.0207,None,False,GLASS)
+    for i in range(4):
+        a=(i+.5)*math.tau/4;x,y=math.cos(a)*.0229,math.sin(a)*.0229
+        rod(root,"Watch bezel recessed screw",(x,y,.009),(x,y,.011),.0009,IRON,12)
+    return root
+
+
 def room_plaster_image():
     rng = np.random.default_rng(556902)
     cloud = Image.fromarray(rng.integers(0, 255, (256, 256), dtype=np.uint8)).filter(ImageFilter.GaussianBlur(11))
@@ -974,8 +1099,8 @@ def build_table():
     root = group("AdjustableOakDraftingTable")
     # The base stays upright. A real front hinge and slotted quadrants carry
     # the inclined deck; tilting the whole old table would tilt its legs too.
-    for x in (-1.24, 1.24):
-        for z in (-0.72, 0.72):
+    for x in (-1.72, 1.72):
+        for z in (-0.98, 0.98):
             vertices = [(x + sx * half, y, z + sz * half)
                         for y, half in ((0.06, 0.045), (0.73, 0.067))
                         for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -985,15 +1110,20 @@ def build_table():
             box(root, "Leg mortise iron collar", (0.15, 0.12, 0.15), (x, 0.67, z), IRON, 0.009)
             for yy in (0.635, 0.705):
                 rod(root, "Collar through bolt", (x - 0.085, yy, z), (x + 0.085, yy, z), 0.009, BRASS, 8)
-        box(root, "Oak base side stretcher", (0.095, 0.10, 1.58), (x, 0.23, 0), WOOD, 0.012)
-        box(root, "Level cast upper side rail", (0.10, 0.10, 1.58), (x, 0.70, 0), IRON, 0.012)
-        rod(root, "Base diagonal tension stay", (x, 0.28, -0.65), (x, 0.66, 0.65), 0.017, BRASS, 16)
-    for z in (-0.72, 0.72):
-        box(root, "Through-tenoned oak cross stretcher", (2.66, 0.10, 0.09), (0, 0.23, z), WOOD, 0.012)
-        box(root, "Level front and rear apron", (2.62, 0.12, 0.08), (0, 0.69, z), WOOD, 0.012)
-    rod(root, "Full-width deck hinge shaft", (-1.40, 0.748, 0.827), (1.40, 0.748, 0.827), 0.027, STEEL, 36)
-    for x in (-1.24, -0.80, 0.80, 1.24):
-        rod(root, "Interleaved brass hinge knuckle", (x - 0.09, 0.748, 0.827), (x + 0.09, 0.748, 0.827), 0.037, BRASS, 28)
+        box(root, "Oak base side stretcher", (0.115, 0.12, 2.12), (x, 0.23, 0), WOOD, 0.012)
+        box(root, "Level cast upper side rail", (0.12, 0.12, 2.12), (x, 0.70, 0), IRON, 0.012)
+        rod(root, "Base diagonal tension stay", (x, 0.28, -0.91), (x, 0.66, 0.91), 0.020, BRASS, 20)
+    for z in (-0.98, 0.98):
+        box(root, "Through-tenoned oak cross stretcher", (3.64, 0.12, 0.11), (0, 0.23, z), WOOD, 0.012)
+        box(root, "Level front and rear apron", (3.60, 0.14, 0.10), (0, 0.69, z), WOOD, 0.012)
+    # The expanded sheet has its own braced furniture, not a scaled set of
+    # old legs and oversized bolt heads. A centre stay prevents frame racking.
+    rod(root, "Central base diagonal tie rod", (-1.65, .25, -.90), (1.65, .25, .90), .018, STEEL, 20)
+    rod(root, "Opposed base diagonal tie rod", (-1.65, .25, .90), (1.65, .25, -.90), .018, STEEL, 20)
+    box(root, "Crossed tie-rod diamond union", (.16,.045,.16), (0,.25,0), BRASS,.008, (0,math.pi/4,0))
+    rod(root, "Full-width deck hinge shaft", (-2.00, 0.748, 1.12), (2.00, 0.748, 1.12), 0.030, STEEL, 40)
+    for x in (-1.72, -1.10, 1.10, 1.72):
+        rod(root, "Interleaved brass hinge knuckle", (x - 0.11, 0.748, 1.12), (x + 0.11, 0.748, 1.12), 0.040, BRASS, 32)
     # True curved adjustment slots, with open gaps rather than painted strips.
     def quadrant_strip(x, inner, outer, begin, end):
         segments = max(2, round((end - begin) * 1.5))
@@ -1002,7 +1132,7 @@ def build_table():
             for radius in (inner, outer):
                 for i in range(segments + 1):
                     a = math.radians(begin + (end - begin) * i / segments)
-                    vertices.append((xx, 0.748 + math.sin(a) * radius, 0.827 - math.cos(a) * radius))
+                    vertices.append((xx, 0.748 + math.sin(a) * radius, 1.12 - math.cos(a) * radius))
         n = segments + 1
         faces = []
         for i in range(segments):
@@ -1011,36 +1141,39 @@ def build_table():
         faces.extend(((0, n, 3 * n, 2 * n), (n - 1, 3 * n - 1, 4 * n - 1, 2 * n - 1)))
         mesh(root, "Machined open quadrant adjustment slot", vertices, faces, IRON, 0.002)
     for side in (-1, 1):
-        x = side * 1.49
-        quadrant_strip(x, 1.39, 1.41, 10, 58)
-        quadrant_strip(x, 1.45, 1.47, 10, 58)
-        quadrant_strip(x, 1.39, 1.47, 10, 11.5)
-        quadrant_strip(x, 1.39, 1.47, 56.5, 58)
-        rod(root, "Quadrant rear floor-frame brace", (side * 1.24, 0.70, -0.72), (x, 0.91, -0.58), 0.025, STEEL, 20)
+        x = side * 2.07
+        quadrant_strip(x, 1.91, 1.93, 10, 58)
+        quadrant_strip(x, 1.97, 1.99, 10, 58)
+        quadrant_strip(x, 1.91, 1.99, 10, 11.5)
+        quadrant_strip(x, 1.91, 1.99, 56.5, 58)
+        rod(root, "Quadrant rear floor-frame brace", (side * 1.72, 0.70, -0.98), (x, 1.08, -0.80), 0.028, STEEL, 24)
         for angle in (15,25,35,45,55):
             a = math.radians(angle)
-            tick = group("Engraved drafting angle scale", root, (x+side*.018, .748+math.sin(a)*1.51, .827-math.cos(a)*1.51))
+            tick = group("Engraved drafting angle scale", root, (x+side*.018, .748+math.sin(a)*2.03, 1.12-math.cos(a)*2.03))
             tick.rotation_euler.z = side*math.pi/2
             label(tick, str(angle), (0,0,0), .019, CREAM)
-    pivot = group("DeckPivot", root, (0, .748, .827), True)
+    pivot = group("DeckPivot", root, (0, .748, 1.12), True)
     pivot.rotation_euler.x = math.radians(38)
     for side, suffix in ((-1,"L"),(1,"R")):
-        x = side*1.49
-        rod(pivot, "Sliding quadrant clamp threaded spindle", (x-.11,0,-1.43), (x+.11,0,-1.43), .014, BRASS, 24)
-        wheel = handwheel(pivot, "SideClampWheel"+suffix, (side*1.595,0,-1.43), .065, BAKELITE, "x")
+        x = side*2.07
+        rod(pivot, "Sliding quadrant clamp threaded spindle", (x-.155,0,-1.95), (x+.155,0,-1.95), .016, BRASS, 28)
+        for offset in (-.022,.022):
+            rod(pivot, "Clamp polished slotted-quadrant washer", (x+offset-side*.006,0,-1.95), (x+offset+side*.006,0,-1.95), .047, STEEL, 32)
+        wheel = handwheel(pivot, "SideClampWheel"+suffix, (side*2.20,0,-1.95), .085, BAKELITE, "x")
         wheel["dynamic_part"] = True
-        rod(wheel, "Side clamp crank spindle", (side*.015,.065,0), (side*.075,.065,0), .008, STEEL, 16)
-        rod(wheel, "Side clamp rotating bakelite grip", (side*.055,.065,0), (side*.110,.065,0), .011, BAKELITE, 16)
+        rod(wheel, "Side clamp crank spindle", (side*.015,.085,0), (side*.075,.085,0), .009, STEEL, 20)
+        rod(wheel, "Side clamp rotating bakelite grip", (side*.055,.085,0), (side*.110,.085,0), .013, BAKELITE, 20)
         hit = group("SideClampWheel"+suffix+"Hit", wheel, (side*.12,0,0))
         hit.rotation_euler.z = side*math.pi/2
-    deck = group("HingedDraftingDeck", pivot, (0, .0519116164736666, -1.0900358636646277), True)
-    box(deck, "Thick oiled oak drafting slab", (3.04, 0.104, 2.18), (0, -0.052, 0), WOOD, 0.025)
-    box(deck, "Inset steel linen mounting bed", (2.82, 0.012, 2.08), (0, -0.002, 0), IRON, 0.008)
-    for x in (-1.48, 1.48):
-        box(deck, "Brass bound drafting-board edge", (0.026, 0.055, 2.15), (x, -0.016, 0), BRASS, 0.005)
-        box(deck, "Oak underside deck bearer", (0.11, 0.12, 2.08), (x * 0.84, -0.118, 0), WOOD, 0.010)
-    box(deck, "Raised front pencil retaining lip", (2.98, 0.035, 0.045), (0, 0.014, 1.065), WOOD, 0.008)
-    width, height = 2.72, 2.72 * 900 / 1240
+    deck = group("HingedDraftingDeck", pivot, (0, .052, -1.47), True)
+    box(deck, "Thick oiled oak drafting slab", (4.20, 0.104, 2.94), (0, -0.052, 0), WOOD, 0.025)
+    box(deck, "Inset steel linen mounting bed", (3.92, 0.012, 2.86), (0, -0.002, 0), IRON, 0.008)
+    for x in (-2.06, 2.06):
+        box(deck, "Brass bound drafting-board edge", (0.026, 0.055, 2.91), (x, -0.016, 0), BRASS, 0.005)
+        box(deck, "Oak underside deck bearer", (0.13, 0.14, 2.82), (x * 0.84, -0.118, 0), WOOD, 0.010)
+    box(deck, "Centre deck underside stiffening bearer", (.12,.13,2.82), (0,-.118,0), WOOD,.010)
+    box(deck, "Raised front pencil retaining lip", (4.12, 0.035, 0.045), (0, 0.014, 1.445), WOOD, 0.008)
+    width, height = 3.80, 3.80 * 900 / 1240
     vertices = [(-width / 2, 0.008, -height / 2), (width / 2, 0.008, -height / 2),
                 (width / 2, 0.008, height / 2), (-width / 2, 0.008, height / 2)]
     paper = mesh(deck, "Linen-backed inset plotting sheet", vertices, [(0, 3, 2, 1)], PAPER, 0)
@@ -1054,12 +1187,12 @@ def build_table():
             uv.data[loop].uv = coords[paper.data.loops[loop].vertex_index]
     anchor = group("MapPaperAnchor", deck, (0, 0.011, 0))
     anchor.rotation_euler.x = -math.pi / 2
-    for x in (-1.12, 1.12):
-        box(deck, "Spring steel map retaining clip", (0.13, 0.015, 0.055), (x, 0.018, -1.035), STEEL, 0.005)
-        rod(deck, "Map clip hinge pin", (x - 0.065, 0.026, -1.050), (x + 0.065, 0.026, -1.050), 0.004, BRASS, 16)
-    rod(deck, "Hexagonal plotting pencil in edge tray", (-1.42, 0.032, 0.55), (-1.42, 0.032, 0.98), 0.007, RED, 6)
-    rod(deck, "Exposed graphite pencil point", (-1.42, 0.032, 0.98), (-1.42, 0.032, 1.01), 0.007, WOOD, 6, 0)
-    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 0.773), 0.84, 0.065)
+    for x in (-1.62, 0, 1.62):
+        box(deck, "Spring steel map retaining clip", (0.15, 0.015, 0.055), (x, 0.018, -1.415), STEEL, 0.005)
+        rod(deck, "Map clip hinge pin", (x - 0.075, 0.026, -1.430), (x + 0.075, 0.026, -1.430), 0.004, BRASS, 16)
+    rod(deck, "Hexagonal plotting pencil in edge tray", (-2.00, 0.032, 0.93), (-2.00, 0.032, 1.36), 0.007, RED, 6)
+    rod(deck, "Exposed graphite pencil point", (-2.00, 0.032, 1.36), (-2.00, 0.032, 1.39), 0.007, WOOD, 6, 0)
+    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 1.043), 1.04, 0.065)
     return root
 
 
@@ -1396,6 +1529,80 @@ def add_room_details(parent):
     tube(rack, "Spare wire tucked loose end", [(.28, -.13, .07), (.33, -.18, .07), (.39, -.12, .07)], .004, RUBBER)
 
 
+def add_roof_windsock(roof):
+    """Swivel, real open cloth shell and articulated stitched fabric sections."""
+    support = group("RoofWindsockMast", roof)
+    rod(support, "Windsock upper mast bridge", (-5.31,5.98,-2.12), (-5.31,5.98,-1.08), .027, STEEL, 28)
+    for z in (-2.12,-1.08):
+        rod(support, "Windsock bridge bolted riser", (-5.31,5.75,z), (-5.31,5.99,z), .026, OLIVE, 28)
+        rod(support, "Windsock mast diagonal web", (-5.31,5.97,z), (-5.31,6.80,-1.6), .018, STEEL, 24)
+    rod(support, "Extended galvanised windsock spindle", (-5.31,5.97,-1.60), (-5.31,7.96,-1.60), .033, STEEL, 32)
+    for y in (7.90,7.94):
+        torus(support, "Greased swivel bearing collar", (-5.31,y,-1.60), .033,.008,BRASS,"y")
+    # The mouth hangs downwind of an overhead swivel arm. Even a fully
+    # drooping sock cannot strike its own mast or the instrument rain hood.
+    yaw = group("WindsockPivot", roof, (-5.31,7.65,-1.60), True)
+    box(yaw,"Cast swivel-arm counterweight",(.14,.09,.18),(0,.30,-.15),IRON,.012)
+    for side in (-1,1):
+        tube(yaw,"Forged overhead fork supporting tilting mouth ring",[(0,.30,0),(side*.17,.30,.45),(side*.238,.30,.65),(side*.238,0,.65)],.012,IRON)
+        rod(yaw,"Windsock mouth trunnion pin",(side*.210,0,.65),(side*.255,0,.65),.016,BRASS,24)
+    pitch = group("WindsockPitch",yaw,(0,0,.65),True)
+    pitch.rotation_euler.x = math.radians(14)
+    torus(pitch,"Rolled windsock mouth hoop",(0,0,0),.22,.008,STEEL)
+    torus(pitch,"Reinforced sewn inlet webbing",(0,0,.012),.220,.006,CREAM)
+    for i in range(8):
+        a=i*math.tau/8
+        x,y=math.cos(a)*.22,math.sin(a)*.22
+        torus(pitch,"Brass mouth lacing eyelet",(x,y,.014),.0065,.0018,BRASS)
+        tube(pitch,"Windsock hoop cotton tie",[(x,y,-.012),(x*1.025,y*1.025,.010),(x,y,.032)],.0024,CREAM)
+    length, sections, circum = 1.55,6,48
+    segment_length=length/sections
+    owner=pitch
+    def cloth_point(distance,a,inside=False):
+        radius=.22+(.065-.22)*distance/length
+        envelope=min(1,distance/.12)
+        radius+=envelope*(.0038*math.sin(a*7+distance*8)+.0020*math.sin(a*13-distance*11))
+        if inside:radius-=.0018
+        return math.cos(a)*radius,math.sin(a)*radius
+    for section in range(sections):
+        cloth=group("WindsockCloth%d"%(section+1),owner,(0,0,0 if section==0 else segment_length),True)
+        vertices=[];rings=9
+        for inside in (False,True):
+            for row in range(rings):
+                z=row*segment_length/(rings-1);distance=section*segment_length+z
+                for col in range(circum):
+                    x,y=cloth_point(distance,col*math.tau/circum,inside)
+                    vertices.append((x,y,z))
+        faces=[];layer=rings*circum
+        for row in range(rings-1):
+            for col in range(circum):
+                nxt=(col+1)%circum;a=row*circum+col;b=row*circum+nxt
+                faces.extend(((a,b,b+circum,a+circum),(a+layer,a+circum+layer,b+circum+layer,b+layer)))
+        for row in (0,rings-1):
+            for col in range(circum):
+                nxt=(col+1)%circum;a=row*circum+col;b=row*circum+nxt
+                faces.append((a,a+layer,b+layer,b))
+        fabric=mesh(cloth,"Shaped double-wall woven windsock stripe",vertices,faces,RED if section%2==0 else CREAM,0)
+        for poly in fabric.data.polygons:poly.use_smooth=True
+        for z in (.006,segment_length-.006):
+            points=[]
+            for i in range(circum+1):
+                a=i*math.tau/circum;x,y=cloth_point(section*segment_length+z,a)
+                points.append((x*1.006,y*1.006,z))
+            tube(cloth,"Folded windsock stripe seam piping",points,.0018,CREAM)
+        for seam in range(3):
+            a=seam*math.tau/3
+            for stitch in range(7):
+                z=.018+stitch*.034
+                points=[]
+                for zz in (z,z+.009):
+                    x,y=cloth_point(section*segment_length+zz,a)
+                    points.append((x*1.009,y*1.009,zz))
+                tube(cloth,"Individual cotton lock stitch",points,.0010,CREAM)
+        owner=cloth
+    group("WindsockTailAnchor",owner,(0,0,segment_length))
+
+
 def add_roof_access(parent):
     stairs = group("ObservationRoofStairs", parent, dynamic=True)
     group("StairBaseAnchor", stairs, (4.55, 0, 1.20))
@@ -1516,12 +1723,21 @@ def add_roof_access(parent):
           (-5.50,5.866,-2.43),(-5.50,5.866,-.77),(-5.10,5.796,-.77),(-5.10,5.796,-2.43)]
     mesh(mast,"Folded weather-meter rain hood",hood,[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],OLIVE,.004)
     mount=group("WindInstrumentMount",roof,(-5.20,5.45,-1.60));mount.rotation_euler.z=math.pi/2
-    sign=group("RoofAccessWayfinding",stairs,(3.72,1.45,1.16));sign.rotation_euler.z=-math.pi/2
-    rod(stairs,"Roof access sign upright",(3.89,.04,1.16),(3.89,1.62,1.16),.018,IRON,20)
-    rod(stairs,"Roof access sign side bracket",(3.89,1.45,1.16),(3.72,1.45,1.16),.015,BRASS,16)
+    # Saddle-clamped to the inner inclined rail, facing the east approach.
+    # The plate's inner edge stays beyond Z-2.71, outside the walking lane.
+    sign=group("RoofAccessWayfinding",stairs,(3.78,1.45,.78))
+    for z in (.69,.87):
+        y=(1.20-z)*.90+1.04
+        saddle=torus(stairs,"Split sign saddle around inclined handrail",(3.88,y,z),.035,.006,STEEL)
+        saddle.rotation_mode="QUATERNION"
+        saddle.rotation_quaternion=p((0,-.90,1)).to_track_quat("Z","Y")
+        rod(stairs,"Handrail sign welded stand-off",(3.88,y,z),(3.78,y,.755),.011,IRON,16)
+        rod(stairs,"Sign saddle captive bolt",(3.84,y+.022,z),(3.92,y+.022,z),.005,BRASS,8)
     plaque(sign,"ROOF ACCESS",(0,.045,0),.52,.15,large=True)
     arrow=[(-.018,-.15,.014),(.018,-.15,.014),(.018,-.09,.014),(.06,-.09,.014),(0,-.025,.014),(-.06,-.09,.014),(-.018,-.09,.014)]
     mesh(sign,"Embossed upward roof access arrow",arrow,[tuple(range(7))],CREAM,0)
+
+    add_roof_windsock(roof)
 
     # R_y(+90): old base(4.55,0,1.20) becomes(3.85,0,-3.20),
     # and old top(4.55,3.60,-2.80) becomes(-.15,3.60,-3.20).
@@ -2065,10 +2281,10 @@ def share_glb_textures(filepath: Path) -> None:
                          + struct.pack("<II", len(packed), bin_kind) + packed)
 
 
-def export_model(name: str, builder):
+def export_model(name: str, builder, root_name: str | None = None):
     bpy.ops.object.select_all(action="DESELECT")
     root = builder()
-    root.name = name
+    root.name = root_name or name
     for obj in list(descendants(root)):
         if obj.type == "MESH":
             prepare_mesh(obj)
@@ -2119,7 +2335,7 @@ def main():
         "portable_rangefinder": build_portable_rangefinder, "rangefinder_tripod": build_rangefinder_tripod, "binoculars": build_binoculars,
         "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
         "compass": build_compass, "handboard": build_handboard,
-        "mission_clock": build_clock, "radio_procedure_board": build_board,
+        "mission_clock": build_clock, "wristwatch": build_wristwatch, "radio_procedure_board": build_board,
         "tower_room": build_room, "barn": build_barn, "church": build_church,
         "bridge": build_bridge, "water_tower": build_water_tower,
         "factory": build_factory, "farm": build_farm, "truck": build_truck,
@@ -2127,7 +2343,7 @@ def main():
         "recognition_panel": build_panel, "tree": build_tree, "aircraft": build_aircraft,
     }
     for name, builder in builders.items():
-        export_model(name, builder)
+        export_model(name, builder, "Wristwatch" if name == "wristwatch" else None)
     # Save the actual editable workshop as a tidy collection gallery.
     for index, root in enumerate(ROOTS):
         root.location += Vector((12000.0, 0, 0)) if root.name == "valley_ridge" else Vector(((index % 6) * 75.0, (index // 6) * 85.0, 0))

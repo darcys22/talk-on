@@ -32,6 +32,9 @@ west along the front wall, with an east approach and a wide aisle separating
 it from the plotting table. Bolted handrails and a guarded landing give a clear route up; perimeter rails sit
 below eye level for an unobstructed view of the valley. The wind bank is
 mounted on a braced weather mast high on the roof.
+A stitched fabric windsock hangs above the wind bank on its own rotating fork.
+The roof sign is saddle-clamped to the inclined stair rail. The drafting deck
+is 4.2×2.94 metres, with a 3.8-metre-wide map sheet and physical tilt clamps.
 
 ## The strike loop
 
@@ -65,6 +68,19 @@ mounted on a braced weather mast high on the roof.
    until weapons are released. There is no second confirmation after clearance.
 10. Assess and correct.
 
+Each aircraft owns its conversation, frozen target packet, clearance window
+and run. Calling another flight on another channel works while one is sending,
+waiting for confirmation or inbound. The operator must tune the correct
+aircraft's channel to respond. Equivalent presets are aliases, never extra
+copies of an aircraft. Expiry, abort, no-clearance return and mission end all
+release that call. Separate imported planes and quiet, bounded sound voices
+allow overlapping runs. Objective completion waits for every live call.
+
+Click any printed radio-log row to copy exactly that text into the handboard.
+Recorded observations and free writing flow through the full sheet and scroll
+together. The wall drill teaches the radio's machine controls in sequence;
+the opening brief teaches the overall mission.
+
 The cabinet's front-right action column groups the keyed handset and TRANSMIT
 at the top, CLEARED HOT in the middle and ABORT below. Confirm/repeat sit beside
 an engraved reminder to check the wall log. Frequency, radio type, mode,
@@ -78,6 +94,8 @@ time limits alongside the pressures below. The opening tutorial has no deadline,
 unlimited practice sorties and no exposure failures; after each cleared target
 group it prints new teaching orders without resetting equipment or notes. Clicking the clock records the
 current HH:MM:SS as an observation.
+Q raises a worn mechanical wristwatch with three moving hands on the same
+clock. Clicking its dial records a time snapshot; the observer stays in place.
 
 - **Ground clock**: the unit that asked for help is losing ground.
 - **Fuel clock**: a flight can only hold for so long.

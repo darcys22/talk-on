@@ -41,7 +41,7 @@ func _draw() -> void:
 		"B binoculars / C sighting compass",
 		"R carry RF / enter or leave placed RF",
 		"P place + view / pick up RF",
-		"M reference map / TAB your notes",
+		"M map / TAB notes / Q wristwatch",
 		"Wrong readback? REPEAT. ABORT cancels.",
 	]
 	for i in controls.size():

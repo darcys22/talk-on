@@ -50,6 +50,17 @@ radio log under the clock; never show a countdown or conversation on the radio.
 Players walk to stations. Do not expose buttons or shortcuts that teleport to
 the plotting table, transmission desk or tuning cabinet. The wall clock shows
 time of day and clicking its face records a time snapshot on the handboard.
+Q raises a worn, authored wristwatch with independent moving hands showing the
+same time of day. Clicking the dial records a time snapshot without changing gaze.
+The radio drill sheet teaches only machine operation, in order from power and
+channel selection through manual grid/heading, transmit, checked readback and
+run-in clearance. General mission instructions belong to the opening brief.
+Radio conversations and attack runs are independent per aircraft. Another
+channel remains usable while one call is active; aliases of one aircraft share
+one call. Replies, clearance and abort require the correct tuned channel.
+Timeouts, no-clearance returns, aborts and mission end release each call cleanly.
+Keep identified plane models and finite, quiet audio voices separate per run.
+Objectives cannot complete while another aircraft's call is unresolved.
 Plotting supports bearing rays, distance circles and point marks at their
 intersections. Printed frequency click targets must follow
 the actual visible text, including after order changes and line wrapping.
@@ -64,6 +75,9 @@ The printer's physical FIELD/RADIOS selector prints separate field and saved-rad
 references. Multiple cards coexist and must be moved or discarded individually.
 Right-clicking a reference card discards only that card; right-dragging across
 it still looks around. Resting notes sit low in the bottom-right; Tab raises them.
+Clicking any displayed radio-log row copies that exact printed text into the
+handboard. Recorded rows and free writing share the full usable paper height
+and scroll together; attached cards must not interrupt typing elsewhere.
 
 The internal stairs lead continuously to the observation roof. Never move the
 observer between floors with a button, shortcut or optic. The roof deck, stair
@@ -75,6 +89,9 @@ The flight climbs west along the front wall, with a clear east approach and a
 wide aisle before the plotting table. Keep the spanner rack clear of the vent.
 The drafting table's side clamps raise and lower its hinged deck from 15° to
 55°; paper, plotting marks and attached cards follow while the base stays upright.
+Its 4.2-metre deck holds a 3.8-metre map sheet, with walkable clearance at every
+tilt stop. The roof access sign is saddle-clamped to the stair rail. A stitched
+articulated windsock sits above the wind meters, points downwind and droops in calm.
 
 ## Training
 
