@@ -5,6 +5,10 @@ extends Node3D
 const OPERATOR_REACH := 1.4
 const TRIPOD_CLEARANCE := 0.4
 const BODY_READOUT_SIZE := Vector2(0.145, 0.046)
+const RANGEFINDER_FOV_DEFAULT := 4.0
+const RANGEFINDER_FOV_MIN := 2.0
+const RANGEFINDER_FOV_MAX := 12.0
+const RANGEFINDER_ZOOM_STEP := 0.88
 
 var player: Player
 var equipped := ""
@@ -15,6 +19,7 @@ var yaw := 0.0
 var pitch := -1.5
 var drum := 1000.0
 var binocular_range := 1000.0
+var rangefinder_fov := RANGEFINDER_FOV_DEFAULT
 var status := "Carry the rangefinder, then place it on clear floor."
 var view_camera: Camera3D
 var body: Node3D
@@ -58,11 +63,9 @@ func setup(owner_player: Player) -> void:
 	add_child(view_camera)
 	_make_readout(body, "RangeReadout", "range")
 	_make_readout(body, "BearingReadout", "bearing")
-	_make_readout(body, "ElevationReadout", "body_elevation")
+	_make_readout(body, "ElevationReadout", "elevation")
 	_compass_card = body.find_child("RangeCompassCard", true, false) as Node3D
 	_compass_needle = body.find_child("RangeCompassNeedle", true, false) as Node3D
-	_make_readout(tripod, "PanCoarseWheelReadout", "pan")
-	_make_readout(tripod, "ElevationCoarseWheelReadout", "tripod_elevation")
 	_collect_meshes(body)
 	_collect_meshes(tripod)
 	_collect_meshes(binocular_model)
@@ -118,6 +121,7 @@ func reset_equipment() -> void:
 	optics_active = false
 	drum = 1000
 	binocular_range = 1000
+	rangefinder_fov = RANGEFINDER_FOV_DEFAULT
 	yaw = 0
 	pitch = -1.5
 	_drag = ""
@@ -332,9 +336,7 @@ func _update_readouts() -> void:
 	var reading := measurement_snapshot()
 	if _readouts.has("range"): (_readouts.range as Label3D).text = "%s m" % str(reading.text.range)
 	if _readouts.has("bearing"): (_readouts.bearing as Label3D).text = "%s°" % str(reading.text.azimuth)
-	if _readouts.has("pan"): (_readouts.pan as Label3D).text = "%s°" % str(reading.text.azimuth)
-	for key: String in ["body_elevation", "tripod_elevation"]:
-		if _readouts.has(key): (_readouts[key] as Label3D).text = "%s°" % str(reading.text.elevation)
+	if _readouts.has("elevation"): (_readouts.elevation as Label3D).text = "%s°" % str(reading.text.elevation)
 
 
 func true_range() -> float:
@@ -347,7 +349,9 @@ func true_range() -> float:
 
 func split_offset() -> float:
 	var actual := true_range()
-	return clampf(250000.0 * (1.0 / drum - (0.0 if is_inf(actual) else 1.0 / actual)), -210, 210)
+	var discrepancy := 250000.0 * (1.0 / drum - (0.0 if is_inf(actual) else 1.0 / actual))
+	var projection := tan(deg_to_rad(RANGEFINDER_FOV_DEFAULT * .5)) / tan(deg_to_rad(rangefinder_fov * .5))
+	return clampf(discrepancy * projection, -210, 210)
 
 
 func aim_mouse(event: InputEventMouseMotion) -> void:
@@ -374,7 +378,11 @@ func optical_input(event: InputEventMouse) -> void:
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
 			if equipped == "binoculars": binocular_range = clampf(binocular_range + direction * 50, 100, 4000)
-			else: _adjust("RangeFineWheel" if event.shift_pressed else "RangeCoarseWheel", direction)
+			elif event.shift_pressed: _adjust("RangeFineWheel", direction)
+			elif event.ctrl_pressed: _adjust("RangeCoarseWheel", direction)
+			else:
+				rangefinder_fov = clampf(rangefinder_fov * pow(RANGEFINDER_ZOOM_STEP, direction), RANGEFINDER_FOV_MIN, RANGEFINDER_FOV_MAX)
+				_update_camera()
 
 
 func _process(_delta: float) -> void:
@@ -400,7 +408,7 @@ func _update_camera() -> void:
 	else:
 		view_camera.global_transform = player.camera.get_camera_transform()
 		_sync_held_aim()
-	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else 4.0
+	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else rangefinder_fov
 
 
 func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:

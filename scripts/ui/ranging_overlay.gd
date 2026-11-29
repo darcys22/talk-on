@@ -108,21 +108,21 @@ func _draw_rangefinder(centre: Vector2, scale: float) -> void:
 		_reticle_line(at - Vector2(6 * scale, 0), at + Vector2(6 * scale, 0), scale)
 	# The upper stroke is fixed. Turn the manual drum until the lower stroke
 	# coincides with it; its subdued offset is the original ranging mechanic.
-	var offset := clampf(tool.split_offset(), -210.0, 210.0) * scale
+	var offset := tool.split_offset() * scale
 	_reticle_line(centre - Vector2(0, 23 * scale), centre - Vector2(0, 5 * scale), scale)
 	_reticle_line(centre + Vector2(offset, 5 * scale), centre + Vector2(offset, 23 * scale), scale, Color(.39, .13, .07, .72))
 	var reading := tool.measurement_snapshot()
 	var cells := readout_layout(size)
-	var red := Color(.76, .18, .11, .97)
+	var red := Color(.90, .28, .17, .99)
 	for field: String in ["azimuth", "range", "elevation"]:
 		var cell: Rect2 = cells[field]
 		var midpoint := Vector2(cell.get_center().x, cell.position.y)
 		_optical_text(str(reading.text[field]), midpoint + Vector2(0, 29 * scale), 28 * scale, red)
-		_optical_text(str({"azimuth":"AZT", "range":"RNG", "elevation":"ELE"}[field]), midpoint + Vector2(0, 50 * scale), 14 * scale, Color(.09, .11, .07, .94))
+		_optical_text(str({"azimuth":"AZT", "range":"RNG", "elevation":"ELE"}[field]), midpoint + Vector2(0, 50 * scale), 14 * scale, Color(.16, .18, .12, .99))
 	_optical_text("MODE", Vector2(bounds.position.x + 60 * scale, centre.y + 6 * scale), 17 * scale, INK)
 	_optical_text("VIS", Vector2(bounds.position.x + 107 * scale, centre.y + 6 * scale), 18 * scale, red)
 	_optical_text("%.1fx" % tool.optical_magnification(), Vector2(bounds.end.x - 75 * scale, centre.y + 6 * scale), 20 * scale, red)
-	_optical_text("ALIGN THE TWO CENTRE STROKES", centre + Vector2(0, bounds.size.y * .35), 11 * scale, Color(.11, .13, .08, .72))
+	_optical_text("WHEEL ZOOM  /  CTRL+WHEEL 25m  /  SHIFT+WHEEL 1m", centre + Vector2(0, bounds.size.y * .415), 11 * scale, Color(.16, .18, .12, .99))
 
 
 func _reticle_line(a: Vector2, b: Vector2, scale: float, ink: Color = Color(.055, .075, .045, .56)) -> void:
@@ -134,10 +134,12 @@ func _optical_text(value: String, baseline: Vector2, font_size: float, color: Co
 	var pixels := maxi(9, int(round(font_size)))
 	var dimensions := FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
 	var at := baseline - Vector2(dimensions.x * .5, 0)
-	# A dark shadow protects red digits; etched black legends get only a faint
-	# glass highlight, avoiding the bright outlined lettering of binocular aids.
-	var shadow := Color(.015,.018,.012,.62) if color.r > .4 else Color(.87,.89,.77,.18)
-	draw_string_outline(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 1, shadow)
+	# Illuminated red ink has a dark cut edge. Dark legends have one warm lower
+	# bevel, so the same small engraving remains legible over night and daylight.
+	if color.r > .4:
+		draw_string_outline(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 1, Color(.015,.018,.012,.80))
+	else:
+		draw_string(FONT, at + Vector2(0, 1), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(.90,.88,.71,.78))
 	draw_string(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 

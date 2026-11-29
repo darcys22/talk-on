@@ -87,15 +87,19 @@ conversion at the owner boundary.
 ## Optical readings
 
 `RangingTool` supplies one measurement snapshot for the rangefinder eyepiece,
-rear AZT/RNG/ELE windows, tripod angle windows and recorded notes. Azimuth
-uses global north-clockwise yaw, range is the manually adjusted drum rounded
+rear AZT/RNG/ELE windows and recorded notes. Azimuth uses global north-clockwise
+yaw, range is the manually adjusted drum rounded
 to a metre, and elevation uses positive-up pitch rounded to 0.01°. The body
-and tripod elevation labels have distinct bindings. The optical overlay owns
-the shared drawing/click layout for its three readings.
+has only those three measurement windows; the tripod wheels update their shared
+state. The optical overlay owns the shared drawing/click layout for its three readings.
 
 The broad eyecup crops the live 3D camera view. Its displayed magnification is
 `tan(normal_fov / 2) / tan(optical_fov / 2)`. The coincidence cue continues to
-respond to the range wheels; changing the reticle does not enter target data.
+respond to the range wheels, with its visual separation scaled by focal length.
+Rangefinder wheel input changes a retained 2–12° optical FOV (default 4°);
+Ctrl-wheel and Shift-wheel adjust coarse/fine manual range instead. Zoom does
+not change the drum, aim, notes or observer pose. Equipment reset restores its
+default FOV; leaving or picking up the instrument preserves it.
 
 ## Radio and aircraft
 

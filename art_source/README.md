@@ -38,9 +38,8 @@ clear stair width is Z−3.80–−2.60. The flight climbs west along the front
 wall from X3.85 to X−0.15, with twenty 0.18m rises and 0.20m treads.
 `StairBaseAnchor` is `(3.85, 0, -3.20)`; `StairTopAnchor` is
 `(-0.15, 3.60, -3.20)`. The east approach is clear of the radio cabinet and
-the upper landing exits west. A physical ROOF ACCESS sign is saddle-clamped
-to the inner inclined handrail, facing the east approach. It stays outside
-the 1m-wide centre walking lane; it has no floor post or wall attachment.
+the upper landing exits west. The inclined handrail is clear of signage,
+saddle clamps and mounting brackets along the full walking lane.
 
 `RoofDeckAnchor` is `(0, 3.60, 0)`. The real roof opening covers
 X−0.10–2.15/Z−3.95–−2.40; roof slabs, ceiling ribs and deck plates stop around
@@ -77,7 +76,7 @@ The rangefinder's rear measurement repeater is one sealed olive casting with
 three independently glazed, genuinely recessed brass apertures. Protected
 enamel legends read AZT / RNG / ELE, matching the sight. The runtime supplies
 red bearing (0.1°), manual drum range (whole metres) and signed elevation
-(0.01°); the body, sight and tripod elevation display share those measurements.
+(0.01°); the body and sight share those measurements.
 `BearingReadout`, `RangeReadout` and `ElevationReadout` are at
 `(-0.19, 0.155, 0.264)`, `(0, 0.155, 0.264)` and `(0.19, 0.155, 0.264)`.
 Each has a matching `<Name>Hit`, an unrotated +Z face and a 0.145×0.046m clear
@@ -85,15 +84,20 @@ aperture. Glass is recessed under the protective bezel; screws stay outside
 the numerical faces and legends. The physical magnetic capsule remains on
 top, now forward of the bank: `RangeCompassCard` is at `(0.225, 0.212, -0.10)`.
 The carrying handle, eyepieces, coarse/fine measuring wheels and tripod
-mechanisms retain their independent nodes and actions. The tripod's AZT / DEG
-and ELE / DEG windows repeat global bearing and signed pitch, rather than a
-separate relative pan figure. Coarse and fine wheels share each populated
-window; there are no unused duplicate fine-wheel displays. Rebuild this instrument and its tripod
+mechanisms retain their independent nodes and actions. The three top windows
+are the only measurement labels and numerical displays. The tripod retains
+its four mechanical pan and elevation wheels with no lower plaques,
+duplicate angle windows or leftover display mounts. Rebuild this instrument and its tripod
 without exporting or changing any other equipment:
 
 ```sh
 uv run tools/build_assets.py --refresh-rangefinder
 ```
+
+Use `--refresh-tripod` to rebuild the support alone while preserving the
+portable instrument's GLB byte-for-byte.
+Use `--refresh-room-and-tripod` to rebuild the cleared stair handrail and
+unlabelled support together, preserving every other exported prop.
 
 `map_table.glb` is a full-size drafting table with upright tapered legs, a
 front hinge, genuinely open quadrant slots and side clamp wheels. Its

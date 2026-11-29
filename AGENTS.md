@@ -25,10 +25,13 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   only when placed. Leaving or using a distant tripod never moves the observer.
 - The rangefinder retains world aim and has its own magnetic bearing and range
   windows. Its eyepiece top row and rear three-window bank share AZT/RNG/ELE
-  readings, with global bearing and signed positive-up elevation also matching
-  the tripod windows.
+  readings. Keep only those three windows; the tripod's wheels update them
+  without duplicate display panels or residual label plaques underneath.
   Keep the manual coincidence range adjustment and derive magnification from
-  the actual camera projection. Q raises a worn watch with the same time-of-day clock as the wall clock.
+  the actual camera projection. Normal wheel zooms the rangefinder; Ctrl-wheel
+  sets coarse range and Shift-wheel fine range. Zoom persists with the instrument
+  until equipment reset and never changes its aim, range drum or notes.
+  Q raises a worn watch with the same time-of-day clock as the wall clock.
   Clicking instrument readings records snapshots on the handboard.
 - N opens the authored radio manual. Its two facing pages turn on the book; it
   remains usable beside Tab notes and during held PTT. It must occlude controls
@@ -72,7 +75,7 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   paper under the clock is the conversation/strike-progress display.
 - Stairs climb continuously to the roof; no floor/optic teleport. Floor heights,
   roof shaft, authored treads and navigation must agree. Retain clear aisles at all
-  table angles. The stair sign belongs on the rail; tools stay clear of the vent.
+  table angles. Keep the stair rails clear of signs and their mounts; tools stay clear of the vent.
   The elevated windsock points downwind and clears its mast/hood when hanging.
 - The home screen is a country atlas: posts, mission lists, saved unlocks and a
   generated-assignment section. Complete the three-lesson untimed tutorial first.

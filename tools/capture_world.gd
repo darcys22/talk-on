@@ -56,10 +56,14 @@ func _capture() -> void:
 		await _save("01_room_equipment")
 		_main.player.focus_at(Vector3(-4.3, Tower.FLOOR_Y, -3.2), Vector3(0, Tower.FLOOR_Y + 1.8, 2.8), 90)
 		await _save("01b_widened_room_interior")
-		var stair_sign := _main.tower.find_child("RoofAccessWayfinding", true, false) as Node3D
-		if stair_sign != null:
-			_main.player.focus_at(Vector3(4.65, Tower.FLOOR_Y, -3.2), stair_sign.global_position, 62)
-			await _save("01c_stair_rail_sign")
+		var stair_base := _main.tower.find_child("StairBaseAnchor",true,false) as Node3D
+		var stair_top := _main.tower.find_child("StairTopAnchor",true,false) as Node3D
+		var ascent := stair_top.global_position - stair_base.global_position
+		ascent.y = 0
+		ascent = ascent.normalized()
+		_main.player.focus_at(stair_base.global_position - ascent*.8,
+			stair_base.global_position + ascent*.42 + Vector3.UP*1.45 + Vector3.UP.cross(ascent)*.77,62)
+		await _save("01c_cleared_stair_rail")
 		_prepare_map()
 		ReviewPose.at_station(_main, "map")
 		await _save("02_map_and_reference")

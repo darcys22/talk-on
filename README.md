@@ -111,6 +111,7 @@ with controls directly on the 3D objects. No station shortcut moves your body.
 | Right-drag | Look around; in an optic, aim the instrument |
 | Left-drag a wheel | Operate the mechanism; use its separate coarse/fine wheels |
 | Mouse wheel over a mechanism | Step that mechanism |
+| Mouse wheel in rangefinder sight | Zoom; Ctrl-wheel adjusts coarse range, Shift-wheel fine range |
 | B / V | Raise or fully stow binoculars / lower binoculars |
 | C | Raise or lower the sighting compass |
 | R | Carry/stow the rangefinder, or enter/leave a nearby placed instrument |
@@ -130,8 +131,10 @@ current gaze instead.
 The rangefinder's sight and rear windows share three readings: **AZT** magnetic
 bearing, **RNG** the range drum in metres, and **ELE** elevation in degrees
 (positive upwards). Adjust the coarse/fine range wheels to align the coincidence
-index, then click a reading to copy it to notes. The sight has a broad optical
-aperture, etched circular reticle and a magnification indicator.
+index, then click a reading to copy it to notes. Through the sight, the mouse
+wheel zooms, **Ctrl-wheel** adjusts range in 25 m steps and **Shift-wheel** in
+1 m steps. Zoom stays with the instrument until a new assignment. The sight has
+a broad optical aperture, etched circular reticle and a magnification indicator.
 
 ![Rangefinder sight](docs/images/rangefinder-sight.png)
 

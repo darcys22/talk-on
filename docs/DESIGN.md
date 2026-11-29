@@ -77,8 +77,7 @@ a thermos, mug, tool rack and service details add working character above the
 walking routes. Props should not become arbitrary floor obstructions.
 
 The steel open-grating stairs climb west along the local front wall. A clear
-foot approach and aisle separate them from the plotting table. A ROOF ACCESS
-sign is saddle-clamped to the handrail. Walking continuously changes body and
+foot approach and aisle separate them from the plotting table. Walking continuously changes body and
 eye height through the real tread run to a guarded roof opening. Neither a tool
 nor a station button changes floors. The roof's perimeter guard stays below
 eye level, leaving a clear view of the valley.
@@ -126,10 +125,15 @@ aperture, fine concentric reticle and three red readings across its top:
 AZT bearing, RNG metres and signed ELE elevation. Its rear instrument bank
 shows the same values in the same order. Bearing resolves to 0.1°, the set
 range to one metre and elevation to 0.01°; positive elevation points upwards.
-The tripod's angle windows follow the same global bearing and elevation. The player aligns
-the coincidence index with the range wheels and clicks a reading to record it,
-inside the sight or on the instrument. Magnification reflects the actual camera
-projection. Binocular optics retain their separate mil scale and range estimate.
+The tripod's coarse/fine angle wheels update those three body readings. The
+player aligns the coincidence index with the range wheels and clicks a reading
+to record it, inside the sight or on the instrument. Magnification reflects the actual camera
+projection. The mouse wheel zooms the rangefinder between 2° and 12° camera FOV,
+starting at 4°. Ctrl-wheel adjusts the manual range by 25 m; Shift-wheel adjusts
+it by 1 m. Zoom persists through leaving, carrying and replacing the instrument,
+and resets with a new assignment. The coincidence cue follows the changing
+projection while its aligned distance stays the same. Binocular optics retain
+their separate mil scale and range estimate.
 Tripod placement needs clear, flat support on the operator's floor. It is
 rejected over the shaft, stairs or furniture. Use/pickup requires arm's reach
 and the same floor. These actions never teleport the operator or rotate the body

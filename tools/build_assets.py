@@ -1454,12 +1454,10 @@ def build_rangefinder_tripod():
     elevation = group("ElevationPivot", pan, (0, 0.15, 0), True)
     box(elevation, "Optics mounting cradle", (0.28, 0.035, 0.22), (0, -0.11, 0), OLIVE, 0.008)
     group("RangefinderMount", elevation, (0, 0, 0))
-    cast_control_wheel(pan, "PanCoarseWheel", (-0.25, -0.13, 0.23), 0.095, RED, (-0.25, 0.045, 0.255))
+    cast_control_wheel(pan, "PanCoarseWheel", (-0.25, -0.13, 0.23), 0.095, RED)
     cast_control_wheel(pan, "PanFineWheel", (-0.10, -0.28, 0.25), 0.052, BAKELITE)
-    cast_control_wheel(pan, "ElevationCoarseWheel", (0.25, -0.13, 0.23), 0.095, RED, (0.25, 0.045, 0.255))
+    cast_control_wheel(pan, "ElevationCoarseWheel", (0.25, -0.13, 0.23), 0.095, RED)
     cast_control_wheel(pan, "ElevationFineWheel", (0.10, -0.28, 0.25), 0.052, BAKELITE)
-    plaque(pan, "AZT / DEG", (-0.25, 0.13, 0.20), 0.18, 0.035)
-    plaque(pan, "ELE / DEG", (0.25, 0.13, 0.20), 0.24, 0.035)
     group("PickupHandle", root, (0, 1.05, -0.13))
     group("PickupHandleHit", root, (0, 1.05, -0.13))
     return root
@@ -2118,20 +2116,6 @@ def add_roof_access(parent):
           (-5.50,5.866,-2.43),(-5.50,5.866,-.77),(-5.10,5.796,-.77),(-5.10,5.796,-2.43)]
     mesh(mast,"Folded weather-meter rain hood",hood,[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],OLIVE,.004)
     mount=group("WindInstrumentMount",roof,(-5.20,5.45,-1.60));mount.rotation_euler.z=math.pi/2
-    # Saddle-clamped to the inner inclined rail, facing the east approach.
-    # The plate's inner edge stays beyond Z-2.71, outside the walking lane.
-    sign=group("RoofAccessWayfinding",stairs,(3.78,1.45,.78))
-    for z in (.69,.87):
-        y=(1.20-z)*.90+1.04
-        saddle=torus(stairs,"Split sign saddle around inclined handrail",(3.88,y,z),.035,.006,STEEL)
-        saddle.rotation_mode="QUATERNION"
-        saddle.rotation_quaternion=p((0,-.90,1)).to_track_quat("Z","Y")
-        rod(stairs,"Handrail sign welded stand-off",(3.88,y,z),(3.78,y,.755),.011,IRON,16)
-        rod(stairs,"Sign saddle captive bolt",(3.84,y+.022,z),(3.92,y+.022,z),.005,BRASS,8)
-    plaque(sign,"ROOF ACCESS",(0,.045,0),.52,.15,large=True)
-    arrow=[(-.018,-.15,.014),(.018,-.15,.014),(.018,-.09,.014),(.06,-.09,.014),(0,-.025,.014),(-.06,-.09,.014),(-.018,-.09,.014)]
-    mesh(sign,"Embossed upward roof access arrow",arrow,[tuple(range(7))],CREAM,0)
-
     add_roof_windsock(roof)
 
     # R_y(+90): old base(4.55,0,1.20) becomes(3.85,0,-3.20),
@@ -2743,12 +2727,11 @@ def refresh_radio_art():
     print("VOICE RADIO / HELD MANUAL ART UPDATED / other GLBs unchanged")
 
 
-def refresh_rangefinder_art():
-    """Rebuild the portable instrument and tripod; keep other exports intact."""
+def refresh_equipment_art(builders):
+    """Rebuild named gallery props; keep all other exported files intact."""
     source=SOURCE/"talk_on_workshop.blend"
     bpy.ops.wm.open_mainfile(filepath=str(source))
     positions={}
-    builders={"portable_rangefinder":build_portable_rangefinder,"rangefinder_tripod":build_rangefinder_tripod}
     for name in builders:
         previous=bpy.data.objects.get(name)
         if previous is None: raise RuntimeError("Source gallery has no " + name)
@@ -2763,7 +2746,7 @@ def refresh_rangefinder_art():
         if image.filepath and image.source=="FILE": image.pack()
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.wm.save_as_mainfile(filepath=str(source),compress=True)
-    print("RANGEFINDER ART UPDATED / all other GLBs unchanged")
+    print("TARGETED ART UPDATED:",", ".join(builders),"/ all other GLBs unchanged")
 
 
 def main():
@@ -2807,7 +2790,11 @@ if __name__ == "__main__":
     if "--refresh-radio" in sys.argv:
         refresh_radio_art()
     elif "--refresh-rangefinder" in sys.argv:
-        refresh_rangefinder_art()
+        refresh_equipment_art({"portable_rangefinder":build_portable_rangefinder,"rangefinder_tripod":build_rangefinder_tripod})
+    elif "--refresh-tripod" in sys.argv:
+        refresh_equipment_art({"rangefinder_tripod":build_rangefinder_tripod})
+    elif "--refresh-room-and-tripod" in sys.argv:
+        refresh_equipment_art({"rangefinder_tripod":build_rangefinder_tripod,"tower_room":build_room})
     elif "--refresh-instruments" in sys.argv:
         refresh_instrument_art()
     else:
