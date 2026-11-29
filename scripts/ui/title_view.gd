@@ -29,17 +29,17 @@ func _draw() -> void:
 		"01  Read the orders on the wall.",
 		"02  Read your compass. Measure the range.",
 		"03  Draw a line; copy its bearing and range.",
-		"04  Tune the flight's channel. Key the handset.",
-		"05  Check the readback; clear the run-in.",
+		"04  Tune the channel; enter grid at the desk.",
+		"05  Transmit, check readback, clear the run-in.",
 	]
 	for i in work.size():
 		legend(work[i], Vector2(67, 286 + i * 36), 16, INK)
 	var controls := [
 		"W A S D walk   RIGHT DRAG look",
-		"M map   C compass   TAB notes",
-		"F rangefinder   B binoculars",
-		"V eyepiece   P place / pick up",
-		"Turn the coarse and fine wheels.",
+		"M held map   T plotting table",
+		"C compass   TAB notes   B binoculars",
+		"F rangefinder   V sight   P tripod",
+		"R transmit desk   U radio tuner",
 		"Click readings to jot them down.",
 		"Right-click a note to erase it.",
 	]

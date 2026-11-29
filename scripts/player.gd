@@ -20,9 +20,12 @@ var optics_active := false
 var tool_mode := "title"
 var compass_raised := false
 var handboard_raised := false
+var map_raised := false
 var text_entry_active := false
 var focus_fov := FOV_NORMAL
 var handboard_surface_anchor: Node3D
+var reference_map_surface_anchor: Node3D
+var reference_map_paper: MeshInstance3D
 
 var _pitch := 0.0
 var _shake := 0.0
@@ -30,6 +33,7 @@ var _compass_rig: Node3D
 var _compass_needle: Node3D
 var _compass_card: Node3D
 var _handboard_rig: Node3D
+var _map_rig: Node3D
 
 
 func _ready() -> void:
@@ -43,6 +47,10 @@ func _ready() -> void:
 	handboard_surface_anchor.position = Vector3(0, 0.0105, 0.008)
 	handboard_surface_anchor.rotation_degrees.x = -90
 	_handboard_rig.add_child(handboard_surface_anchor)
+	_map_rig = _load_tool("res://assets/models/reference_map.glb", Vector3(-0.13, 0.015, -0.62), Vector3(62, 0, 0))
+	if _map_rig != null:
+		reference_map_surface_anchor = _map_rig.find_child("ReferenceMapAnchor", true, false) as Node3D
+		reference_map_paper = _map_rig.find_child("ReferenceMapPaper", true, false) as MeshInstance3D
 
 
 func _load_tool(path: String, at: Vector3, angles: Vector3) -> Node3D:
@@ -80,11 +88,12 @@ func compass_position() -> Vector3:
 
 
 func reset_post() -> void:
-	position = Vector3(0, Tower.FLOOR_Y, 2.0)
+	position = Vector3(2.35, Tower.FLOOR_Y, 0.95)
 	camera.position.y = EYE_HEIGHT
 	look_heading(0, 0)
 	compass_raised = false
 	handboard_raised = false
+	map_raised = false
 	focus_fov = FOV_NORMAL
 	camera.fov = FOV_NORMAL
 
@@ -117,7 +126,7 @@ func _init() -> void:
 	camera.far = 9000.0
 	camera.fov = FOV_NORMAL
 	add_child(camera)
-	position = Vector3(0.0, Tower.FLOOR_Y, 1.5)
+	position = Vector3(2.35, Tower.FLOOR_Y, 0.95)
 
 
 func handle_mouse(event: InputEvent) -> void:
@@ -144,6 +153,8 @@ func _process(delta: float) -> void:
 	if _handboard_rig != null:
 		_handboard_rig.visible = tool_mode == "walk" and not optics_active
 		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.44, -0.08, -0.66)
+	if _map_rig != null:
+		_map_rig.visible = tool_mode == "walk" and map_raised and not optics_active
 	if _shake > 0.001:
 		camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.05
 		camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.05

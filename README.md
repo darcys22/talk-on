@@ -35,14 +35,14 @@ Or download a ready-made build from the **Actions** tab of this repository
 | Step | Where | What you do |
 | --- | --- | --- |
 | 1 | Orders printer | Read the large wall paper. Each available flight has a callsign, radio type and assigned working frequency. Click a printed AIR line to jot it down. |
-| 2 | Portable optics | **B** equips the binoculars; **F** equips the stereo rangefinder. **V** looks through or lowers the eyepiece. Binoculars have a mil scale and coarse range estimate. The rangefinder has actual coarse/fine focus wheels and a split reticle; align the lines and click to note its drum reading. |
+| 2 | Portable optics | **B** looks through the binoculars; press it again to stow them. **F** equips the stereo rangefinder and **V** looks through or lowers its eyepiece. Binoculars have a mil scale and coarse range estimate. The rangefinder has coarse/fine focus wheels and a split reticle; align the lines and click to note its drum reading. |
 | 3 | Handheld compass | **C** raises your compass. Read the fixed red index and click its face to record your sightline. The compass stays in your hand. |
-| 4 | Handboard | Recorded readings appear as a flowing observation list. Right-click a row to remove it; write additional notes in the pencil area. The board remains beside you while plotting and using the radio. |
-| 5 | Map table | Click a start point and end point to draw a measured line. The map shows its bearing and distance in metres. Select a line or click **RECORD GRID** to copy bearing, range and endpoint grid to the handboard. **NEW LINE** starts another; right-click a line erases it. Plotting never fills the radio's digit drums. |
+| 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
+| 5 | Plotting table | **M** raises your reference map without moving you. For measurements, work at the table (**T**): click a start and end point to draw a line. Select the line or click **RECORD GRID** to write its bearing, distance and endpoint grid on the handboard. **NEW LINE** starts another; right-click a line erases it. Plotting never fills the radio's digit drums. |
 | 6 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
-| 7 | Radio rack | Turn the real type wheel, pull the generator lever and let the valves warm. Use the large coarse tuning handwheel, then the separate fine wheel to reach a flight channel. Read the frequency above the wheels; the signal needle and callsign identify contact. |
-| 8 | Radio | Turn the six grid digit wheels to enter your target. The paired heading wheels provide 10° / 1° adjustment. Set the smoke lever, then key the physical handset. Neither plotting nor attaching a reference card fills these controls. |
-| 9 | Radio | Check the pilot's readback against your entered grid and notes; press **CORRECT** or **SAY AGAIN**. During run-in use the **CLEARED HOT** or **ABORT** lever. Return to that flight's channel if you switched nets. |
+| 7 | Receiver cabinet | **U** brings the tuning cabinet into view. Pull **MAIN POWER** and let the valves warm; it supplies the receivers together. Turn the type wheel, then the coarse and fine tuning wheels to reach a flight channel. The frequency, signal needle and callsign identify contact. |
+| 8 | Transmission desk | **R** brings the operating desk into view. Turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the physical handset to send these settings. Neither plotting nor attaching a reference card fills the controls. |
+| 9 | Transmission desk | Check the pilot's readback against your entered grid and notes. **READBACK CORRECT** accepts the readback; **SAY AGAIN** requests another. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
 | 10 | Optics | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
 
 With the rangefinder carried, **P** places its tripod on clear floor in front
@@ -52,12 +52,13 @@ the carry handle or press **P** nearby to pick it up and move it. Furniture
 blocks placement; step into a clear aisle first.
 
 The large wind instruments are high on the west wall near the roof. Click a
-dial to record it. Smoke is optional: the east-wall
-projector fires at the plotted grid, and the mark drifts with the wind. A
-pilot told to use smoke attacks the mark, wherever it has moved.
+dial to record it. Keep the receiver volume audible to hear the flight.
+Opening squelch lets background radio hiss through; it does not tune a channel.
 
 Every transmission helps the enemy locate the tower. Too many and the
 mortars find you. Friendly troops show yellow ground panels.
+The wall clock shows time of day. Each mission also has a time limit, so
+observe, plot and make the call before the opportunity expires.
 
 ## Controls
 
@@ -67,19 +68,21 @@ mortars find you. Friendly troops show yellow ground panels.
 | Right drag | Look around; never captures the pointer |
 | Left click | Operate the pointed control or record a reading |
 | Right click | Erase a handboard observation or map line |
-| B / BINOCULARS | Equip or stow the binocular prop |
+| B / BINOCULARS | Look through binoculars; press again to stow |
 | F / RANGEFINDER | Equip or stow the rangefinder; pick it up when nearby |
 | V / LOOK THROUGH | Look through or lower the equipped optic |
 | P / PLACE / PICK UP | Deploy the carried rangefinder on its tripod, or pick it up nearby |
 | Esc | Pause; when typing, first release the text field |
 | C / COMPASS | Raise or lower your handheld compass; click its face to record |
 | Tab / HANDBOARD | Raise or lower the readable handboard |
-| M / MAP | Look over the actual plotting table; repeat to return |
-| R | Look at the actual radio rack |
+| M / MAP | Raise or lower the handheld reference map; it has no plotting controls |
+| T | Look over the interactive plotting table; repeat to return |
+| R | Look at the transmission desk |
+| U | Look at the receiver tuning cabinet |
 | Rangefinder: wheel rim drag / scroll | Turn the physical coarse or fine range wheel |
 | Tripod: separate pan/elevation wheels | Coarse and fine angular adjustment |
 | Optics: right drag / wheel / click | Aim, adjust range drum (Shift for fine), record reading |
-| Map: two left clicks | Draw a line between arbitrary start and end locations |
+| Plotting table: two left clicks | Draw a line between arbitrary start and end locations |
 | Radio: type wheel | Choose VHF, UHF, FM1, FM2 or HF |
 | Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
 | Radio: six digit wheels | Enter the operating grid independently of map notes |
@@ -95,7 +98,9 @@ They are fictional analog counterparts, with simplified operation:
 | FM1, FM2 | Two ARC-201 / FM sets | 30.000–87.975 |
 | HF | ARC-220 / USB, LSB, AM | 2.000–29.999 |
 
-Each set keeps its own frequency, power, mode, volume and squelch. The printed
+Each set keeps its own frequency, mode, volume and squelch. **MAIN POWER**
+starts the station and powers the receivers; there is no second power switch
+to operate during the normal procedure. The printed
 AIR orders identify the assigned channels for each available flight; other bands are available
 to tune, but this prototype does not simulate a complete traffic network.
 
@@ -117,7 +122,7 @@ scripts/main.gd          Builds the world, routes input between views
 scripts/world_surface.gd Projects cursor rays into controls on physical objects
 scripts/mechanical_radio.gd  Animates and operates authored radio mechanisms
 scripts/ranging_tool.gd  Portable optics, tripod deployment and coarse/fine wheels
-scripts/player.gd        First-person body and binoculars
+scripts/player.gd        First-person body and carried reference tools
 scripts/tower.gd         The tower room and its stations
 scripts/valley.gd        Ground, landmarks, units, strike effects
 scripts/art/            Imported-model placement, materials and effects
@@ -126,7 +131,7 @@ assets/textures/        Original PBR atlas, instrument and paper textures
 assets/audio/           Original generated WAV effects and loops
 art_source/             Editable Blender gallery (excluded from game exports)
 scripts/audio/          Soundscape and spatial effects
-scripts/ui/              Scope, map, radio, teleprinter and menu views
+scripts/ui/              Paper maps, field notes, optical engravings and menus
 data/missions.json       Missions: orders, targets, friendlies, wind, flights
 data/aircraft.json       Flights: arrival time, weapon, blast, accuracy
 data/valley.json         Landmarks, roads and the river

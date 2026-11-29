@@ -11,6 +11,8 @@ const MAP_AREA := Rect2(388, 148, 800, 604)
 const MAP_BOUNDS := Rect2(E_MIN, N_MIN, E_MAX - E_MIN, N_MAX - N_MIN)
 const CARD_RECT := Rect2(34, 348, 308, 348)
 
+## Set before adding to the tree for a held geographic reference with no tools.
+var reference_only := false
 var lines: Array[Dictionary] = []
 var selected_line := -1
 var bearing := 0.0 # Compatibility for external scene tools.
@@ -29,12 +31,14 @@ var _message := "Click a start point, then an end point."
 
 func _ready() -> void:
 	super._ready()
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if reference_only else Control.MOUSE_FILTER_STOP
 	Game.mission_started.connect(func(_index: int) -> void: clear_lines())
 
 
 func _build() -> void:
 	design_size = PANEL
+	if reference_only:
+		return
 	plot_button = make_button("RECORD GRID", Rect2(390, 796, 240, 54), _commit, Color("66583b"))
 	plot_button.name = "PlotButton"
 	plot_button.add_theme_font_size_override("font_size", 24)
@@ -66,6 +70,8 @@ func opened() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if reference_only:
+		return
 	if event is InputEventMouse:
 		var surface_event: InputEventMouse = event.duplicate()
 		surface_event.position = get_global_transform_with_canvas() * event.position
@@ -74,6 +80,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func handle_mouse(event: InputEvent) -> void:
+	if reference_only:
+		return
 	if event is InputEventMouseMotion:
 		_hover = _snap_point(_from_map(panel_point(event.position)))
 	elif event is InputEventMouseButton and event.pressed:
@@ -100,6 +108,8 @@ func handle_mouse(event: InputEvent) -> void:
 
 
 func _chart_click(point: Vector2) -> void:
+	if reference_only:
+		return
 	var en := _snap_point(_from_map(point))
 	if _drawing:
 		if en.distance_to(_start) < 10.0:
@@ -126,6 +136,8 @@ func _chart_click(point: Vector2) -> void:
 
 
 func _begin_new_line() -> void:
+	if reference_only:
+		return
 	_drawing = false
 	_force_new = true
 	_message = "New line: click its start, then its end."
@@ -145,6 +157,8 @@ func clear_lines() -> void:
 
 
 func _record_selected() -> void:
+	if reference_only:
+		return
 	if selected_line < 0 or selected_line >= lines.size():
 		return
 	var line: Dictionary = lines[selected_line]
@@ -159,6 +173,8 @@ func _commit() -> void:
 
 
 func _move_card() -> void:
+	if reference_only:
+		return
 	if Game.card_mount == "map":
 		Game.take_data_card()
 	elif Game.card_carried:
@@ -189,6 +205,9 @@ func _plot() -> Vector2:
 func _process(_delta: float) -> void:
 	if not visible:
 		return
+	if reference_only:
+		queue_redraw()
+		return
 	plot_button.disabled = selected_line < 0 or _drawing or _force_new
 	cancel_button.visible = _drawing or _force_new
 	card_button.disabled = Game.card_mount != "map" and not Game.card_carried
@@ -197,11 +216,17 @@ func _process(_delta: float) -> void:
 
 
 func _map_scale() -> float:
-	return minf(MAP_AREA.size.x / MAP_BOUNDS.size.x, MAP_AREA.size.y / MAP_BOUNDS.size.y)
+	var area := _map_area()
+	return minf(area.size.x / MAP_BOUNDS.size.x, area.size.y / MAP_BOUNDS.size.y)
+
+
+func _map_area() -> Rect2:
+	return Rect2(80, 132, 1080, 680) if reference_only else MAP_AREA
 
 
 func _map_origin() -> Vector2:
-	return MAP_AREA.position + (MAP_AREA.size - MAP_BOUNDS.size * _map_scale()) * 0.5
+	var area := _map_area()
+	return area.position + (area.size - MAP_BOUNDS.size * _map_scale()) * 0.5
 
 
 func _chart_rect() -> Rect2:
@@ -247,6 +272,12 @@ func _draw() -> void:
 		return
 	begin_panel(false)
 	paper(Rect2(Vector2.ZERO, PANEL))
+	if reference_only:
+		legend("RIVER SECTOR", Vector2(80, 65), 40, INK)
+		legend("100 METRE GRID", Vector2(80, 104), 26, INK)
+		_draw_map_grid()
+		_draw_landmarks()
+		return
 	legend("RIVER SECTOR / FIELD PLOTTING MAP", Vector2(34, 53), 36, INK)
 	legend("CLICK START, CLICK END  /  SELECT A LINE TO WRITE ITS READING", Vector2(36, 90), 22, INK)
 	draw_line(Vector2(34, 108), Vector2(1200, 108), INK, 2)
@@ -261,18 +292,19 @@ func _draw() -> void:
 
 func _draw_map_grid() -> void:
 	var chart := _chart_rect()
+	var grid_font := 32 if reference_only else 24
 	draw_rect(chart, Color(0.95, 0.92, 0.78, 0.22))
 	draw_rect(chart, INK, false, 1.5)
 	for e in range(-1500, 1501, 100):
 		var major := e % 500 == 0
 		draw_line(_to_map(Vector2(e, N_MIN)), _to_map(Vector2(e, N_MAX)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			centered("%03d" % int((e - Game.GRID_ORIGIN.x) / 10), _to_map(Vector2(e, N_MIN)) + Vector2(-25, 29), 50, 24, INK)
+			centered("%03d" % int((e - Game.GRID_ORIGIN.x) / 10), _to_map(Vector2(e, N_MIN)) + Vector2(-34 if reference_only else -25, 37 if reference_only else 29), 68 if reference_only else 50, grid_font, INK)
 	for n in range(0, 2501, 100):
 		var major := n % 500 == 0
 		draw_line(_to_map(Vector2(E_MIN, n)), _to_map(Vector2(E_MAX, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			legend("%03d" % int((n - Game.GRID_ORIGIN.y) / 10), _to_map(Vector2(E_MIN, n)) + Vector2(7, -6), 24, INK)
+			legend("%03d" % int((n - Game.GRID_ORIGIN.y) / 10), _to_map(Vector2(E_MIN, n)) + Vector2(7, -6), grid_font, INK)
 	for index in 5:
 		var contour := PackedVector2Array()
 		for point in 26:
@@ -286,16 +318,18 @@ func _draw_map_grid() -> void:
 
 
 func _draw_landmarks() -> void:
+	var landmark_font := 30 if reference_only else 22
 	for landmark: Dictionary in Game.landmarks:
 		var point := _to_map(Vector2(float(landmark.x), float(landmark.n)))
 		draw_rect(Rect2(point - Vector2(4, 4), Vector2(8, 8)), INK)
-		legend(str(landmark.name), point + Vector2(9, -7), 22, INK)
+		legend(str(landmark.name), point + Vector2(9, -7), landmark_font, INK)
 	var tower := _to_map(Vector2.ZERO)
 	draw_circle(tower, 7, RED)
-	legend("TOWER 09", tower + Vector2(12, 25), 24, RED)
-	legend("N", Vector2(1110, 137), 24, INK)
-	draw_line(Vector2(1151, 141), Vector2(1151, 119), INK, 2)
-	draw_colored_polygon(PackedVector2Array([Vector2(1151, 112), Vector2(1145, 124), Vector2(1157, 124)]), INK)
+	legend("TOWER 09", tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
+	var north := Vector2(1120, 94) if reference_only else Vector2(1151, 137)
+	legend("N", north - Vector2(41, 0), 32 if reference_only else 24, INK)
+	draw_line(north + Vector2(0, 4), north - Vector2(0, 18), INK, 2)
+	draw_colored_polygon(PackedVector2Array([north - Vector2(0, 25), north + Vector2(-6, -13), north + Vector2(6, -13)]), INK)
 
 
 func _draw_lines() -> void:

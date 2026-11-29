@@ -16,11 +16,9 @@ var _plane: Node3D
 var _plane_dir := Vector3.ZERO
 var _plane_time := 0.0
 var _plane_total := 0.0
-var _scenery_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	_scenery_rng.seed = 9
 	_build_ground()
 	_build_landmarks()
 	# Scenery never moves; units, aircraft and strike effects stay separate.
@@ -110,22 +108,11 @@ func _build_ground() -> void:
 	ground_material.roughness = 1.0
 	terrain.material_override = ground_material
 	add_child(terrain)
-	# Faceted overlapping ridges close the valley, well beyond all targets.
-	for layer in 2:
-		for i in 9:
-			var hill := MeshInstance3D.new()
-			hill.name = "Ridge_%d_%d" % [layer, i]
-			var sphere := SphereMesh.new()
-			sphere.radius = 1.0
-			sphere.height = 2.0
-			sphere.radial_segments = 12
-			sphere.rings = 5
-			hill.mesh = sphere
-			var tint := Color(0.31, 0.37, 0.31) if layer == 0 else Color(0.36, 0.42, 0.39)
-			hill.material_override = ValleyAssets.material(tint)
-			hill.scale = Vector3(_scenery_rng.randf_range(600, 1050), _scenery_rng.randf_range(100, 250) + layer * 90, _scenery_rng.randf_range(420, 720))
-			hill.position = Game.world_of(Vector2(-3900.0 + i * 950.0, 3650.0 + layer * 850.0 + _scenery_rng.randf_range(-150, 150)), -40)
-			add_child(hill)
+	# Finished Blender-authored folded terrain is beyond every mission target.
+	var ridge := ImportedAssets.make("valley_ridge")
+	ridge.name = "AuthoredOuterValleyRidge"
+	ridge.position = Game.world_of(Vector2(0, 3400))
+	add_child(ridge)
 
 
 func _terrain_color(at: Vector2) -> Color:
@@ -190,6 +177,14 @@ func _build_landmarks() -> void:
 			node = ValleyAssets.landmark(str(lm.type))
 		node.position = Game.world_of(en)
 		landmarks.add_child(node)
+	# Authored oak gates and mossy boundary stones add foreground parallax.
+	# Their 1.7m height at230/370m cannot hide distant mission targets.
+	for side: float in [-1.0, 1.0]:
+		for north: float in [230.0, 370.0]:
+			var gate := ImportedAssets.make("field_gate")
+			gate.position = Game.world_of(Vector2(side * 10.0, north))
+			gate.rotation.y = PI * 0.5
+			landmarks.add_child(gate)
 
 
 # --- Units -----------------------------------------------------------------

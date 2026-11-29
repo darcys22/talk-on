@@ -27,15 +27,22 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 3. Copy the compass bearing and rangefinder distance to the handboard.
 4. Read the air (wind vane, anemometer, light).
 5. Read the available flight channels on the wall orders.
-6. Measure a start-to-end line on the map and record its readings. Optionally
+6. Read the held reference map without moving. Measure a start-to-end line
+   at the plotting table and record its readings. Optionally
    print a reference card at the separate card table and pin it to equipment.
-7. Turn the radio type cog and tune the desired flight's working channel.
-   Enter the grid, heading and mark directly on the radio; a card is optional.
-8. Check the readback.
-9. Mark and clear, or abort.
+7. Switch on MAIN POWER, turn the receiver type cog and tune the desired
+   flight's working channel. Enter grid and heading at the separate
+   transmission desk; a card is optional.
+8. Check the readback. READBACK CORRECT acknowledges the target instructions;
+   it does not authorize weapon release.
+9. During the run-in, CLEARED HOT authorizes release. ABORT remains available
+   until weapons are released. There is no second confirmation after clearance.
 10. Assess and correct.
 
 ## Three clocks
+
+The physical wall clock shows time of day. Missions retain their configured
+time limits alongside the pressures below.
 
 - **Ground clock**: the unit that asked for help is losing ground.
 - **Fuel clock**: a flight can only hold for so long.
@@ -46,15 +53,15 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 | Design element | In the prototype | Still to build |
 | --- | --- | --- |
 | Tower room | 9×8m imported room, tall windows, larger wall typewriters/text, live world controls | Further mechanical animation and environmental detail |
-| Binoculars | Hold B; right mouse remains look/erase | Sway, focus |
+| Binoculars | B looks through the binoculars; B again stows them; right drag aims | Sway, focus |
 | Portable optics | Authored binocular/rangefinder props, engraved optical reticles, handheld or deploy/pickup tripod, separate coarse/fine mechanisms | More optical distortion and weather effects |
-| Compass and handboard | Handheld compass only; visible notes beside equipment, click-to-record history, right-click erase, pencil text | Hands/pencil animation and richer handwriting |
-| Map table | Arbitrary two-point lines with bearing/metres, endpoint grid copied to notes, optional pinned reference | Multiple sheets, grease-pencil colors, wipe |
+| Compass and handboard | Handheld compass only; nearly blank paper with one heading, flowing recorded readings, right-click erase and free writing | Hands/pencil animation and richer handwriting |
+| Maps | M raises a held geographic reference without moving; T focuses the plotting table, with two-point measurements and endpoint grid copied to notes | Multiple sheets, grease-pencil colors, wipe |
 | Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
-| Radio | Authored moving wheels/levers, coarse/fine tuning and heading, six manual digit drums, five sets, live mechanical readouts, tuned channel selects flight | Ground-net conversations, antenna/fuse faults, jamming |
+| Radio | Separate receiver cabinet (U) and transmission desk (R); MAIN POWER starts receivers, authored coarse/fine wheels, six manual grid drums, tuned channel selects flight, separate readback and release controls | Ground-net conversations, antenna/fuse faults, jamming |
 | Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
-| Smoke | Red smoke that drifts with wind | Colours, flares at dusk |
+| Target marking | Grid-based strikes; no smoke projector in the room | Ground-laid smoke, colours and flares |
 | Exposure | Mortar near-misses, tower knocked out | Cracked glass, cut phone line, antenna knocked off line |
 | Missions | Three, data-driven | Twelve-mission campaign, tool unlocks, endless mode |
 | Feedback | Wind/generator/static loops, spatial aircraft and bombs, printer/switch effects, live wall radio log | Recorded pilot voice fragments |
@@ -77,6 +84,6 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 - Add operator hand animations around the existing moving prop controls.
 - Add a guided first strike and test the workflow with new players.
 - Add pilot voice fragments over the existing radio/static soundscape.
-- Let the player give corrections from the smoke mark.
+- Add ground marking and corrections after the basic grid procedure.
 - Add the field telephone, signal lamp and tasking board as stations.
 - Move key bindings into the Input Map so they can be rebound.

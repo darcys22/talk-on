@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://8geoosueoj6l"
-path="res://.godot/imported/smoke_projector.glb-41a5b535455ffeac54ac9129103b5778.scn"
+uid="uid://qsdckq411wqk"
+path="res://.godot/imported/reference_map.glb-df62c55d711933e4a1eb63d7fb47f948.scn"
 
 [deps]
 
-source_file="res://assets/models/smoke_projector.glb"
-dest_files=["res://.godot/imported/smoke_projector.glb-41a5b535455ffeac54ac9129103b5778.scn"]
+source_file="res://assets/models/reference_map.glb"
+dest_files=["res://.godot/imported/reference_map.glb-df62c55d711933e4a1eb63d7fb47f948.scn"]
 
 [params]
 

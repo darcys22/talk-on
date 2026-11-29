@@ -4,29 +4,31 @@ extends Node3D
 ## only the small instrument inscriptions are generated as Label3D text.
 
 const SET_IDS := ["VHF", "UHF", "FM1", "FM2", "HF"]
+const DESK_CONTROLS := ["HeadingCoarseWheel", "HeadingFineWheel", "Handset", "TransmitButton", "ConfirmButton", "RepeatButton", "ClearLever", "AbortLever", "CardClip"]
 const CONTROL_DEFS := {
 	"TypeWheel": ["wheel", 0.13, "Turn receiver type"],
 	"CoarseTuneWheel": ["wheel", 0.23, "Turn coarse frequency wheel"],
 	"FineTuneWheel": ["wheel", 0.12, "Turn fine frequency wheel"],
-	"GeneratorLever": ["lever", 0.075, "Move generator lever"],
-	"VolumeWheel": ["wheel", 0.075, "Turn volume wheel"],
+	"GeneratorLever": ["lever", 0.085, "MAIN POWER — power the station and warm its valves"],
+	"VolumeWheel": ["wheel", 0.075, "Receiver volume — turn above zero to hear pilots"],
 	"ModeWheel": ["wheel", 0.075, "Turn modulation wheel"],
-	"HeadingCoarseWheel": ["wheel", 0.115, "Turn coarse attack heading"],
-	"HeadingFineWheel": ["wheel", 0.075, "Turn fine attack heading"],
-	"MarkLever": ["lever", 0.065, "Set smoke mark"],
-	"Handset": ["button", 0.12, "Key handset / transmit"],
-	"ConfirmButton": ["button", 0.07, "Confirm pilot readback"],
-	"RepeatButton": ["button", 0.07, "Ask pilot to say again"],
-	"ClearLever": ["lever", 0.075, "Transmit cleared hot"],
-	"AbortLever": ["lever", 0.075, "Transmit abort"],
+	"HeadingCoarseWheel": ["wheel", 0.145, "Attack heading — coarse 10 degree steps"],
+	"HeadingFineWheel": ["wheel", 0.105, "Attack heading — fine 1 degree steps"],
+	"Handset": ["button", 0.14, "TRANSMIT — send the entered grid and attack heading"],
+	"TransmitButton": ["button", 0.115, "TRANSMIT — send the entered grid and attack heading"],
+	"ConfirmButton": ["button", 0.10, "READBACK CORRECT — acknowledge matching instructions; weapons are not yet cleared"],
+	"RepeatButton": ["button", 0.10, "SAY AGAIN — request another pilot readback"],
+	"ClearLever": ["lever", 0.10, "CLEARED HOT — authorize weapons release during this run-in"],
+	"AbortLever": ["lever", 0.10, "ABORT — stop the attack before weapons release"],
 	"CardClip": ["button", 0.055, "Pin or take optional reference card"],
 }
 const OPTIONAL_CONTROLS := {
-	"SetPowerLever": ["lever", 0.055, "Switch selected receiver power"],
-	"SquelchLever": ["lever", 0.055, "Switch squelch"],
+	"SquelchLever": ["lever", 0.055, "Squelch — suppress background hiss, or open to hear it"],
 }
 
 var model: Node3D
+var transmission_model: Node3D
+var models: Array[Node3D] = []
 var controls: Dictionary = {}
 var binding_errors: PackedStringArray = []
 var readouts: Dictionary = {}
@@ -45,72 +47,83 @@ var _drag_center := Vector2.ZERO
 var _last_angle := 0.0
 
 
-func setup(authored_model: Node3D) -> void:
+func setup(authored_model: Node3D, authored_transmission_desk: Node3D = null) -> void:
 	model = authored_model
+	transmission_model = authored_transmission_desk
+	models.assign([model])
+	if transmission_model != null:
+		models.append(transmission_model)
 	controls.clear()
 	binding_errors.clear()
 	for id: String in CONTROL_DEFS:
-		_bind_control(id, CONTROL_DEFS[id], true)
+		_bind_control(id, CONTROL_DEFS[id], id != "TransmitButton" or transmission_model != null)
 	for id: String in OPTIONAL_CONTROLS:
 		_bind_control(id, OPTIONAL_CONTROLS[id], false)
 	for index in 6:
-		_bind_control("GridDigitWheel%d" % (index + 1), ["wheel", 0.042, "Turn grid digit %d" % (index + 1)], true)
+		_bind_control("GridDigitWheel%d" % (index + 1), ["wheel", 0.09 if transmission_model != null else 0.042, "Target grid — turn digit %d" % (index + 1)], true)
 	_needle = model.find_child("SignalNeedle", true, false) as Node3D
 	if _needle != null:
 		_rest["SignalNeedle"] = _needle.transform
-	_reference_card = model.find_child("ClippedStrikeCard", true, false) as Node3D
+	_reference_card = _desk_root().find_child("ClippedStrikeCard", true, false) as Node3D
 	_add_readout("frequency", ["FrequencyReadoutAnchor", "CoarseTuneWheelReadout"], 64, 0.0010, 950)
 	_add_readout("fine", ["FineTuneWheelReadout"], 30, 0.00085, 470)
 	_add_readout("type", ["TypeWheelReadout"], 42, 0.00090, 560)
 	_add_readout("generator", ["GeneratorLeverReadout"], 30, 0.00080, 650)
 	_add_readout("volume", ["VolumeWheelReadout"], 30, 0.00080, 450)
 	_add_readout("mode", ["ModeWheelReadout"], 30, 0.00080, 450)
-	_add_readout("heading", ["HeadingCoarseWheelReadout"], 44, 0.00090, 500)
-	_add_readout("heading_fine", ["HeadingFineWheelReadout"], 26, 0.00080, 480)
-	_add_readout("mark", ["MarkLeverReadout"], 28, 0.00080, 500)
-	_add_readout("contact", ["ContactReadoutAnchor", "HandsetReadout"], 35, 0.00080, 1050)
-	_add_readout("status", ["StatusReadoutAnchor"], 27, 0.00080, 1200)
-	_add_readout("card_clip", ["CardClipReadout"], 24, 0.00080, 600)
-	_add_readout("reference", ["ReferenceCardTextAnchor"], 27, 0.00065, 450, Color("252a22"), true)
-	_add_readout("set_power", ["SetPowerLeverReadout"], 24, 0.00080, 450)
+	_add_readout("heading", ["HeadingReadoutAnchor", "HeadingReadout", "HeadingCoarseWheelReadout"], 72 if transmission_model != null else 44, 0.0010 if transmission_model != null else 0.00090, 500, Color("ead5a1"), false, _desk_root())
+	_add_readout("heading_fine", ["HeadingFineWheelReadout"], 30, 0.00080, 480, Color("ead5a1"), false, _desk_root())
+	_add_readout("contact", ["ContactReadoutAnchor", "HandsetReadout"], 35, 0.00080, 1050, Color("ead5a1"), false, model)
+	_add_readout("status", ["StatusReadoutAnchor"], 27, 0.00080, 1200, Color("ead5a1"), false, model)
+	_add_readout("desk_contact", ["TransmissionReadoutAnchor"], 56, 0.0010, 940, Color("ead5a1"), false, _desk_root())
+	_add_readout("desk_status", ["TransmissionStatusReadoutAnchor"], 32, 0.0009, 1040, Color("ead5a1"), false, _desk_root())
+	_add_readout("desk_channel", ["TransmissionChannelReadoutAnchor"], 44, 0.0010, 1000, Color("ead5a1"), false, _desk_root())
+	_add_readout("card_clip", ["CardClipReadout"], 26, 0.00080, 600, Color("ead5a1"), false, _desk_root())
+	_add_readout("reference", ["ReferenceCardTextAnchor"], 27, 0.00065, 450, Color("252a22"), true, _desk_root())
 	_add_readout("squelch", ["SquelchLeverReadout"], 24, 0.00080, 450)
 	for index in 6:
-		_add_readout("digit%d" % index, ["GridDigitWheel%dReadout" % (index + 1)], 48, 0.00095, 100)
+		_add_readout("digit%d" % index, ["GridDigitWheel%dReadout" % (index + 1)], 80 if transmission_model != null else 48, 0.0011 if transmission_model != null else 0.00095, 100, Color("ead5a1"), false, _desk_root())
 	var frequency_anchor := _find_first(["FrequencyReadoutAnchor", "CoarseTuneWheelReadout"])
 	if frequency_anchor != null:
 		controls["ReadFrequency"] = {"pivot": frequency_anchor, "hit": frequency_anchor,
-			"kind": "reading", "radius": 0.1, "rect": Vector2(0.32, 0.055), "prompt": "Write tuned frequency on handboard"}
+			"owner": model, "kind": "reading", "radius": 0.1, "rect": Vector2(0.32, 0.055), "prompt": "Write tuned frequency on handboard"}
 	_refresh_readouts()
 	_update_poses(1.0)
 
 
 func _bind_control(id: String, definition: Array, required: bool) -> void:
-	var pivot := model.find_child(id, true, false) as Node3D
+	var owner := _desk_root() if id in DESK_CONTROLS or id.begins_with("GridDigitWheel") else model
+	var pivot := owner.find_child(id, true, false) as Node3D
 	if pivot == null:
 		if required:
 			binding_errors.append("Missing authored radio pivot: " + id)
 		return
-	var marker := model.find_child(id + "Hit", true, false) as Node3D
+	var marker := owner.find_child(id + "Hit", true, false) as Node3D
 	if marker == null:
 		marker = pivot
-	controls[id] = {"pivot": pivot, "hit": marker, "kind": definition[0],
+	controls[id] = {"pivot": pivot, "hit": marker, "owner": owner, "kind": definition[0],
 		"radius": float(definition[1]), "prompt": str(definition[2])}
 	_rest[id] = pivot.transform
 	_wheel_angles[id] = 0.0
 	_pose_angles[id] = 0.0
 
 
-func _find_first(names: Array) -> Node3D:
+func _desk_root() -> Node3D:
+	return transmission_model if transmission_model != null else model
+
+
+func _find_first(names: Array, owner: Node3D = null) -> Node3D:
 	for node_name: String in names:
-		var node := model.find_child(node_name, true, false) as Node3D
-		if node != null:
-			return node
+		for root: Node3D in ([owner] if owner != null else models):
+			var node := root.find_child(node_name, true, false) as Node3D
+			if node != null:
+				return node
 	return null
 
 
 func _add_readout(key: String, names: Array, font_size: int, pixel_size: float,
-		width: float, color: Color = Color("ead5a1"), shaded: bool = false) -> void:
-	var anchor := _find_first(names)
+		width: float, color: Color = Color("ead5a1"), shaded: bool = false, owner: Node3D = null) -> void:
+	var anchor := _find_first(names, owner)
 	if anchor == null:
 		return
 	var label := Label3D.new()
@@ -124,26 +137,28 @@ func _add_readout(key: String, names: Array, font_size: int, pixel_size: float,
 	label.shaded = shaded
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if key == "reference":
+		label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	anchor.add_child(label)
 	readouts[key] = label
 
 
 func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:
-	if model == null or not model.is_visible_in_tree():
+	if model == null:
 		return {}
 	var origin := camera.project_ray_origin(pointer)
 	var direction := camera.project_ray_normal(pointer).normalized()
-	var front := model.global_basis.z.normalized()
-	if direction.dot(front) >= -0.001:
-		return {}
-	var scale := model.global_basis.get_scale().abs()
-	var maximum_scale := maxf(scale.x, maxf(scale.y, scale.z))
 	var best: Dictionary = {}
 	for id: String in controls:
 		if allow_outside and _drag_control != "" and id != _drag_control:
 			continue
 		var control: Dictionary = controls[id]
+		var owner: Node3D = control.owner
+		if not owner.is_visible_in_tree() or direction.dot(owner.global_basis.z.normalized()) >= -0.001:
+			continue
+		var scale := owner.global_basis.get_scale().abs()
+		var maximum_scale := maxf(scale.x, maxf(scale.y, scale.z))
 		var marker: Node3D = control.hit
 		var center := marker.global_position
 		var to_center := center - origin
@@ -207,7 +222,7 @@ func handle_pointer(event: InputEvent, hit: Dictionary) -> void:
 			return
 		if _drag_angular:
 			var angle := (motion.position - _drag_center).angle()
-			_drag_remainder += wrapf(angle - _last_angle, -PI, PI) / (TAU / 30.0)
+			_drag_remainder += wrapf(angle - _last_angle, -PI, PI) / _angular_detent_size(_drag_control)
 			_last_angle = angle
 		else:
 			var pixels := 22.0 if _drag_control.begins_with("GridDigit") else (28.0 if _drag_control == "TypeWheel" else 12.0)
@@ -240,6 +255,19 @@ func _definition() -> Dictionary:
 	return Game.radio.sets[Game.radio.active_set]
 
 
+func _angular_detent_size(id: String) -> float:
+	if id == "TypeWheel": return TAU / 5.0
+	if id == "ModeWheel": return TAU / float((_definition().modes as Array).size())
+	if id.begins_with("GridDigitWheel"): return TAU / 10.0
+	if id == "VolumeWheel": return 4.6 * 0.05
+	return TAU / 30.0
+
+
+func _ensure_receiver_powered(id: String) -> void:
+	if not bool(Game.radio.sets[id].power):
+		Game.radio.toggle_set_power(id)
+
+
 func _step(id: String, detents: int) -> void:
 	if detents == 0:
 		return
@@ -247,6 +275,7 @@ func _step(id: String, detents: int) -> void:
 	match id:
 		"TypeWheel":
 			radio.select_set(SET_IDS[posmod(SET_IDS.find(radio.active_set) + detents, SET_IDS.size())])
+			_ensure_receiver_powered(radio.active_set)
 		"CoarseTuneWheel":
 			radio.tune(detents * (0.1 if radio.active_set == "HF" else 1.0))
 		"FineTuneWheel":
@@ -274,11 +303,13 @@ func _step(id: String, detents: int) -> void:
 
 func _activate(id: String) -> void:
 	match id:
-		"GeneratorLever": Game.radio.toggle_generator()
-		"SetPowerLever": Game.radio.toggle_set_power()
+		"GeneratorLever":
+			if not Game.radio.generator_on:
+				for id_to_power: String in SET_IDS:
+					_ensure_receiver_powered(id_to_power)
+			Game.radio.toggle_generator()
 		"SquelchLever": Game.radio.toggle_squelch()
-		"MarkLever": Game.toggle_mark()
-		"Handset": Game.radio.transmit_card()
+		"Handset", "TransmitButton": Game.radio.transmit_card()
 		"ConfirmButton": Game.radio.confirm_readback()
 		"RepeatButton": Game.radio.say_again()
 		"ClearLever": Game.radio.clear_hot()
@@ -324,9 +355,7 @@ func _update_poses(delta: float) -> void:
 			"ModeWheel": target = -(_definition().modes as Array).find(str(definition.mode)) * TAU / float((_definition().modes as Array).size())
 			"VolumeWheel": target = lerpf(2.3, -2.3, Game.radio.volume)
 			"GeneratorLever": target = -0.65 if Game.radio.generator_on else 0.65
-			"SetPowerLever": target = -0.5 if bool(definition.power) else 0.5
 			"SquelchLever": target = -0.5 if bool(definition.squelch) else 0.5
-			"MarkLever": target = -0.5 if bool(Game.card.mark) else 0.5
 			"ClearLever": target = -0.65 if Game.radio.cleared else (0.65 if pressed else 0)
 			"AbortLever": target = -0.65 if pressed else 0
 		if id.begins_with("GridDigitWheel"):
@@ -335,7 +364,7 @@ func _update_poses(delta: float) -> void:
 		_pose_angles[id] = lerp_angle(float(_pose_angles.get(id, 0)), target, minf(delta * 22, 1))
 		pivot.transform = _rest[id]
 		pivot.rotate_object_local(axis, float(_pose_angles[id]))
-		if str(controls[id].kind) == "button" and (pressed or (id == "Handset" and Game.radio.phase == Radio.Phase.SENDING)):
+		if str(controls[id].kind) == "button" and (pressed or (id in ["Handset", "TransmitButton"] and Game.radio.phase == Radio.Phase.SENDING)):
 			pivot.translate_object_local(Vector3(0, 0, -0.014))
 	if _needle != null:
 		_needle.transform = _rest["SignalNeedle"]
@@ -353,19 +382,20 @@ func _refresh_readouts() -> void:
 	_text("frequency", "%07.3f MHz" % radio.freq)
 	_text("fine", "FINE %.0f kHz" % (float(definition.step) * 1000))
 	_text("type", "%s / %s" % [radio.active_set, definition.mode])
-	_text("generator", "GENERATOR OFF" if not radio.generator_on else ("VALVES READY" if radio.is_ready() else "WARMING %02d%%" % int(radio.warm * 100)))
+	_text("generator", "MAIN POWER OFF" if not radio.generator_on else ("STATION READY" if radio.is_ready() else "WARMING %02d%%" % int(radio.warm * 100)))
 	_text("volume", "VOL %d%%" % int(round(radio.volume * 100)))
 	_text("mode", str(definition.mode))
 	_text("heading", "%03d°" % int(Game.card.heading))
 	_text("heading_fine", "FINE 1°")
-	_text("mark", "RED SMOKE" if Game.card.mark else "NO MARK")
-	_text("set_power", "SET ON" if definition.power else "SET OFF")
-	_text("squelch", "SQUELCH" if definition.squelch else "OPEN")
+	_text("squelch", "SQUELCH ON" if definition.squelch else "SQUELCH OPEN")
 	var digits := _grid_digits()
 	for index in 6:
 		_text("digit%d" % index, digits.substr(index, 1) if Game.is_valid_grid(str(Game.card.get("grid", ""))) else "-")
 	var contact := radio.contact_data()
 	var message := "NO AIR CONTACT"
+	if not radio.generator_on: message = "MAIN POWER OFF"
+	elif not radio.is_ready(): message = "VALVES WARMING"
+	elif radio.volume <= 0.01: message = "RECEIVER VOLUME MUTED"
 	if not contact.is_empty():
 		message = str(contact.callsign).to_upper() + " / " + str(contact.name).to_upper()
 	match radio.phase:
@@ -375,7 +405,10 @@ func _refresh_readouts() -> void:
 		Radio.Phase.INBOUND: message = "%s INBOUND / %d SEC" % [radio.callsign(), int(ceil(radio.timer))]
 		Radio.Phase.RUN_IN: message = "%s / RUNNING IN %d\n%s" % [radio.callsign(), int(ceil(radio.timer)), "CLEARED HOT" if radio.cleared else "REQUEST CLEARANCE"]
 	_text("contact", message)
+	_text("desk_contact", message)
 	_text("status", radio.status)
+	_text("desk_status", radio.status)
+	_text("desk_channel", "%s %.3f / %s" % [radio.active_set, radio.freq, definition.mode])
 	_text("card_clip", "TAKE REFERENCE" if Game.card_mount == "radio" else "OPTIONAL CARD CLIP")
 	if _reference_card != null:
 		_reference_card.visible = Game.card_mount == "radio" and not Game.printed_card.is_empty()

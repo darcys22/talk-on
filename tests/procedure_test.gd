@@ -15,6 +15,7 @@ func _ready() -> void:
 	_test_contact_gates()
 	_test_supported_air_nets()
 	_test_frequency_selects_flight()
+	_test_readback_and_release_are_separate()
 	_test_contact_loss_preserves_flight()
 	await Sound.shutdown()
 	if _failures.is_empty():
@@ -246,7 +247,7 @@ func _test_contact_gates() -> void:
 	_prepare_card()
 	var radio: Radio = Game.radio
 	radio.freq = radio.target_freq
-	_check(radio.transmit_problem().contains("Generator"), "master generator is required for transmission")
+	_check(radio.transmit_problem().contains("Station power"), "main station power is required for transmission")
 	radio.toggle_generator()
 	_check(radio.transmit_problem().contains("warming"), "cold valves block contact")
 	Game.tick(Radio.WARM_TIME + 0.25)
@@ -346,6 +347,30 @@ func _test_frequency_selects_flight() -> void:
 	Game.consume_flight("fighter")
 	Game.tick(0.1)
 	_check(radio.contact_flight() == "", "an aircraft net closes only after its final available sortie is consumed")
+
+
+func _test_readback_and_release_are_separate() -> void:
+	_start()
+	Game.set_card_grid("251-152")
+	_warm_air_set()
+	var radio: Radio = Game.radio
+	_check(radio.transmit_card(), "a manual grid call starts the readback procedure")
+	Game.tick(Radio.SEND_TIME + 0.1)
+	radio.pending.heard_grid = radio.pending.grid
+	radio.confirm_readback()
+	_check(radio.phase == Radio.Phase.INBOUND and not radio.cleared and Game.last_impacts.is_empty(), "READBACK CORRECT dispatches the flight without authorizing weapon release")
+	var guard := 0
+	while radio.phase == Radio.Phase.INBOUND and guard < 200:
+		Game.tick(0.5)
+		guard += 1
+	_check(radio.phase == Radio.Phase.RUN_IN and not radio.cleared, "the run-in still requires a separate clearance")
+	radio.confirm_readback()
+	_check(not radio.cleared, "the readback acknowledgement control cannot issue clearance")
+	radio.clear_hot()
+	_check(radio.cleared and Game.last_impacts.is_empty(), "CLEARED HOT authorizes the pending release without a redundant confirmation")
+	radio.abort()
+	Game.tick(Radio.RUN_IN_TIME + 1.0)
+	_check(radio.phase == Radio.Phase.IDLE and radio.pending.is_empty() and Game.last_impacts.is_empty(), "ABORT remains effective after clearance until weapons are actually released")
 
 
 func _test_contact_loss_preserves_flight() -> void:

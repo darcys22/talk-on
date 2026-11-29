@@ -121,9 +121,20 @@ func reset_equipment() -> void:
 
 
 func toggle_binoculars() -> void:
-	if optics_active: lower_optics()
-	equipped = "" if equipped == "binoculars" else "binoculars"
+	if equipped == "binoculars":
+		lower_optics()
+		equipped = ""
+	else:
+		if optics_active: lower_optics()
+		equipped = "binoculars"
+		toggle_optics()
 	Sound.paper()
+
+
+func stow() -> void:
+	lower_optics()
+	equipped = ""
+	_drag = ""
 
 
 func toggle_rangefinder() -> void:
@@ -167,7 +178,12 @@ func deploy() -> bool:
 	at.z = clampf(at.z, -3.1, 3.1)
 	at.y = Tower.FLOOR_Y
 	var floor_point := Vector2(at.x, at.z)
-	var furniture: Array[Rect2] = [Rect2(-1.5, -2.0, 3.0, 2.5).grow(0.4), Rect2(-3.25, -1.35, 1.25, 1.7).grow(0.4), Rect2(-4.3, 2.75, 8.6, 1.25)]
+	var furniture: Array[Rect2] = [
+		Rect2(-1.5, -2.0, 3.0, 2.5).grow(0.4),
+		Rect2(-3.25, -1.35, 1.25, 1.7).grow(0.4),
+		Rect2(-0.325, 1.75, 2.75, 1.1).grow(0.35),
+		Rect2(-4.3, 2.75, 8.6, 1.25),
+	]
 	for footprint in furniture:
 		if footprint.has_point(floor_point):
 			status = "No clear floor in front. Step away from the furniture before placing the tripod."
@@ -342,6 +358,11 @@ func handle_pointer(event: InputEventMouse, hit: Dictionary) -> void:
 
 func is_dragging() -> bool:
 	return _drag != ""
+
+
+func cancel_drag() -> void:
+	_drag = ""
+	_last_hit.clear()
 
 
 func _adjust(id: String, amount: float) -> void:

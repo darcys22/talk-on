@@ -13,11 +13,17 @@ const THICK := 0.3
 
 var stations: Array = []
 var radio_model: Node3D
+var transmission_model: Node3D
 var _orders_label: Label3D
 var _orders_anchor: Node3D
 var _control_surfaces: Array[Dictionary] = []
 var _log_label: Label3D
-var _clock_label: Label3D
+var _clock_hour_hand: Node3D
+var _clock_minute_hand: Node3D
+var _clock_second_hand: Node3D
+var _air_labels: Array[Label3D] = []
+var _air_header: Label3D
+var _air_hint: Label3D
 var _wind_needle: Node3D
 var _speed_needle: Node3D
 var _printed_card: Node3D
@@ -29,7 +35,7 @@ func _ready() -> void:
 	var room := _place("tower_room", Vector3(0, FLOOR_Y, 0))
 	room.name = "AuthoredObservationRoom"
 	_build_stations()
-	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6)]:
+	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6), Vector3(.40, 2.005, 2.27)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at + Vector3.UP * FLOOR_Y
 		lamp.light_color = Color(1.0, 0.85, 0.65)
@@ -72,15 +78,30 @@ func _build_stations() -> void:
 	table.scale = Vector3(1.6, 1.0, 2.1)
 	_add_station("map", Vector3(0, FLOOR_Y + 1.005, -0.8), 1.2, "Plotting table")
 	_control_surface("map", Vector3(0, FLOOR_Y + 1.005, -0.8), Vector2(2.24, 2.24 * 900.0 / 1240.0), Vector3(-PI * 0.5, 0, 0))
-	radio_model = _place("radio", Vector3(0, FLOOR_Y, 3.60), PI)
-	radio_model.scale = Vector3.ONE * 1.15
-	_add_station("radio", Vector3(0, FLOOR_Y + 1.19, 2.81), 1.3, "Radio rack")
+	radio_model = _place("radio", Vector3(-1.30, FLOOR_Y, 3.60), PI)
+	radio_model.scale = Vector3.ONE * 1.05
+	transmission_model = _place("transmission_desk", Vector3(1.05, FLOOR_Y, 2.30), PI)
+	_add_station("radio", Vector3(-1.30, FLOOR_Y + 1.25, 3.10), 1.0, "Receiver tuning")
 	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
 	orders.scale = Vector3.ONE * 1.35
 	_orders_anchor = orders.find_child("PaperTextAnchor", true, false) as Node3D
 	_orders_label = _paper(_orders_anchor, 52, 0.00084, 1120)
 	_left_ink(_orders_label)
-	_add_station("frequency_note", Vector3(-3.0, FLOOR_Y + 2.0, 3.61), 0.48, "Copy printed AIR frequency")
+	_air_header = _paper(_orders_anchor, 40, 0.00084, 1120)
+	_left_ink(_air_header)
+	_air_header.position.y = -0.57
+	_air_header.text = "AIR NETS / AVAILABLE FLIGHTS"
+	_air_hint = _paper(_orders_anchor, 36, 0.00084, 1120)
+	_left_ink(_air_hint)
+	_air_hint.position.y = -0.92
+	_air_hint.text = "CLICK A PRINTED FREQUENCY TO RECORD IT"
+	for index in 4:
+		var air_label := _paper(_orders_anchor, 52, 0.00084, 1120)
+		air_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		air_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		air_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		air_label.hide()
+		_air_labels.append(air_label)
 	var card_table := _place("card_printer", Vector3(-2.65, FLOOR_Y, -0.65))
 	_printed_card = card_table.find_child("PrintedStrikeCard", true, false) as Node3D
 	if _printed_card != null:
@@ -103,14 +124,12 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. TURN THE COARSE TUNING HANDWHEEL\n   TRIM WITH THE SEPARATE FINE HANDWHEEL\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. ENTER GRID / KEY HANDSET / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
+	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. TURN THE COARSE TUNING HANDWHEEL\n   TRIM WITH THE SEPARATE FINE HANDWHEEL\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. DESK: SET GRID / TRANSMIT / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
-	_clock_label = _paper(clock.find_child("ClockTextAnchor", true, false), 50, 0.00155, 500)
-	_clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_clock_label.modulate = Color(0.91, 0.68, 0.30)
-	_clock_label.shaded = false
-	_place("smoke_projector", Vector3(4.1, FLOOR_Y + 1.45, -1.2))
-	_add_station("launcher", Vector3(4.1, FLOOR_Y + 1.45, -1.2), 0.45, "Smoke projector")
+	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
+	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
+	_clock_second_hand = clock.find_child("SecondHand", true, false) as Node3D
+	_update_clock()
 	var wind := _place("wind_instruments", Vector3(-4.42, FLOOR_Y + 2.97, -1.6), PI * 0.5)
 	wind.scale = Vector3.ONE * 1.6
 	_wind_needle = wind.find_child("DirectionNeedle", true, false) as Node3D
@@ -141,8 +160,7 @@ func _process(delta: float) -> void:
 		_wind_needle.rotation.z = -deg_to_rad(Game.wind_from + sin(Time.get_ticks_msec() * 0.001) * 3.0)
 	if _speed_needle != null:
 		_speed_needle.rotation.z = deg_to_rad(115.0 - minf(Game.wind_speed, 20.0) * 11.5)
-	var seconds := int(ceil(Game.time_left))
-	_clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
+	_update_clock()
 	_update_paper()
 
 
@@ -156,32 +174,9 @@ func _update_paper() -> void:
 		lines.append("")
 		for order: String in mission.get("orders", []):
 			lines.append_array(_wrap_ink(order, 35))
-		lines.append("")
-		lines.append("AIR NETS / AVAILABLE FLIGHTS")
-		var air_nets: Array = mission.get("air_nets", [])
-		if air_nets.is_empty():
-			air_nets = [{"flight": "", "frequency": float(mission.get("frequency", 0)), "set_id": str(mission.get("radio_set", "VHF")), "mode": str(mission.get("radio_mode", "AM"))}]
-		stations = stations.filter(func(station: Dictionary) -> bool: return str(station.id) != "frequency_note")
-		var line_height := _orders_label.font.get_height(_orders_label.font_size) * _orders_label.pixel_size
-		for net: Dictionary in air_nets:
-			var flight := str(net.get("flight", ""))
-			var callsign := str((Game.aircraft.get(flight, {}) as Dictionary).get("callsign", "AIR")).to_upper()
-			var available := Game.flights_left.count(flight)
-			var frequency := float(net.get("frequency", 0))
-			var set_id := str(net.get("set_id", "VHF"))
-			var radio_mode := str(net.get("mode", "AM"))
-			var air_text := "%s / %s / %.3f %s [%d]" % [callsign, set_id, frequency, radio_mode, available]
-			var air_line := lines.size()
-			lines.append(air_text)
-			var air_width := _orders_label.font.get_string_size(air_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _orders_label.font_size).x * _orders_label.pixel_size
-			var air_local_x := _orders_label.position.x + air_width * 0.5
-			var at := _orders_anchor.to_global(Vector3(air_local_x, -(air_line + 0.5) * line_height, 0)) - Vector3(0, 0, 0.015)
-			var line_rect := Rect2(Vector2(_orders_label.position.x, -(air_line + 1) * line_height), Vector2(air_width, line_height))
-			_add_station("frequency_note", at, 0.48, "Write %s AIR frequency" % callsign, {"frequency": frequency, "set_id": set_id, "radio_mode": radio_mode, "flight": flight, "hit_anchor": _orders_anchor, "hit_rect": line_rect})
-		lines.append("CLICK ANY AIR LINE TO RECORD ITS NET")
-		lines.append("YELLOW GROUND PANELS = OWN TROOPS")
 
 	_orders_label.text = "\n".join(lines)
+	_update_air_lines(mission)
 	var log_lines: PackedStringArray = ["TOWER NINE / RADIO LOG", "--------------------------", ""]
 	var printed_log: PackedStringArray = []
 	for entry: Dictionary in Game.radio_log.slice(-5):
@@ -207,6 +202,64 @@ func _update_paper() -> void:
 		card_text = "\n".join(snapshot)
 	if _printed_card_label != null:
 		_printed_card_label.text = card_text
+
+
+func clock_seconds_since_midnight() -> float:
+	var elapsed := maxf(float(Game.mission.get("time_limit", Game.time_left)) - Game.time_left, 0.0)
+	return 31200.0 + elapsed # 08:40:00; a time-of-day clock, never a countdown.
+
+
+func _update_clock() -> void:
+	var seconds := clock_seconds_since_midnight()
+	if _clock_hour_hand != null:
+		_clock_hour_hand.rotation.z = -TAU * fposmod(seconds / 3600.0, 12.0) / 12.0
+	if _clock_minute_hand != null:
+		_clock_minute_hand.rotation.z = -TAU * fposmod(seconds / 60.0, 60.0) / 60.0
+	if _clock_second_hand != null:
+		_clock_second_hand.rotation.z = -TAU * fposmod(seconds, 60.0) / 60.0
+
+
+func _update_air_lines(mission: Dictionary) -> void:
+	stations = stations.filter(func(station: Dictionary) -> bool: return str(station.id) != "frequency_note")
+	for label in _air_labels:
+		label.hide()
+	_air_header.visible = not mission.is_empty()
+	_air_hint.visible = not mission.is_empty()
+	if mission.is_empty():
+		return
+	var air_nets: Array = mission.get("air_nets", [])
+	if air_nets.is_empty():
+		air_nets = [{"flight": "", "frequency": float(mission.get("frequency", 0)), "set_id": str(mission.get("radio_set", "VHF")), "mode": str(mission.get("radio_mode", "AM"))}]
+	for index in mini(air_nets.size(), _air_labels.size()):
+		var net: Dictionary = air_nets[index]
+		var flight := str(net.get("flight", ""))
+		var callsign := str((Game.aircraft.get(flight, {}) as Dictionary).get("callsign", "AIR")).to_upper()
+		var frequency := float(net.get("frequency", 0))
+		var set_id := str(net.get("set_id", "VHF"))
+		var radio_mode := str(net.get("mode", "AM"))
+		var label := _air_labels[index]
+		label.text = "%s / %s / %.3f %s [%d]" % [callsign, set_id, frequency, radio_mode, Game.flights_left.count(flight)]
+		var text_size := label.font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size) * label.pixel_size
+		var height := label.font.get_height(label.font_size) * label.pixel_size
+		label.position = Vector3(_orders_label.position.x + text_size.x * 0.5, -0.67 - index * 0.075, 0.002)
+		label.show()
+		var rectangle := Rect2(Vector2(-text_size.x * 0.5, -height * 0.5), Vector2(text_size.x, height)).grow(0.006)
+		_add_station("frequency_note", label.global_position, 0.48, "Write %s AIR frequency" % callsign,
+			{"frequency": frequency, "set_id": set_id, "radio_mode": radio_mode, "flight": flight, "hit_anchor": label, "hit_rect": rectangle})
+	# Label3D shapes its glyph geometry through the message queue. Read that
+	# exact local geometry after text changes; no multiline row estimate is used.
+	_fit_air_hits.call_deferred()
+
+
+func _fit_air_hits() -> void:
+	for station: Dictionary in stations:
+		if str(station.id) != "frequency_note":
+			continue
+		var label := station.hit_anchor as Label3D
+		var bounds := label.get_aabb()
+		if bounds.size.x > 0.0 and bounds.size.y > 0.0:
+			station.hit_rect = Rect2(Vector2(bounds.position.x, bounds.position.y), Vector2(bounds.size.x, bounds.size.y)).grow(0.006)
+			station.pos = label.to_global(bounds.get_center())
 
 
 func _wrap_ink(text: String, columns: int) -> PackedStringArray:

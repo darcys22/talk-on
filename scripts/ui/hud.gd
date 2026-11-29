@@ -48,27 +48,26 @@ func _ready() -> void:
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(func(_i: int) -> void: _lines.clear())
 	_tools = GridContainer.new()
-	_tools.columns = 4
+	_tools.columns = 5
 	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tools.add_theme_constant_override("h_separation", 8)
 	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard", "rangefinder", "binoculars", "optics", "deploy"]:
+	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "plotting", "transmit", "tuning", "optics", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "optics": "LOOK THROUGH [V]", "deploy": "PLACE / PICK UP [P]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "plotting": "PLOT TABLE [T]", "transmit": "TRANSMIT DESK [R]", "tuning": "TUNER [U]", "optics": "RF SIGHT [V]", "deploy": "RF TRIPOD [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
-		button.custom_minimum_size = Vector2(174, 34)
+		button.custom_minimum_size = Vector2(132, 30)
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_override("font", StationView.mono_font())
-		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_font_size_override("font_size", 12)
 		_style_tool(button)
 		button.pressed.connect(func() -> void: tool_requested.emit(item))
 		_tools.add_child(button)
 	_audio_button = Button.new()
 	_audio_button.custom_minimum_size = Vector2(104, 38)
 	_audio_button.focus_mode = Control.FOCUS_NONE
-	_audio_button.add_theme_font_override("font", StationView.mono_font())
 	_audio_button.add_theme_font_override("font", StationView.mono_font())
 	_audio_button.add_theme_font_size_override("font_size", 13)
 	_style_tool(_audio_button)
@@ -122,7 +121,7 @@ func _process(delta: float) -> void:
 	_tools.visible = show_tools
 	_tools.position = Vector2(24, size.y - 98)
 	_audio_button.visible = show_tools
-	_audio_button.position = Vector2(size.x - 130, size.y - 56)
+	_audio_button.position = Vector2(size.x - 130, 20)
 	_audio_button.size = Vector2(106, 38)
 	_audio_button.text = "SOUND OFF" if audio_muted else "SOUND ON"
 	_card_label.visible = show_tools and card_in_hand

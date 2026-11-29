@@ -54,8 +54,17 @@ func _run() -> void:
 	_main.valley.set_process(false)
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "pointer remains visible during play")
 	_check(get_viewport().get_camera_3d() == _main.player.camera, "room uses the single player camera")
+	var before_map: Transform3D = _main.player.global_transform
+	var before_map_camera: Transform3D = _main.player.camera.global_transform
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
-	_check(_main.mode == "walk", "map focus changes physical pose without a fullscreen mode")
+	_check(_main.player.map_raised and _main.mode == "walk", "M raises a handheld reference map in the room")
+	_check(_main.player.global_transform.is_equal_approx(before_map) and _main.player.camera.global_transform.is_equal_approx(before_map_camera), "raising the map never moves the player or camera")
+	var reference: WorldSurface = _main.surfaces.reference_map
+	_check(not reference.accepts_pointer and _main.views.reference_map.reference_only, "held reference map is read-only")
+	await _surface_click("reference_map", Vector2(reference.viewport.size) * 0.5)
+	_check(Game.recorded_entries.is_empty() and (_main.views.map as MapView).lines.is_empty(), "clicking held paper cannot draw or record a measurement")
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
+	await _click_control(_main.hud.find_child("ToolPlotting", true, false))
 	_check(_main.views.map.get_viewport() == _main.surfaces.map.viewport, "map controls render on the world surface")
 	var map: MapView = _main.views.map
 	await _surface_click("map", map.point_for_en(Vector2.ZERO))
@@ -91,8 +100,8 @@ func _run() -> void:
 	await _type_text("Map correction.")
 	_check(Game.field_notes_text == "Map correction.", "world TextEdit receives actual keyboard text including shortcut letters")
 	_check(_main.player.handboard_raised and not _main.player.compass_raised, "typing M/C does not trigger tool shortcuts")
-	await _surface_control("handboard", handboard.find_child("LowerHandboardButton", true, false))
-	_check(not _main.player.handboard_raised, "on-paper lower button lowers the real board")
+	await _click_control(_main.hud.find_child("ToolHandboard", true, false))
+	_check(not _main.player.handboard_raised, "HUD notes toggle lowers the real board")
 
 	# The actual compass face must win over any farther map surface behind it.
 	_main.player.look_heading(26.5, -1.6)
@@ -101,7 +110,7 @@ func _run() -> void:
 	await _click_at(_main.player.camera.unproject_position(_main.player.compass_position()))
 	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 26.5), "clicking the real compass face records its bearing")
 	await _click_control(_main.hud.find_child("ToolCompass", true, false))
-	_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 2), Vector3(0, Tower.FLOOR_Y + 1.4, -1))
+	_main.player.reset_post()
 	await _key(KEY_F)
 	_check(_main.ranging.equipped == "rangefinder", "rangefinder can be carried as an actual prop")
 	await _ranging_action("RangeCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
@@ -120,19 +129,25 @@ func _run() -> void:
 	await _ranging_action("PanCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
 	await _ranging_action("PanFineWheel", MOUSE_BUTTON_WHEEL_UP)
 	_check(absf(wrapf(_main.ranging.yaw - initial_yaw, -180, 180) - 5.1) < 0.01, "tripod has separate coarse and fine mechanical traverse")
+	var pan_marker: Node3D = _main.ranging.tripod.find_child("PanCoarseWheelHit", true, false)
+	_main.player.focus_at(_main.player.position, pan_marker.global_position)
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
+	var pan_point: Vector2 = _main.player.camera.unproject_position(pan_marker.global_position)
+	_check(not reference.ray_projection(_main.player.camera, pan_point).is_empty(), "held map physically covers the tripod control ray")
+	var protected_yaw: float = _main.ranging.yaw
+	await _click_at(pan_point, MOUSE_BUTTON_WHEEL_UP)
+	_check(is_equal_approx(_main.ranging.yaw, protected_yaw), "read-only held paper blocks tripod clicks through it")
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
 	await _ranging_action("CarryHandle")
 	_check(not _main.ranging.deployed and _main.ranging.equipped == "rangefinder", "real carry handle picks up the tripod instrument")
 	await _key(KEY_F)
 	await _key(KEY_B)
-	_check(_main.ranging.equipped == "binoculars" and not _main.ranging.optics_active, "binoculars are equipped as a separate visible carried prop")
-	await _key(KEY_V)
-	_check(_main.ranging.optics_active, "looking through binoculars is a separate deliberate action")
+	_check(_main.ranging.equipped == "binoculars" and _main.ranging.optics_active, "B looks directly through the separate binocular tool")
 	await _key(KEY_B)
 	_check(not _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.player.camera, "lowering binoculars restores the room camera")
 
 	# AIR frequency and the two dedicated card-table actions are world hotspots.
-	await _world_hotspot("frequency_note")
-	_check(is_equal_approx(float(Game.notepad.get("frequency", 0)), float(Game.mission.frequency)), "printed AIR frequency can be clicked directly")
+	await _printed_air_lines()
 	await _world_hotspot("card_print")
 	_check(Game.has_reference_card() and Game.card_mount == "printer", "dedicated print control produces a paper reference")
 	await _world_hotspot("card_take")
@@ -161,6 +176,14 @@ func _run() -> void:
 	await _mechanical_action("GridDigitWheel6", MOUSE_BUTTON_WHEEL_DOWN)
 	_check(str(Game.card.grid) == "251-152", "grid thumbwheel can restore the intended target")
 	_check(is_equal_approx(Game.radio.freq, initial), "grid wheels and carrying paper never tune the radio")
+	_main.focus_station("tuning")
+	await _frames()
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
+	var covered_wheel: Vector2 = _main.player.camera.unproject_position(_main.mechanical_radio.control_position("CoarseTuneWheel"))
+	_check(not reference.ray_projection(_main.player.camera, covered_wheel).is_empty(), "held map physically covers a receiver wheel")
+	await _click_at(covered_wheel, MOUSE_BUTTON_WHEEL_UP)
+	_check(is_equal_approx(Game.radio.freq, initial), "held reference paper cannot tune the radio behind it")
+	await _click_control(_main.hud.find_child("ToolMap", true, false))
 	await _mechanical_action("CoarseTuneWheel", MOUSE_BUTTON_WHEEL_UP)
 	_check(is_equal_approx(Game.radio.freq, initial + 1), "large modeled coarse wheel changes one MHz")
 	await _mechanical_action("CoarseTuneWheel", MOUSE_BUTTON_WHEEL_DOWN)
@@ -183,7 +206,9 @@ func _run() -> void:
 	await _mechanical_action("GeneratorLever")
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
 	_check(str(Game.card.flight) == "dive_bomber", "tuning the printed net contacts its aircraft")
-	await _mechanical_action("Handset")
+	_main.focus_station("transmit")
+	await _frames()
+	await _mechanical_action("TransmitButton")
 	_check(Game.radio.phase == Radio.Phase.SENDING, "physical handset transmits without an attached data card")
 	Game.radio.tick(Radio.SEND_TIME + 0.1)
 	await _frames()
@@ -193,6 +218,8 @@ func _run() -> void:
 	await _frames()
 	await _mechanical_action("ConfirmButton")
 	_check(Game.radio.phase == Radio.Phase.INBOUND, "physical readback control confirms the call")
+	await _mechanical_action("ClearLever")
+	_check(not Game.radio.cleared, "readback acknowledgement is separate from attack clearance")
 	Game.radio.tick(maxf(Game.radio.timer - Radio.RUN_IN_TIME + 0.1, 0.1))
 	await _frames()
 	await _mechanical_action("ClearLever")
@@ -226,9 +253,27 @@ func _world_hotspot(station_id: String) -> void:
 	_failures.append("world hotspot missing: " + station_id)
 
 
+func _printed_air_lines() -> void:
+	var lines: Array = _main.tower.stations.filter(func(station: Dictionary) -> bool: return str(station.id) == "frequency_note")
+	_check(lines.size() >= 2, "orders present separate visible AIR net lines")
+	for station: Dictionary in lines:
+		var label := station.get("hit_anchor") as Label3D
+		if not _check(label != null, "AIR hit anchor is the actual printed line label"):
+			continue
+		var bounds := label.get_aabb()
+		_check(bounds.size.x > 0 and bounds.size.y > 0, "printed AIR text has visible glyph bounds")
+		var center := label.to_global(bounds.get_center())
+		_main.player.focus_at(Vector3(center.x, Tower.FLOOR_Y, center.z - 1.1), center)
+		await _frames()
+		await _click_at(_main.player.camera.unproject_position(center))
+		_check(is_equal_approx(float(Game.notepad.get("frequency", 0)), float(station.frequency)), "clicking the visible AIR line records its own frequency")
+		_check(str(Game.notepad.get("radio_set", "")) == str(station.set_id), "clicking the visible AIR line records its own receiver")
+
+
 func _mechanical_action(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
 	var mechanism: MechanicalRadio = _main.mechanical_radio
 	var point: Vector2 = _main.player.camera.unproject_position(mechanism.control_position(id))
+	_check(get_viewport().get_visible_rect().has_point(point), "radio control is on screen at its operator position: " + id)
 	_check(str(mechanism.hit_test(_main.player.camera, point).get("id", "")) == id, "real radio actuator can be targeted: " + id)
 	await _click_at(point, button)
 

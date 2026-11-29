@@ -10,6 +10,7 @@ var view: StationView
 var mesh: MeshInstance3D
 var _last_pointer := Vector2.ZERO
 var _pointer_inside := false
+var accepts_pointer := true
 
 
 func setup(id: String, control: StationView, dimensions: Vector2, pixels: Vector2i) -> void:
@@ -44,7 +45,24 @@ func setup(id: String, control: StationView, dimensions: Vector2, pixels: Vector
 	add_child(mesh)
 
 
+func use_authored_paper(paper_mesh: MeshInstance3D) -> void:
+	assert(paper_mesh != null, "The handheld map needs its authored paper mesh.")
+	var material := (mesh.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.roughness = 0.93
+	paper_mesh.material_override = material
+	mesh.hide()
+
+
 func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:
+	if not accepts_pointer or not is_visible_in_tree():
+		return {}
+	return ray_projection(camera, pointer, allow_outside)
+
+
+func ray_projection(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:
 	if not is_visible_in_tree():
 		return {}
 	var inverse := global_transform.affine_inverse()
@@ -64,6 +82,8 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 
 
 func forward_pointer(event: InputEvent, point: Vector2) -> void:
+	if not accepts_pointer:
+		return
 	if not _pointer_inside:
 		viewport.notify_mouse_entered()
 		_pointer_inside = true

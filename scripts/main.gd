@@ -53,9 +53,14 @@ func _ready() -> void:
 		var id := str(definition.id)
 		if id == "map": _add_surface(id, controls[id], definition.anchor, definition.size, Vector2i(1240, 900))
 	_add_surface("handboard", HandboardView.new(), player.handboard_surface_anchor, Vector2(0.216, 0.2904), Vector2i(900, 1210))
+	var reference_map := MapView.new()
+	reference_map.reference_only = true
+	_add_surface("reference_map", reference_map, player.reference_map_surface_anchor, Vector2(0.523, 0.383), Vector2i(1240, 900))
+	(surfaces.reference_map as WorldSurface).accepts_pointer = false
+	(surfaces.reference_map as WorldSurface).use_authored_paper(player.reference_map_paper)
 	mechanical_radio = MechanicalRadio.new()
 	add_child(mechanical_radio)
-	mechanical_radio.setup(tower.radio_model)
+	mechanical_radio.setup(tower.radio_model, tower.transmission_model)
 	ranging = RangingTool.new()
 	add_child(ranging)
 	ranging.setup(player)
@@ -141,7 +146,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_C: _open_tool("compass")
 				KEY_TAB: _open_tool("handboard")
 				KEY_M: _open_tool("map")
-				KEY_R: focus_station("radio")
+				KEY_T: _open_tool("plotting")
+				KEY_R: focus_station("transmit")
+				KEY_U: focus_station("tuning")
 				KEY_B: _open_tool("binoculars")
 				KEY_F: _open_tool("rangefinder")
 				KEY_V: _open_tool("optics")
@@ -264,7 +271,7 @@ func _route_pointer(event: InputEventMouse) -> void:
 
 func surface_at(pointer: Vector2) -> Dictionary:
 	var best: Dictionary = {}
-	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
+	var obstruction := _foreground_obstruction(pointer)
 	for surface: WorldSurface in surfaces.values():
 		var hit := surface.hit_test(player.camera, pointer)
 		if not hit.is_empty() and obstruction + 0.03 < float(hit.distance): continue
@@ -276,14 +283,28 @@ func surface_at(pointer: Vector2) -> Dictionary:
 
 func mechanism_at(pointer: Vector2) -> Dictionary:
 	var best: Dictionary = {}
-	var obstruction := ranging.occlusion_distance(player.camera, pointer)
+	var obstruction := _foreground_obstruction(pointer)
+	var reference_obstruction := _reference_map_distance(pointer)
 	for mechanism: Node in [mechanical_radio, ranging]:
 		var hit: Dictionary = mechanism.hit_test(player.camera, pointer)
+		if not hit.is_empty() and reference_obstruction + 0.03 < float(hit.distance): continue
 		if mechanism != ranging and not hit.is_empty() and obstruction + 0.03 < float(hit.distance): continue
 		if not hit.is_empty() and (best.is_empty() or float(hit.distance) < float(best.distance)):
 			best = hit
 			best["mechanism"] = mechanism
 	return best
+
+
+func _foreground_obstruction(pointer: Vector2) -> float:
+	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
+	return minf(obstruction, _reference_map_distance(pointer))
+
+
+func _reference_map_distance(pointer: Vector2) -> float:
+	if surfaces.has("reference_map"):
+		var paper := (surfaces.reference_map as WorldSurface).ray_projection(player.camera, pointer)
+		if not paper.is_empty(): return float(paper.distance)
+	return INF
 
 
 func interactable_at(pointer: Vector2) -> Dictionary:
@@ -316,7 +337,7 @@ func start_mission(index: int) -> void:
 
 
 func set_mode(new_mode: String) -> void:
-	if new_mode in ["map", "radio"]:
+	if new_mode in ["map", "radio", "transmit", "tuning"]:
 		if mode != "walk": set_mode("walk")
 		focus_station(new_mode)
 		return
@@ -344,8 +365,12 @@ func set_mode(new_mode: String) -> void:
 
 
 func focus_station(id: String) -> void:
-	if not surfaces.has(id) and id != "radio": return
+	if id == "radio": id = "transmit"
+	if not surfaces.has(id) and id not in ["transmit", "tuning"]: return
 	_release_text_focus()
+	_cancel_pointer_drag()
+	ranging.stow()
+	player.map_raised = false
 	if _focus_id == id:
 		player.position = _saved_position
 		player.leave_focus()
@@ -360,38 +385,68 @@ func focus_station(id: String) -> void:
 	_focus_id = id
 	match id:
 		"map": player.focus_at(Vector3(0, Tower.FLOOR_Y + 1.10, 0.30), Vector3(0.42, Tower.FLOOR_Y + 1.0, -0.80), 70.0)
-		"radio": player.focus_at(Vector3(0, Tower.FLOOR_Y, 0.70), Vector3(-0.35, Tower.FLOOR_Y + 1.19, 3.0), 68.0)
+		"transmit": player.focus_at(Vector3(1.40, Tower.FLOOR_Y, -0.40), Vector3(0.50, Tower.FLOOR_Y + 1.25, 1.85), 68.0)
+		"tuning": player.focus_at(Vector3(-1.30, Tower.FLOOR_Y, 1.20), Vector3(-1.30, Tower.FLOOR_Y + 1.30, 3.10), 64.0)
 	player.handboard_raised = false
+	player.map_raised = false
 	Sound.paper()
 
 
 func _open_tool(which: String) -> void:
 	if mode != "walk": return
 	_release_text_focus()
+	_cancel_pointer_drag()
 	if ranging.optics_active and which in ["compass", "handboard", "map"]: ranging.lower_optics()
 	match which:
-		"compass": player.compass_raised = not player.compass_raised
-		"handboard": player.handboard_raised = not player.handboard_raised
-		"map": focus_station("map")
-		"binoculars": ranging.toggle_binoculars()
-		"rangefinder": ranging.toggle_rangefinder()
+		"compass":
+			player.compass_raised = not player.compass_raised
+			if player.compass_raised:
+				player.map_raised = false
+				ranging.stow()
+		"handboard":
+			player.handboard_raised = not player.handboard_raised
+			if player.handboard_raised: player.map_raised = false
+		"map":
+			player.map_raised = not player.map_raised
+			if player.map_raised:
+				player.handboard_raised = false
+				player.compass_raised = false
+				ranging.stow()
+		"plotting":
+			player.map_raised = false
+			focus_station("map")
+		"transmit", "tuning": focus_station(which)
+		"binoculars":
+			player.map_raised = false
+			ranging.toggle_binoculars()
+		"rangefinder":
+			player.map_raised = false
+			ranging.toggle_rangefinder()
 		"optics": ranging.toggle_optics()
 		"deploy":
 			if not ranging.deploy(): _show_notice(ranging.status)
 	Sound.paper()
 
 
+func _cancel_pointer_drag() -> void:
+	_drag_mechanism = null
+	_drag_surface = null
+	_right_pending = null
+	_right_surface = null
+	_right_look = false
+	_right_travel = 0
+	mechanical_radio.cancel_drag()
+	ranging.cancel_drag()
+
+
 func _leave_station() -> void:
 	player.handboard_raised = false
 	player.compass_raised = false
+	player.map_raised = false
 
 
 func _use_station(station: Dictionary) -> void:
 	match str(station.id):
-		"launcher":
-			var result := Game.fire_smoke()
-			Game.say("LAUNCHER", result)
-			_show_notice(result)
 		"frequency_note":
 			Game.note_frequency(float(station.get("frequency", Game.mission.frequency)), str(station.get("set_id", Game.mission.get("radio_set", "VHF"))), str(station.get("radio_mode", Game.mission.get("radio_mode", "AM"))))
 			_show_notice("AIR frequency written on your handboard.")
@@ -424,13 +479,15 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var direction := player.camera.project_ray_normal(at)
 	var best: Dictionary = {}
 	var best_distance := INF
+	var obstruction := _foreground_obstruction(at)
 	var targets: Array = tower.stations.duplicate()
 	if player.compass_raised:
 		targets.append({"id": "compass_note", "pos": player.compass_position(), "radius": 0.083, "prompt": "Write compass bearing"})
 	for station: Dictionary in targets:
-		if str(station.id) in ["map", "radio", "scope", "teleprinter", "card_printer"]: continue
+		if str(station.id) in ["map", "radio", "transmit", "tuning", "scope", "teleprinter", "card_printer"]: continue
 		var offset: Vector3 = station.pos - origin
 		var distance := offset.length()
+		if obstruction + 0.03 < distance: continue
 		if distance > 6.5 or distance < 0.01: continue
 		if station.has("hit_anchor"):
 			var anchor: Node3D = station.hit_anchor
@@ -470,7 +527,7 @@ func _on_station_action(action: String) -> void:
 		"quit":
 			Game.running = false
 			set_mode("title")
-		"handboard", "compass", "map", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
+		"handboard", "compass", "map", "plotting", "transmit", "tuning", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
 		"write_bearing": _use_station({"id": "compass_note"})
 		"mute": _toggle_audio()
 
@@ -492,35 +549,48 @@ func _after_debrief() -> void:
 
 
 func _build_environment() -> void:
-	var haze := Color(0.72, 0.76, 0.73)
+	var haze := Color("9faeae")
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.29, 0.43, 0.53)
+	sky_material.sky_top_color = Color("324e62")
 	sky_material.sky_horizon_color = haze
 	sky_material.ground_horizon_color = haze
-	sky_material.ground_bottom_color = Color(0.24, 0.28, 0.22)
+	sky_material.ground_bottom_color = Color("343c31")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.65
-	env.ambient_light_color = Color(0.58, 0.66, 0.72)
-	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_energy = 0.53
+	env.ambient_light_color = Color("7f96aa")
+	env.ambient_light_sky_contribution = 0.75
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_light_color = haze
-	env.fog_density = 0.00016
+	env.fog_density = 0.000085
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-32.0, -48.0, 0.0)
-	sun.light_color = Color(1.0, 0.88, 0.69)
-	sun.light_energy = 1.0
+	sun.rotation_degrees = Vector3(-25.0, -48.0, 0.0)
+	sun.light_color = Color("ffe0af")
+	sun.light_energy = 1.20
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 160.0
 	sun.shadow_bias = 0.035
 	add_child(sun)
+	# A single static capture gives the authored brass, steel and glass their
+	# room reflections in the browser renderer as well as desktop builds.
+	var reflections := ReflectionProbe.new()
+	reflections.name = "ObservationRoomReflections"
+	reflections.position = Vector3(0, Tower.FLOOR_Y + 1.65, 0)
+	reflections.size = Vector3(9, 3.4, 8)
+	reflections.cull_mask = 1
+	reflections.reflection_mask = 1
+	reflections.box_projection = true
+	reflections.intensity = 0.65
+	reflections.max_distance = 16
+	reflections.update_mode = ReflectionProbe.UPDATE_ONCE
+	add_child(reflections)

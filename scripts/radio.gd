@@ -36,7 +36,7 @@ var timer := 0.0
 var pending: Dictionary = {}
 var cleared := false
 var go_arounds := 0
-var status := "Generator is off. Choose a set and enter the target grid."
+var status := "Station power is off. Choose a set and enter the target grid."
 
 var freq: float:
 	get:
@@ -101,7 +101,7 @@ func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mo
 	pending = {}
 	cleared = false
 	go_arounds = 0
-	status = "Generator is off. Choose a set and enter the target grid."
+	status = "Station power is off. Choose a set and enter the target grid."
 	_sync_idle_contact()
 
 
@@ -152,12 +152,12 @@ func toggle_set_power(set_id: String = "") -> void:
 func toggle_generator() -> void:
 	generator_on = not generator_on
 	if generator_on:
-		status = "Generator running. Powered sets are warming."
+		status = "Station power on. Receivers are warming."
 		game.say("RADIO", status)
 	else:
 		for id: String in sets:
 			sets[id].warm = 0.0
-		status = "Generator off. AIR traffic cannot be heard."
+		status = "Station power off. AIR traffic cannot be heard."
 		game.say("RADIO", status)
 	# Pending instructions belong to the aircraft, not to this selector switch.
 	_sync_idle_contact()
@@ -247,7 +247,7 @@ func callsign() -> String:
 
 func _air_contact_problem(use_pending: bool = false) -> String:
 	if not generator_on:
-		return "Generator is off."
+		return "Station power is off."
 	if not bool(sets[active_set].power):
 		return "%s is powered off." % sets[active_set].name
 	if warm < 1.0:
