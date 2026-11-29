@@ -526,6 +526,8 @@ func _entry_text(values: Dictionary, label: String = "", unit: String = "", key:
 		parts.append("BRG %05.1f°" % float(values.bearing))
 	if values.has("range"):
 		parts.append("RNG %d m" % int(round(float(values.range))))
+	if values.has("elevation"):
+		parts.append("ELE %+06.2f°" % float(values.elevation))
 	if values.has("grid"):
 		parts.append("GRID " + str(values.grid))
 	if values.has("frequency"):

@@ -73,6 +73,28 @@ placed with P and used through its optical sight;
 its built-in magnetic compass retains the deployed instrument's bearing.
 The independent handheld compass has a real open sight and reading prism.
 
+The rangefinder's rear measurement repeater is one sealed olive casting with
+three independently glazed, genuinely recessed brass apertures. Protected
+enamel legends read AZT / RNG / ELE, matching the sight. The runtime supplies
+red bearing (0.1°), manual drum range (whole metres) and signed elevation
+(0.01°); the body, sight and tripod elevation display share those measurements.
+`BearingReadout`, `RangeReadout` and `ElevationReadout` are at
+`(-0.19, 0.155, 0.264)`, `(0, 0.155, 0.264)` and `(0.19, 0.155, 0.264)`.
+Each has a matching `<Name>Hit`, an unrotated +Z face and a 0.145×0.046m clear
+aperture. Glass is recessed under the protective bezel; screws stay outside
+the numerical faces and legends. The physical magnetic capsule remains on
+top, now forward of the bank: `RangeCompassCard` is at `(0.225, 0.212, -0.10)`.
+The carrying handle, eyepieces, coarse/fine measuring wheels and tripod
+mechanisms retain their independent nodes and actions. The tripod's AZT / DEG
+and ELE / DEG windows repeat global bearing and signed pitch, rather than a
+separate relative pan figure. Coarse and fine wheels share each populated
+window; there are no unused duplicate fine-wheel displays. Rebuild this instrument and its tripod
+without exporting or changing any other equipment:
+
+```sh
+uv run tools/build_assets.py --refresh-rangefinder
+```
+
 `map_table.glb` is a full-size drafting table with upright tapered legs, a
 front hinge, genuinely open quadrant slots and side clamp wheels. Its
 4.20×2.94m deck holds a 3.80×2.758065m plotting sheet at 38°. The wider

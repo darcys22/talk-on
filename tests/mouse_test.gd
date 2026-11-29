@@ -164,6 +164,8 @@ func _run() -> void:
 	_check(absf(wrapf(_main.ranging.yaw - initial_yaw, -180, 180) - 5.1) < 0.01, "tripod has separate coarse and fine mechanical traverse")
 	await _ranging_action("BearingReadout")
 	_check(is_equal_approx(float(Game.notepad.get("bearing", -1)), _main.ranging.bearing()), "clicking the rangefinder compass window records the deployed instrument bearing")
+	await _ranging_action("ElevationReadout")
+	_check(is_equal_approx(float(Game.notepad.get("elevation", INF)), snappedf(_main.ranging.pitch, 0.01)), "clicking the exterior elevation window records the instrument angle through Main")
 	var pan_marker: Node3D = _main.ranging.tripod.find_child("PanCoarseWheelHit", true, false)
 	_main.player.focus_at(_main.player.position, pan_marker.global_position)
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
@@ -492,9 +494,10 @@ func _mechanical_drag(id: String, movement: Vector2) -> void:
 
 
 func _ranging_action(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
-	var root: Node3D = _main.ranging.tripod if id.begins_with("Pan") or id.begins_with("Elevation") else _main.ranging.body
+	var tripod_control := id.begins_with("Pan") or (id.begins_with("Elevation") and id.ends_with("Wheel"))
+	var root: Node3D = _main.ranging.tripod if tripod_control else _main.ranging.body
 	var marker := root.find_child(id + "Hit", true, false) as Node3D
-	if marker == null and id in ["RangeReadout", "BearingReadout"]:
+	if marker == null and id in ["RangeReadout", "BearingReadout", "ElevationReadout"]:
 		marker = root.find_child(id, true, false) as Node3D
 	if not _check(marker != null, "authored ranging control exists: " + id):
 		return

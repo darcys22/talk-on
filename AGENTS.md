@@ -24,7 +24,11 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   placed unit. P places and immediately views it, or picks it up. It works optically
   only when placed. Leaving or using a distant tripod never moves the observer.
 - The rangefinder retains world aim and has its own magnetic bearing and range
-  windows. Q raises a worn watch with the same time-of-day clock as the wall clock.
+  windows. Its eyepiece top row and rear three-window bank share AZT/RNG/ELE
+  readings, with global bearing and signed positive-up elevation also matching
+  the tripod windows.
+  Keep the manual coincidence range adjustment and derive magnification from
+  the actual camera projection. Q raises a worn watch with the same time-of-day clock as the wall clock.
   Clicking instrument readings records snapshots on the handboard.
 - N opens the authored radio manual. Its two facing pages turn on the book; it
   remains usable beside Tab notes and during held PTT. It must occlude controls

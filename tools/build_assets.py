@@ -1339,6 +1339,51 @@ def build_field_gate():
     return root
 
 
+def rangefinder_readout_bank(parent):
+    """A sealed three-window repeater, slaved to the optical measurements."""
+    bank = group("OpticalMeasurementBank", parent)
+    box(bank, "Radiused cast measurement repeater shell", (.60,.132,.068), (0,.162,.214), OLIVE,.019)
+    box(bank, "Sealed rear cover gasket", (.576,.112,.007), (0,.162,.177), RUBBER,.012)
+    for x in (-.257,.257):
+        box(bank,"Measurement bank mounting saddle",(.055,.057,.12),(x,.103,.177),IRON,.008)
+        rod(bank,"Bank saddle captive shoulder bolt",(x,.079,.241),(x,.079,.250),.005,BRASS,8)
+
+    def outline(width,height,chamfer):
+        return [(-width/2+chamfer,-height/2),(width/2-chamfer,-height/2),
+                (width/2,-height/2+chamfer),(width/2,height/2-chamfer),
+                (width/2-chamfer,height/2),(-width/2+chamfer,height/2),
+                (-width/2,height/2-chamfer),(-width/2,-height/2+chamfer)]
+
+    for name,title,unit,x in (("BearingReadout","AZT","DEG",-.19),
+                              ("RangeReadout","RNG","METRES",0),
+                              ("ElevationReadout","ELE","DEG",.19)):
+        # A real open machined bezel leaves the numerical face recessed below
+        # its glass and guard lip. There is no opaque plane over the live ink.
+        outer=outline(.169,.071,.008)
+        inner=outline(.145,.046,.004)
+        vertices=[(x+u,.155+v,z) for z in (.245,.276) for ring in (outer,inner) for u,v in ring]
+        faces=[]
+        for i in range(8):
+            j=(i+1)%8
+            faces.extend([(i,j,8+j,8+i),(16+i,24+i,24+j,16+j),
+                          (i,16+i,16+j,j),(8+i,8+j,24+j,24+i)])
+        mesh(bank,title+" machined open brass window bezel",vertices,faces,BRASS,.0015)
+        box(bank,title+" recessed black optical face",(.148,.049,.006),(x,.155,.250),BAKELITE,.004)
+        lens=box(bank,title+" protected polished window glass",(.145,.046,.0015),(x,.155,.269),BLUE,.002)
+        lens.data.materials.clear(); lens.data.materials.append(GLASS); del lens["atlas_palette"]
+        for side in (-1,1):
+            xx=x+side*.078
+            rod(bank,title+" captive bezel screw",(xx,.155,.272),(xx,.155,.280),.0026,STEEL,12)
+            box(bank,title+" bezel screw slot",(.0038,.0007,.001),(xx,.155,.2807),IRON,0)
+        box(bank,title+" inset enamel identification plate",(.105,.022,.004),(x,.209,.252),IRON,.002)
+        label(bank,title,(x,.209,.255),.017,CREAM)
+        label(bank,unit,(x,.111,.254),.0085,CREAM)
+        group(name,parent,(x,.155,.264))
+        group(name+"Hit",parent,(x,.155,.264))
+    # End screws are deliberately outside the three legends and apertures.
+    bolts(bank,(0,.162,0),.572,.108,.254,.0038)
+
+
 def build_portable_rangefinder():
     root = group("PortableCoincidenceRangefinder")
     box(root, "Radiused optical bridge housing", (0.60, 0.18, 0.24), (0, 0.015, 0), OLIVE, 0.045)
@@ -1363,8 +1408,7 @@ def build_portable_rangefinder():
     group("CarryHandleHit", handle, (0, 0.09, 0))
     cast_control_wheel(root, "RangeCoarseWheel", (-0.21, -0.008, 0.215), 0.066, RED)
     cast_control_wheel(root, "RangeFineWheel", (0.21, -0.008, 0.215), 0.042, BAKELITE)
-    readout_pod(root, "RangeReadout", (0, 0.118, 0.202), 0.25, 0.052)
-    group("RangeReadoutAnchor", root, (0, 0.118, 0.216))
+    rangefinder_readout_bank(root)
     group("RangeCoarseWheelReadout", root, (-0.21, 0.095, 0.24))
     group("RangeFineWheelReadout", root, (0.21, 0.095, 0.24))
     control_button(root, "MeasureButton", (0, -0.058, 0.226), "NOTE", CREAM, 0.022)
@@ -1375,7 +1419,7 @@ def build_portable_rangefinder():
     plaque(brand, "COINCIDENCE / Mk.IV", (0, 0, 0), 0.28, 0.04)
     # The compass is part of the instrument, not a room-mounted aid. Its
     # liquid-damped card and prism window remain legible beside the range drum.
-    pod = group("IntegratedMagneticCompass", root, (0.225, 0.192, 0.11))
+    pod = group("IntegratedMagneticCompass", root, (0.225, 0.192, -0.10))
     for x in (-0.048, 0.048):
         box(pod, "Compass pod dovetail foot", (0.022, 0.105, 0.075), (x, -0.075, -0.014), IRON, 0.005)
         rod(pod, "Pod mounting bolt", (x, -0.035, 0.026), (x, -0.035, 0.038), 0.006, BRASS, 8)
@@ -1384,18 +1428,8 @@ def build_portable_rangefinder():
     for i in range(32):
         a = i * math.tau / 32
         rod(pod, "Pod bezel grip knurl", (math.cos(a) * 0.068, 0.007, math.sin(a) * 0.068), (math.cos(a) * 0.068, 0.019, math.sin(a) * 0.068), 0.0016, IRON, 6)
-    compass_card(root, "RangeCompassCard", "RangeCompassNeedle", (0.225, 0.212, 0.11), 0.058)
+    compass_card(root, "RangeCompassCard", "RangeCompassNeedle", (0.225, 0.212, -0.10), 0.058)
     mesh(pod, "Range compass fixed lubber index", [(-0.004, 0.036, -0.065), (0.004, 0.036, -0.065), (0, 0.036, -0.055)], [(0, 2, 1)], RED, 0)
-    box(root, "Integrated compass prism dovetail casting", (0.12, 0.045, 0.095), (0.225, 0.166, 0.207), OLIVE, 0.006)
-    prism_housing(root, "RangeCompassPrism", (0.225, 0.175, 0.252), 0.15, 0.046)
-    group("BearingReadout", root, (0.225, 0.175, 0.265))
-    group("BearingReadoutHit", root, (0.225, 0.175, 0.265))
-    box(root, "Engraved bearing identification plate", (0.105, 0.014, 0.004), (0.225, 0.210, 0.260), IRON, 0.001)
-    label(root, "BEARING", (0.225, 0.210, 0.263), 0.009, CREAM)
-    for x in (0.179, 0.271):
-        rod(root, "Bearing plaque retaining pin", (x, 0.210, 0.260), (x, 0.210, 0.264), 0.0017, BRASS, 8)
-    box(root, "Range drum engraved legend plate", (0.17, 0.022, 0.004), (0, 0.158, 0.213), IRON, 0.002)
-    label(root, "RANGE / METRES", (0, 0.158, 0.216), 0.012, CREAM)
     return root
 
 
@@ -1421,11 +1455,11 @@ def build_rangefinder_tripod():
     box(elevation, "Optics mounting cradle", (0.28, 0.035, 0.22), (0, -0.11, 0), OLIVE, 0.008)
     group("RangefinderMount", elevation, (0, 0, 0))
     cast_control_wheel(pan, "PanCoarseWheel", (-0.25, -0.13, 0.23), 0.095, RED, (-0.25, 0.045, 0.255))
-    cast_control_wheel(pan, "PanFineWheel", (-0.10, -0.28, 0.25), 0.052, BAKELITE, (-0.10, -0.16, 0.28))
+    cast_control_wheel(pan, "PanFineWheel", (-0.10, -0.28, 0.25), 0.052, BAKELITE)
     cast_control_wheel(pan, "ElevationCoarseWheel", (0.25, -0.13, 0.23), 0.095, RED, (0.25, 0.045, 0.255))
-    cast_control_wheel(pan, "ElevationFineWheel", (0.10, -0.28, 0.25), 0.052, BAKELITE, (0.10, -0.16, 0.28))
-    plaque(pan, "PAN", (-0.25, 0.13, 0.20), 0.18, 0.035)
-    plaque(pan, "ELEVATION", (0.25, 0.13, 0.20), 0.24, 0.035)
+    cast_control_wheel(pan, "ElevationFineWheel", (0.10, -0.28, 0.25), 0.052, BAKELITE)
+    plaque(pan, "AZT / DEG", (-0.25, 0.13, 0.20), 0.18, 0.035)
+    plaque(pan, "ELE / DEG", (0.25, 0.13, 0.20), 0.24, 0.035)
     group("PickupHandle", root, (0, 1.05, -0.13))
     group("PickupHandleHit", root, (0, 1.05, -0.13))
     return root
@@ -2709,6 +2743,29 @@ def refresh_radio_art():
     print("VOICE RADIO / HELD MANUAL ART UPDATED / other GLBs unchanged")
 
 
+def refresh_rangefinder_art():
+    """Rebuild the portable instrument and tripod; keep other exports intact."""
+    source=SOURCE/"talk_on_workshop.blend"
+    bpy.ops.wm.open_mainfile(filepath=str(source))
+    positions={}
+    builders={"portable_rangefinder":build_portable_rangefinder,"rangefinder_tripod":build_rangefinder_tripod}
+    for name in builders:
+        previous=bpy.data.objects.get(name)
+        if previous is None: raise RuntimeError("Source gallery has no " + name)
+        positions[name]=previous.location.copy()
+        for obj in reversed(list(descendants(previous))): bpy.data.objects.remove(obj,do_unlink=True)
+        bpy.data.objects.remove(previous,do_unlink=True)
+    make_materials()
+    for name,builder in builders.items():
+        export_model(name,builder)
+        ROOTS[-1].location=positions[name]
+    for image in bpy.data.images:
+        if image.filepath and image.source=="FILE": image.pack()
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(source),compress=True)
+    print("RANGEFINDER ART UPDATED / all other GLBs unchanged")
+
+
 def main():
     for directory in (MODELS, TEXTURES, SOURCE):
         directory.mkdir(parents=True, exist_ok=True)
@@ -2749,6 +2806,8 @@ def main():
 if __name__ == "__main__":
     if "--refresh-radio" in sys.argv:
         refresh_radio_art()
+    elif "--refresh-rangefinder" in sys.argv:
+        refresh_rangefinder_art()
     elif "--refresh-instruments" in sys.argv:
         refresh_instrument_art()
     else:

@@ -7,19 +7,31 @@ const FONT: Font = preload("res://assets/ui/fonts/Cousine-Regular.ttf")
 const INK := Color(0.09, 0.13, 0.10, 0.83)
 const LIGHT := Color(0.84, 0.86, 0.71, 0.85)
 const EYECUP := Color(0.012, 0.016, 0.012, 1.0)
+const OPTICAL_MASK: Shader = preload("res://scripts/ui/optical_mask.gdshader")
 
 var tool: RangingTool
+var _optical_edge: ColorRect
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_optical_edge = ColorRect.new()
+	_optical_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_optical_edge.show_behind_parent = true
+	_optical_edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var material := ShaderMaterial.new()
+	material.shader = OPTICAL_MASK
+	_optical_edge.material = material
+	add_child(_optical_edge)
 	visible = false
 
 
 func _process(_delta: float) -> void:
 	visible = tool != null and tool.optics_active
+	_optical_edge.visible = visible and tool.equipped != "binoculars"
 	if visible:
+		(_optical_edge.material as ShaderMaterial).set_shader_parameter("aperture_half", aperture_bounds(size).size / size * .5)
 		queue_redraw()
 
 
@@ -32,7 +44,7 @@ func _draw() -> void:
 	if tool.equipped == "binoculars":
 		_draw_binoculars(centre, radius, scale)
 	else:
-		_draw_rangefinder(centre, radius, scale)
+		_draw_rangefinder(centre, scale)
 
 
 func _mask(centre: Vector2, outline: PackedVector2Array) -> void:
@@ -49,32 +61,84 @@ func _mask(centre: Vector2, outline: PackedVector2Array) -> void:
 	draw_polyline(outline, Color(0.20, 0.23, 0.17, 0.7), 1.1, true)
 
 
-func _circle(centre: Vector2, radius: float) -> PackedVector2Array:
-	var outline := PackedVector2Array()
-	for index in 193:
-		var angle := TAU * index / 192.0
-		outline.append(centre + Vector2(cos(angle), sin(angle)) * radius)
-	return outline
+## Shared by the etched display and optical input; no parallel hitbox arithmetic.
+static func aperture_bounds(view_size: Vector2) -> Rect2:
+	var extent := Vector2(minf(view_size.x * .88, view_size.y * 1.60), view_size.y * .84)
+	return Rect2((view_size - extent) * .5, extent)
 
 
-func _draw_rangefinder(centre: Vector2, radius: float, scale: float) -> void:
-	_mask(centre, _circle(centre, radius))
-	var spacing := radius / 6.0
-	_engraved_line(centre - Vector2(radius * 0.88, 0), centre - Vector2(23 * scale, 0), scale)
-	_engraved_line(centre + Vector2(23 * scale, 0), centre + Vector2(radius * 0.88, 0), scale)
-	for index in range(-5, 6):
-		if index == 0:
-			continue
-		var at := centre + Vector2(index * spacing, 0)
-		var height := (8.0 if absi(index) % 2 == 0 else 4.0) * scale
-		_engraved_line(at - Vector2(0, height), at + Vector2(0, height), scale)
-	var gap := clampf(tool.split_offset(), -250.0, 250.0) * scale
-	_engraved_line(centre - Vector2(0, radius * 0.62), centre - Vector2(0, 4 * scale), scale * 1.5)
-	var lower := centre + Vector2(gap, 0)
-	_engraved_line(lower + Vector2(0, 4 * scale), lower + Vector2(0, radius * 0.62), scale * 1.5, Color(0.40, 0.15, 0.10, 0.88))
-	_text("COINCIDENCE / METRES", centre + Vector2(0, -radius * 0.82), 12 * scale, INK)
-	_text("DRUM  %04d m" % int(round(tool.drum)), centre + Vector2(0, radius * 0.81), 21 * scale, INK)
-	_text("WHEEL FOCUSES / CLICK TO NOTE / R LEAVE / P PICK UP", Vector2(centre.x, maxf(18 * scale, centre.y - radius - 20 * scale)), 13 * scale, LIGHT)
+static func readout_layout(view_size: Vector2) -> Dictionary:
+	var bounds := aperture_bounds(view_size)
+	var scale := minf(view_size.x / 1280.0, view_size.y / 720.0)
+	var cells := {}
+	var fields := ["azimuth", "range", "elevation"]
+	for index in fields.size():
+		var width := bounds.size.x * .18
+		var x := bounds.position.x + bounds.size.x * (.31 + index * .19)
+		cells[fields[index]] = Rect2(x - width * .5, bounds.position.y + 4 * scale, width, 62 * scale)
+	return cells
+
+
+static func reading_at(pointer: Vector2, view_size: Vector2) -> String:
+	var cells := readout_layout(view_size)
+	for field: String in cells:
+		if (cells[field] as Rect2).has_point(pointer): return field
+	return ""
+
+
+func _draw_rangefinder(centre: Vector2, scale: float) -> void:
+	var bounds := aperture_bounds(size)
+	var outer := bounds.size.y * .395
+	var inner := bounds.size.y * .19
+	var etched := Color(.055, .075, .045, .56)
+	for radius in [outer, inner]:
+		draw_arc(centre, radius, 0, TAU, 192, Color(.87, .89, .76, .16), 1.5 * scale, true)
+		draw_arc(centre, radius, 0, TAU, 192, etched, maxf(.65, .70 * scale), true)
+	var spacing := outer / 6.0
+	for side: float in [-1.0, 1.0]:
+		_reticle_line(centre + Vector2(side * 7 * scale, 0), centre + Vector2(side * outer * 1.36, 0), scale)
+	for index in range(-8, 9):
+		if index != 0:
+			var half_tick := (6.0 if absi(index) % 2 == 0 else 4.0) * scale
+			var at := centre + Vector2(index * spacing, 0)
+			_reticle_line(at - Vector2(0, half_tick), at + Vector2(0, half_tick), scale)
+	for index in range(-6, 7):
+		if index == 0: continue
+		var at := centre + Vector2(0, index * spacing)
+		_reticle_line(at - Vector2(6 * scale, 0), at + Vector2(6 * scale, 0), scale)
+	# The upper stroke is fixed. Turn the manual drum until the lower stroke
+	# coincides with it; its subdued offset is the original ranging mechanic.
+	var offset := clampf(tool.split_offset(), -210.0, 210.0) * scale
+	_reticle_line(centre - Vector2(0, 23 * scale), centre - Vector2(0, 5 * scale), scale)
+	_reticle_line(centre + Vector2(offset, 5 * scale), centre + Vector2(offset, 23 * scale), scale, Color(.39, .13, .07, .72))
+	var reading := tool.measurement_snapshot()
+	var cells := readout_layout(size)
+	var red := Color(.76, .18, .11, .97)
+	for field: String in ["azimuth", "range", "elevation"]:
+		var cell: Rect2 = cells[field]
+		var midpoint := Vector2(cell.get_center().x, cell.position.y)
+		_optical_text(str(reading.text[field]), midpoint + Vector2(0, 29 * scale), 28 * scale, red)
+		_optical_text(str({"azimuth":"AZT", "range":"RNG", "elevation":"ELE"}[field]), midpoint + Vector2(0, 50 * scale), 14 * scale, Color(.09, .11, .07, .94))
+	_optical_text("MODE", Vector2(bounds.position.x + 60 * scale, centre.y + 6 * scale), 17 * scale, INK)
+	_optical_text("VIS", Vector2(bounds.position.x + 107 * scale, centre.y + 6 * scale), 18 * scale, red)
+	_optical_text("%.1fx" % tool.optical_magnification(), Vector2(bounds.end.x - 75 * scale, centre.y + 6 * scale), 20 * scale, red)
+	_optical_text("ALIGN THE TWO CENTRE STROKES", centre + Vector2(0, bounds.size.y * .35), 11 * scale, Color(.11, .13, .08, .72))
+
+
+func _reticle_line(a: Vector2, b: Vector2, scale: float, ink: Color = Color(.055, .075, .045, .56)) -> void:
+	draw_line(a, b, Color(.87, .89, .76, .17), maxf(1.1, scale * 1.5), true)
+	draw_line(a, b, ink, maxf(.65, scale * .7), true)
+
+
+func _optical_text(value: String, baseline: Vector2, font_size: float, color: Color) -> void:
+	var pixels := maxi(9, int(round(font_size)))
+	var dimensions := FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+	var at := baseline - Vector2(dimensions.x * .5, 0)
+	# A dark shadow protects red digits; etched black legends get only a faint
+	# glass highlight, avoiding the bright outlined lettering of binocular aids.
+	var shadow := Color(.015,.018,.012,.62) if color.r > .4 else Color(.87,.89,.77,.18)
+	draw_string_outline(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 1, shadow)
+	draw_string(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
 func _draw_binoculars(centre: Vector2, radius: float, scale: float) -> void:

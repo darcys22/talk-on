@@ -84,6 +84,19 @@ all playable locations representable by spoken three-digit east/north grid group
 Do not rotate a bearing value to make a visual appear correct: fix the frame
 conversion at the owner boundary.
 
+## Optical readings
+
+`RangingTool` supplies one measurement snapshot for the rangefinder eyepiece,
+rear AZT/RNG/ELE windows, tripod angle windows and recorded notes. Azimuth
+uses global north-clockwise yaw, range is the manually adjusted drum rounded
+to a metre, and elevation uses positive-up pitch rounded to 0.01°. The body
+and tripod elevation labels have distinct bindings. The optical overlay owns
+the shared drawing/click layout for its three readings.
+
+The broad eyecup crops the live 3D camera view. Its displayed magnification is
+`tan(normal_fov / 2) / tan(optical_fov / 2)`. The coincidence cue continues to
+respond to the range wheels; changing the reticle does not enter target data.
+
 ## Radio and aircraft
 
 `Radio.presets` stores R1–R5 type/mode/frequency; `receivers.A/B` stores assigned

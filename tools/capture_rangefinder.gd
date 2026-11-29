@@ -1,0 +1,122 @@
+extends Node
+## Review the actual authored rangefinder and its live sight, without providers.
+
+const SIZES: Array[Vector2i] = [Vector2i(1440,900),Vector2i(960,600)]
+const CASES := [
+	{"id":"level","bearing":26.5,"pitch":-1.6,"range":1200.0},
+	{"id":"depression","bearing":6.0,"pitch":-11.03,"range":412.0},
+	{"id":"elevation","bearing":359.9,"pitch":19.99,"range":4000.0},
+]
+
+var _main: Node
+var _output := "/tmp/talk-on-rangefinder"
+
+
+func _ready() -> void:
+	_capture.call_deferred()
+
+
+func _capture() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--output-dir="): _output = argument.trim_prefix("--output-dir=")
+	DirAccess.make_dir_recursive_absolute(_output)
+	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
+	get_tree().root.add_child(_main)
+	await get_tree().process_frame
+	TestSession.start(0,_main)
+	Sound.set_muted(true,false)
+	Game.paused = true
+	_main.player.active = false
+	_main.valley.set_process(false)
+	var player: Player = _main.player
+	var tool: RangingTool = _main.ranging
+	player.global_position = _main.tower.post_to_world(Vector3(-2.3,Tower.ROOF_Y,-2.5))
+	player.look_heading(26.5,-1.6)
+	_main._open_tool("rangefinder")
+	if not tool.deploy():
+		push_error("Rangefinder review placement failed: " + tool.status)
+		await _finish(1)
+		return
+	tool.lower_optics()
+	_main._notice_time = 0.0
+	var review := Camera3D.new()
+	review.near = .04
+	review.far = 9000
+	review.cull_mask = 9
+	add_child(review)
+	for size: Vector2i in SIZES:
+		get_window().size = size
+		get_window().content_scale_size = size
+		var suffix := "_%dx%d.png" % [size.x,size.y]
+		for sample: Dictionary in CASES:
+			player.focus_fov = Player.FOV_NORMAL
+			player.camera.fov = Player.FOV_NORMAL
+			tool.yaw = float(sample.bearing)
+			tool.pitch = float(sample.pitch)
+			tool.drum = float(sample.range)
+			tool._sync_tripod()
+			tool._process(0)
+			var body: Node3D = tool.body
+			review.fov = Player.FOV_NORMAL
+			review.global_position = body.to_global(Vector3(.28,.43,1.0))
+			review.look_at(body.to_global(Vector3(0,.025,.05)))
+			review.make_current()
+			await _save("01_exterior_" + str(sample.id) + suffix)
+			review.fov = 44
+			review.global_position = body.to_global(Vector3(.10,.35,.90))
+			review.look_at(body.to_global(Vector3(0,.155,.264)))
+			await _save("02_readout_bank_" + str(sample.id) + suffix)
+			for key: String in ["BearingReadout","RangeReadout","ElevationReadout"]:
+				var anchor := body.find_child(key,true,false)
+				var values := anchor.find_children("*","Label3D",true,false) if anchor != null else []
+				print("RANGEFINDER BODY ",sample.id," ",key,": ",str(values[0].text) if not values.is_empty() else "MISSING")
+			print("RANGEFINDER SNAPSHOT ",sample.id,": ",tool.measurement_snapshot())
+			tool.toggle_optics()
+			await _save("03_sight_" + str(sample.id) + suffix)
+			tool.lower_optics()
+			if str(sample.id) == "depression":
+				review.make_current()
+				for key: String in ["BearingReadout","RangeReadout","ElevationReadout"]:
+					var anchor := body.find_child(key + "Hit",true,false) as Node3D
+					if anchor == null:
+						push_error("Missing rangefinder hit anchor: " + key)
+						await _finish(1)
+						return
+					var event := InputEventMouseButton.new()
+					event.position = review.unproject_position(anchor.global_position)
+					event.button_index = MOUSE_BUTTON_LEFT
+					event.pressed = true
+					var hit := tool.hit_test(review,event.position)
+					if str(hit.get("id","")) != key:
+						push_error("Rangefinder review hit missed " + key + ": " + str(hit))
+						await _finish(1)
+						return
+					tool.handle_pointer(event,hit)
+					event.pressed = false
+					tool.handle_pointer(event,hit)
+				_main._open_tool("handboard")
+				var eye := review.global_position
+				player.focus_at(eye - Vector3.UP * Player.EYE_HEIGHT,body.to_global(Vector3(0,.155,.264)),44)
+				player.global_position.y = Tower.ROOF_Y
+				player.camera.position.y = eye.y - Tower.ROOF_Y
+				player.camera.make_current()
+				await _save("04_noted_readings" + suffix)
+				_main._open_tool("handboard")
+	print("RANGEFINDER CAPTURE PASSED")
+	await _finish(0)
+
+
+func _save(filename: String) -> void:
+	for index in 12:
+		Game.paused = true
+		_main.player.active = false
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(_output.path_join(filename))
+	print("RANGEFINDER REVIEW: " + _output.path_join(filename))
+
+
+func _finish(code: int) -> void:
+	await Sound.shutdown()
+	get_tree().quit(code)

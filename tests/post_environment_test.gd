@@ -115,6 +115,8 @@ func _check_navigation_and_tools() -> void:
 	_check(absf(tripod_local.y - Tower.ROOF_Y) < 0.001 and absf(tripod_local.x) < 0.01 and absf(tripod_local.z + 0.9) < 0.01, "tripod placement transforms post-local support back into world space")
 	_check(player.global_transform.is_equal_approx(observer) and absf(wrapf(ranging.bearing() - tower.heading_degrees, -180, 180)) < 0.11, "RF optical entry preserves the observer and its compass stays global")
 	ranging.pick_up()
+	# Isolate the roof/radio ray from the carried instrument's foreground controls.
+	ranging.toggle_rangefinder()
 	var target: Vector3 = _main.mechanical_radio.control_position("TransmitButton")
 	var direction := target - player.camera.global_position
 	player.look_heading(rad_to_deg(atan2(direction.x, -direction.z)), rad_to_deg(asin(direction.normalized().y)))
@@ -128,6 +130,7 @@ func _check_navigation_and_tools() -> void:
 	if not _walk_local_to(Vector2(landing.x, 0), "returning across rotated roof"): return
 	if not _walk_local_to(landing, "returning to rotated stair head"): return
 	if not _walk_local_to(approach, "rotated stair descent"): return
+	ranging.toggle_rangefinder()
 	var centre := Tower.TABLE_FOOTPRINT.get_center()
 	player.global_position = tower.post_to_world(Vector3(centre.x, Tower.FLOOR_Y, centre.y + 0.9))
 	player.look_heading(tower.heading_degrees)

@@ -4,6 +4,7 @@ extends Node3D
 
 const OPERATOR_REACH := 1.4
 const TRIPOD_CLEARANCE := 0.4
+const BODY_READOUT_SIZE := Vector2(0.145, 0.046)
 
 var player: Player
 var equipped := ""
@@ -23,7 +24,6 @@ var _held: Node3D
 var _binocular_rig: Node3D
 var _pan: Node3D
 var _elevation: Node3D
-var _base_heading := 0.0
 var _drag := ""
 var _last_hit: Dictionary = {}
 var _readouts: Dictionary = {}
@@ -58,10 +58,11 @@ func setup(owner_player: Player) -> void:
 	add_child(view_camera)
 	_make_readout(body, "RangeReadout", "range")
 	_make_readout(body, "BearingReadout", "bearing")
+	_make_readout(body, "ElevationReadout", "body_elevation")
 	_compass_card = body.find_child("RangeCompassCard", true, false) as Node3D
 	_compass_needle = body.find_child("RangeCompassNeedle", true, false) as Node3D
 	_make_readout(tripod, "PanCoarseWheelReadout", "pan")
-	_make_readout(tripod, "ElevationCoarseWheelReadout", "elevation")
+	_make_readout(tripod, "ElevationCoarseWheelReadout", "tripod_elevation")
 	_collect_meshes(body)
 	_collect_meshes(tripod)
 	_collect_meshes(binocular_model)
@@ -97,10 +98,10 @@ func _make_readout(model: Node3D, anchor_name: String, id: String) -> void:
 	if anchor == null: return
 	var label := Label3D.new()
 	label.font = StationView.mono_font()
-	label.font_size = 44
-	label.pixel_size = 0.0008
+	label.font_size = 40
+	label.pixel_size = 0.0007
 	label.outline_size = 0
-	label.modulate = Color("eadbb2")
+	label.modulate = Color("c74328")
 	label.layers = 8 if model == tripod else 2
 	anchor.add_child(label)
 	_readouts[id] = label
@@ -196,7 +197,7 @@ func lower_optics() -> void:
 	optics_active = false
 	player.optics_active = false
 	player.camera.make_current()
-	_update_bearing_display()
+	_update_readouts()
 
 
 func deploy() -> bool:
@@ -239,8 +240,7 @@ func deploy() -> bool:
 				status = "No clear floor in front. Step away from the furniture before placing the tripod."
 				return false
 	tripod.global_position = post.post_to_world(at) if post != null else at
-	_base_heading = fposmod(-rad_to_deg(player.rotation.y), 360)
-	yaw = _base_heading
+	yaw = fposmod(-rad_to_deg(player.rotation.y), 360)
 	pitch = clampf(rad_to_deg(player.camera.rotation.x), -35, 20)
 	_pan.rotation.y = -deg_to_rad(yaw)
 	_elevation.rotation.x = deg_to_rad(pitch)
@@ -248,7 +248,7 @@ func deploy() -> bool:
 	body.transform = Transform3D.IDENTITY
 	_set_layer(body, 8)
 	deployed = true
-	_update_bearing_display()
+	_update_readouts()
 	tripod.show()
 	_held.hide()
 	Sound.click()
@@ -268,7 +268,7 @@ func pick_up() -> bool:
 	deployed = false
 	equipped = "rangefinder"
 	_sync_held_aim()
-	_update_bearing_display()
+	_update_readouts()
 	tripod.hide()
 	_held.show()
 	status = "Rangefinder picked up. P places it again; R stows it."
@@ -280,7 +280,7 @@ func note_range() -> void:
 	if equipped == "binoculars":
 		Game.note_reading("estimated_range", binocular_range, "Binocular estimate", "m")
 	else:
-		Game.note_range(snappedf(drum, 1.0))
+		Game.note_range(float(measurement_snapshot().range))
 	Sound.paper()
 
 
@@ -290,8 +290,30 @@ func bearing() -> float:
 
 
 func note_bearing() -> void:
-	Game.note_bearing(bearing())
+	Game.note_bearing(float(measurement_snapshot().azimuth))
 	Sound.paper()
+
+
+func note_elevation() -> void:
+	Game.note_reading("elevation", float(measurement_snapshot().elevation), "Elevation", "deg")
+	Sound.paper()
+
+
+## One snapshot feeds the glass, exterior windows and recorded observations.
+## Range is the manually set coincidence drum, never a hidden true-distance fix.
+func measurement_snapshot() -> Dictionary:
+	var azimuth := bearing()
+	var distance := snappedf(drum, 1.0)
+	var actual_pitch := pitch if deployed or player == null else rad_to_deg(player.camera.rotation.x)
+	var elevation := snappedf(actual_pitch, 0.01)
+	if is_zero_approx(elevation): elevation = 0.0
+	return {"azimuth": azimuth, "range": distance, "elevation": elevation,
+		"text": {"azimuth": "%05.1f" % azimuth, "range": "%04d" % int(distance), "elevation": "%+06.2f" % elevation}}
+
+
+func optical_magnification() -> float:
+	var source_fov := player.camera.fov if player != null else Player.FOV_NORMAL
+	return tan(deg_to_rad(source_fov * .5)) / tan(deg_to_rad(view_camera.fov * .5))
 
 
 func _sync_held_aim() -> void:
@@ -301,13 +323,18 @@ func _sync_held_aim() -> void:
 	pitch = rad_to_deg(player.camera.rotation.x)
 
 
-func _update_bearing_display() -> void:
+func _update_readouts() -> void:
 	var aim := yaw if deployed or player == null else fposmod(-rad_to_deg(player.rotation.y), 360.0)
 	# Counter-rotate the magnetic card: its local -Z north stays aligned with
 	# world north while the rangefinder and its fixed index traverse beneath it.
 	if _compass_card != null: _compass_card.rotation.y = deg_to_rad(aim)
 	if _compass_needle != null: _compass_needle.rotation.y = deg_to_rad(aim)
-	if _readouts.has("bearing"): (_readouts.bearing as Label3D).text = "%05.1f°" % bearing()
+	var reading := measurement_snapshot()
+	if _readouts.has("range"): (_readouts.range as Label3D).text = "%s m" % str(reading.text.range)
+	if _readouts.has("bearing"): (_readouts.bearing as Label3D).text = "%s°" % str(reading.text.azimuth)
+	if _readouts.has("pan"): (_readouts.pan as Label3D).text = "%s°" % str(reading.text.azimuth)
+	for key: String in ["body_elevation", "tripod_elevation"]:
+		if _readouts.has(key): (_readouts[key] as Label3D).text = "%s°" % str(reading.text.elevation)
 
 
 func true_range() -> float:
@@ -337,7 +364,13 @@ func aim_mouse(event: InputEventMouseMotion) -> void:
 func optical_input(event: InputEventMouse) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			note_range()
+			var field := ""
+			if equipped == "rangefinder":
+				field = RangingOverlay.reading_at(event.position, get_viewport().get_visible_rect().size)
+			match field:
+				"azimuth": note_bearing()
+				"elevation": note_elevation()
+				_: note_range()
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
 			if equipped == "binoculars": binocular_range = clampf(binocular_range + direction * 50, 100, 4000)
@@ -357,10 +390,7 @@ func _process(_delta: float) -> void:
 	if optics_active:
 		_update_camera()
 		view_camera.make_current()
-	if _readouts.has("range"): (_readouts.range as Label3D).text = "%04d m" % int(drum)
-	if _readouts.has("pan"): (_readouts.pan as Label3D).text = "%+06.1f" % wrapf(yaw - _base_heading, -180, 180)
-	if _readouts.has("elevation"): (_readouts.elevation as Label3D).text = "%+05.1f" % pitch
-	_update_bearing_display()
+	_update_readouts()
 
 
 func _update_camera() -> void:
@@ -377,7 +407,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 	if not enabled or optics_active: return {}
 	if allow_outside and _drag != "": return _last_hit
 	var best: Dictionary = {}
-	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "RangeReadout", "BearingReadout", "Eyepiece", "CarryHandle"]
+	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "RangeReadout", "BearingReadout", "ElevationReadout", "Eyepiece", "CarryHandle"]
 	var roots: Array[Node3D] = []
 	if deployed or equipped == "rangefinder": roots.append(body)
 	if deployed:
@@ -387,7 +417,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 	for model in roots:
 		for id: String in names:
 			var marker := model.find_child(id + "Hit", true, false) as Node3D
-			if marker == null and id in ["RangeReadout", "BearingReadout"]:
+			if marker == null and id in ["RangeReadout", "BearingReadout", "ElevationReadout"]:
 				marker = model.find_child(id, true, false) as Node3D
 			if marker == null: continue
 			var radius := 0.08 if "Coarse" in id else 0.045
@@ -397,8 +427,8 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 			if id != "CarryHandle" and ray.dot(marker.global_transform.basis.z) >= 0: continue
 			var distance := 0.0
 			var score := 0.0
-			if id in ["RangeReadout", "BearingReadout"]:
-				var dimensions := Vector2(0.250, 0.052) if id == "RangeReadout" else Vector2(0.150, 0.046)
+			if id in ["RangeReadout", "BearingReadout", "ElevationReadout"]:
+				var dimensions := BODY_READOUT_SIZE
 				var half := dimensions * 0.5
 				var inverse := marker.global_transform.affine_inverse()
 				var local_origin := inverse * origin
@@ -421,7 +451,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 			if not best.is_empty() and absf(distance - float(best.distance)) <= 0.15:
 				preferred = score < float(best.score)
 			if distance > 0 and distance < 3.2 and preferred:
-				var prompt: String = str({"Eyepiece": "Look through the eyepiece" if deployed or model == binocular_model else "Place the rangefinder with P before looking through", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
+				var prompt: String = str({"Eyepiece": "Look through the eyepiece" if deployed or model == binocular_model else "Place the rangefinder with P before looking through", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "ElevationReadout": "Record the rangefinder elevation", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
 				best = {"id": id, "position": pointer, "distance": distance, "score": score, "model": model, "screen_center": camera.unproject_position(marker.global_position), "prompt": prompt}
 	return best
 
@@ -439,6 +469,7 @@ func handle_pointer(event: InputEventMouse, hit: Dictionary) -> void:
 					if deployed: pick_up()
 				"MeasureButton", "RangeReadout": note_range()
 				"BearingReadout": note_bearing()
+				"ElevationReadout": note_elevation()
 				_:
 					_drag = id
 					_last_hit = hit
@@ -470,7 +501,7 @@ func _adjust(id: String, amount: float) -> void:
 		_sync_tripod()
 	elif id.begins_with("Pan") or id.begins_with("Elevation"):
 		player.look_heading(yaw, pitch)
-	_update_bearing_display()
+	_update_readouts()
 	Sound.click()
 
 

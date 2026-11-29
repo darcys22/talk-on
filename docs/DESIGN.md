@@ -121,8 +121,15 @@ reliably over paper or HUD controls. Shift gives fine adjustment where supported
 
 The rangefinder retains its world bearing/elevation when the player walks away.
 It has separate authored coarse/fine pan and elevation wheels, an adjustable
-range drum, a built-in magnetic compass and lowered numeric windows. The player
-aligns the stereo view, leaves the eyepiece and records bearing and distance.
+range drum and a built-in magnetic compass. The eyepiece has a broad rounded
+aperture, fine concentric reticle and three red readings across its top:
+AZT bearing, RNG metres and signed ELE elevation. Its rear instrument bank
+shows the same values in the same order. Bearing resolves to 0.1°, the set
+range to one metre and elevation to 0.01°; positive elevation points upwards.
+The tripod's angle windows follow the same global bearing and elevation. The player aligns
+the coincidence index with the range wheels and clicks a reading to record it,
+inside the sight or on the instrument. Magnification reflects the actual camera
+projection. Binocular optics retain their separate mil scale and range estimate.
 Tripod placement needs clear, flat support on the operator's floor. It is
 rejected over the shaft, stairs or furniture. Use/pickup requires arm's reach
 and the same floor. These actions never teleport the operator or rotate the body

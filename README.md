@@ -127,6 +127,16 @@ use it; a distant R/P cannot move you to it. Its retained aim, range drum and
 magnetic bearing stay with the tripod when you leave. Binoculars follow your
 current gaze instead.
 
+The rangefinder's sight and rear windows share three readings: **AZT** magnetic
+bearing, **RNG** the range drum in metres, and **ELE** elevation in degrees
+(positive upwards). Adjust the coarse/fine range wheels to align the coincidence
+index, then click a reading to copy it to notes. The sight has a broad optical
+aperture, etched circular reticle and a magnification indicator.
+
+![Rangefinder sight](docs/images/rangefinder-sight.png)
+
+[Matching exterior readout bank](docs/images/rangefinder-exterior.png)
+
 The 4.2-metre drafting deck holds a 3.8-metre map sheet. Drag either side clamp
 up/down to tilt it from 15° to 55°; the paper, marks and attached cards follow.
 The near-edge pencil choices stay small so most of the sheet is available for
