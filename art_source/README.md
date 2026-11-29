@@ -115,30 +115,72 @@ from a tailored twill coat cuff; the case is proportionate to the roughly
 front. Runtime uses the same time of day as the wall clock and chooses the
 raised-view camera placement; there is no baked time or countdown.
 
-## Unified radio contract
+## Dual-watch voice radio contract
 
-`radio.glb` is one cabinet. Its front is local +Z. `FrontControls` contains
-the six grid drums, heading wheels, numbered memory selector and primary
-actions. `ReceiverSidePanel` faces local +X, with a +90° Y rotation, and
-contains the type, coarse/fine tuning, power, mode, volume and signal controls.
-Use each control's actual basis when testing pointer facing or dragging.
+`radio.glb` is one finished continuous cabinet. Its front is local +Z;
+`ReceiverSidePanel` faces local +X, with a +90° Y rotation. The front carries
+two inset A/B receiver strips, centre microphone meter, properly moulded
+handset/cradle with coiled lead, large spring-loaded PTT button, transmit
+selector and cloth-backed pressed speaker grille. Grid drums, heading wheels,
+readback/repeat buttons, clearance and abort levers have been removed from
+both geometry and runtime bindings. Those instructions are spoken.
 
-Moving controls retain separate named nodes, with `<Name>Hit` anchors on
-their visible faces. Wheels rotate around local Z; levers rotate around
-local X; push-buttons move along local −Z. `RadioSelectWheel` is on `ReceiverSidePanel`, beside its selected-bank
-readout, and selects one of five memories. `TypeWheel` changes that memory's
-radio type.
-`Radio1Lamp` through `Radio5Lamp` are separate lens-only meshes, so changing
-selected-lamp emission leaves the brass bezels and number plates unchanged.
-`SideRadio1Lamp` through `SideRadio5Lamp` repeat those indications on the
-receiver face. Front `Radio1NoteHit`–`Radio5NoteHit` and side
-`SideRadio1NoteHit`–`SideRadio5NoteHit` sit on the R1–R5 labels, so clicking an
-actual label can record that memory without selecting or retuning it.
+`FrontControls` contains `VolumeWheelA/B`, `SquelchLeverA/B`,
+`TxSelectorLever`, `Handset` and `TransmitButton`. The fluted bakelite
+volume knobs have independent spindles, skirts, engraved scales and cream
+indices. Squelch and transmit A/B selection are genuine two-position levers,
+with separate hinge axles, insulated grips, quadrants and readable stops. All moving controls keep separate named nodes with
+`<Name>Hit` anchors on the visible faces. Wheels rotate around local Z;
+the main-power, squelch and A/B levers rotate around local X; push-buttons and the handset
+move along local −Z. PTT uses true press/release capture, including release
+outside its geometry, and a separate cancellation signal.
 
-The front-right action column places handset/transmit above clearance and
-abort. Confirm/repeat accompany a static CHECK WALL LOG plaque. Runtime
-instrument inscriptions show settings and manual data; pilot conversation
-and flight progress are printed on the wall log.
+`ReceiverAReadout` / `ReceiverBReadout` identify each receiver's assigned
+memory and type. `ReceiverAFrequencyReadout` / `ReceiverBFrequencyReadout`
+show those assigned frequencies, independently of the programming selector.
+`TxSelectorReadout` identifies the outgoing channel. `ARxLamp` and `BRxLamp`
+are separate lens-only meshes and can illuminate together; `TxLamp` is the
+outgoing-voice indicator. `MicrophoneNeedle` pivots around local Z to show
+actual microphone level. Labels show only instrument settings, never pilot
+conversation or countdowns.
+
+The side retains `RadioSelectWheel`, now labelled PROGRAM MEMORY, plus
+`TypeWheel`, `CoarseTuneWheel`, `FineTuneWheel`, `ModeWheel`,
+`GeneratorLever` (the single MAIN POWER action) and `SignalNeedle`.
+`AssignAButton` and `AssignBButton` load the memory being programmed into
+receiver A or B. `SideRadio1Lamp`–`SideRadio5Lamp` indicate which memory
+is being edited; `SideRadio1NoteHit`–`SideRadio5NoteHit` sit on the actual
+R1–R5 plaques for reference notes. They do not indicate reception or TX.
+The side signal needle measures the programmed memory without changing TX.
+
+Regenerate the radio and manual while preserving every other GLB and its source
+position in the packed gallery:
+
+```sh
+uv run tools/build_assets.py --refresh-radio
+```
+
+
+## Handheld operator manual
+
+`radio_manual.glb` has a `RadioManual` root. It is a real open book in local
+XY, printed faces toward +Z. Two rounded leather cover boards, canvas lining,
+individual paper signatures, curved gutters, impressed fore-edges, saddle
+stitching, raised sewn spine bands, folded brass corner guards and a woven
+chapter marker remain visible around the printed pages. A profiled supporting
+left hand, curved fingers/thumb and folded coat cuff carry the lower corner.
+The cover spans approximately X±0.2095/Y±0.148; the holding cuff extends to
+Y−0.272. The book uses the established authored material family.
+
+`ManualLeftPage` is `(-0.106, 0, 0.014)` and `ManualRightPage` is
+`(0.106, 0, 0.014)`, both with +Y at the top and +Z toward the observer.
+Each live print rectangle is 0.178×0.232m. `ManualLeftPaper` and
+`ManualRightPaper` are independent named meshes with full 0–1 page UVs,
+3mm below their anchors. The runtime can replace only their paper materials
+with readable page SubViewports; the actual book remains imported geometry.
+`ManualGripAnchor` is `(-0.177, -0.157, -0.012)`. Book pages never capture
+plotting or camera movement, and the other hand can retain the notes board.
+
 
 ## Small reference card
 

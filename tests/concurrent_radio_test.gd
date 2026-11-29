@@ -1,10 +1,12 @@
 extends Node3D
-## Separate channels share a station, never a conversation or aircraft timer.
+## Two monitored nets, bounded voice deadlines and identified aircraft lifetimes.
 
 var _failures: PackedStringArray = []
 var _starts: Array[Dictionary] = []
+var _messages: Array[Dictionary] = []
 var _impacts := 0
 var _valley: Valley
+var _utterance := 0
 
 
 func _ready() -> void:
@@ -12,23 +14,22 @@ func _ready() -> void:
 	add_child(_valley)
 	Game.aircraft_run_started.connect(_record_start)
 	Game.impacts.connect(_record_impact)
+	Game.radio.traffic.connect(_record_message)
 	var saved_mute := Sound.is_muted()
 	Sound.set_muted(true, false)
 	Sound.start_session()
 	Sound.set_process(false)
 	Game.set_process(false)
+	_test_dual_monitoring()
 	_test_concurrent_strikes()
 	await get_tree().create_timer(0.12).timeout
-	await _test_concurrent_mix()
 	_test_independent_abort()
 	await get_tree().create_timer(0.12).timeout
-	_test_contact_timeouts()
-	await get_tree().create_timer(0.12).timeout
+	_test_bounded_delivery_and_stale_clearance()
+	_test_large_tick_and_message_expiry()
+	_test_readback_timeout()
+	_test_abandon_and_restart()
 	_test_completion_gates()
-	await get_tree().create_timer(0.12).timeout
-	_test_abandon_session()
-	await get_tree().create_timer(0.12).timeout
-	_test_mission_reset()
 	Sound.set_muted(saved_mute, false)
 	await Sound.shutdown()
 	if _failures.is_empty():
@@ -52,249 +53,199 @@ func _record_impact(_points: Array, _radius: float) -> void:
 	_impacts += 1
 
 
+func _record_message(message: Dictionary) -> void:
+	_messages.append(message.duplicate(true))
+
+
 func _start() -> Radio:
-	TestSession.start(0)
+	TestSession.start()
 	Game.mission.tutorial = false
 	Game.paused = true
 	_starts.clear()
+	_messages.clear()
 	_impacts = 0
 	var radio: Radio = Game.radio
-	radio.generator_on = true
-	for id: String in radio.sets: radio.sets[id].warm = 1.0
-	for index in 2:
-		var net: Dictionary = radio.air_nets[index]
-		radio.select_radio("R%d" % (index + 1))
-		radio.set_type(str(net.set_id))
-		radio.set_mode(str(net.mode))
-		radio.freq = float(net.frequency)
-	radio.select_radio("R1")
+	TestSession.program_air(radio, "A", 0, "R1")
+	TestSession.program_air(radio, "B", 1, "R2")
+	radio.select_tx("A")
 	return radio
 
 
 func _begin_two_calls(radio: Radio) -> Array[Dictionary]:
-	Game.set_target_grid("700-700")
-	Game.set_attack_heading(25)
-	_check(radio.transmit_target(), "R1 starts Anvil's call")
+	_check(bool(TestSession.instruct(radio, "order", "700-700", 25, "A").accepted), "A starts Anvil's spoken target order")
+	_check(bool(TestSession.instruct(radio, "order", "600-600", 137, "B").accepted), "B accepts Magpie while Anvil has an independent call")
 	var anvil := radio.conversation_for_flight("dive_bomber")
-	radio.select_radio("R2")
-	Game.set_target_grid("600-600")
-	Game.set_attack_heading(137)
-	_check(radio.transmit_problem() == "" and radio.transmit_target(), "a second channel accepts Magpie while Anvil is still transmitting")
 	var magpie := radio.conversation_for_flight("fighter")
-	_check(radio.conversations.size() == 2 and str(anvil.id) != str(magpie.id), "two aircraft own distinct conversations")
-	_check(str(anvil.pending.grid) == "700-700" and int(anvil.pending.heading) == 25 and str(magpie.pending.grid) == "600-600" and int(magpie.pending.heading) == 137, "each transmitted target and heading remain immutable")
-	radio.tick(Radio.SEND_TIME + 0.1)
-	_check(int(anvil.phase) == Radio.Phase.READBACK and str(anvil.pending.heard_grid) == "", "Anvil's readback waits on its own unattended channel")
-	_check(int(magpie.phase) == Radio.Phase.READBACK and str(magpie.pending.heard_grid) != "", "Magpie's readback arrives on the selected channel")
-	radio.select_radio("R1")
-	radio.tick(0.1)
-	anvil.pending.heard_grid = anvil.pending.grid # Operator checked the readback.
-	radio.confirm_readback()
-	# Anvil takes75s and Magpie40s. Dispatch Magpie35s later so their actual
-	# independent ETA clocks produce overlapping run-ins, without editing timers.
+	_check(radio.conversations.size() == 2 and str(anvil.id) != str(magpie.id), "the two aircraft have distinct conversation identities")
+	radio.tick(Radio.SEND_TIME + 0.01)
+	_check(str(anvil.pending.heard_grid) != "" and str(magpie.pending.heard_grid) != "", "both monitored receivers deliver their readbacks regardless of TX selection")
+	TestSession.instruct(radio, "confirm", null, null, "A")
+	# Dispatch Magpie35s after Anvil so75s and40s ETA clocks reach approach together.
 	radio.tick(35.0)
-	radio.select_radio("R2")
-	magpie.pending.heard_grid = magpie.pending.grid
-	radio.confirm_readback()
-	_check(int(anvil.phase) == Radio.Phase.INBOUND and int(magpie.phase) == Radio.Phase.INBOUND, "both aircraft can be inbound concurrently")
-	_check(not Game.flights_left.has("dive_bomber") and not Game.flights_left.has("fighter"), "each dispatched operational sortie is consumed exactly once")
-	_check(is_equal_approx(float(anvil.timer), float(magpie.timer)), "different dispatch times preserve independent aircraft ETAs")
+	TestSession.instruct(radio, "confirm", null, null, "B")
+	_check(int(anvil.phase) == Radio.Phase.INBOUND and int(magpie.phase) == Radio.Phase.INBOUND and is_equal_approx(float(anvil.timer), float(magpie.timer)), "aircraft ETAs advance independently and overlap without changing their timers")
 	radio.tick(40.0 - Radio.RUN_IN_TIME)
-	_check(int(anvil.phase) == Radio.Phase.RUN_IN and int(magpie.phase) == Radio.Phase.RUN_IN and _starts.size() == 2, "both independent ETAs generate identified run-in events")
+	_check(anvil.phase == Radio.Phase.APPROACH and magpie.phase == Radio.Phase.APPROACH, "each arriving aircraft owns its own cue-delivery allowance")
+	radio.speech_delivered(str(anvil.cue_id))
+	radio.speech_delivered(str(magpie.cue_id))
+	_check(anvil.phase == Radio.Phase.RUN_IN and magpie.phase == Radio.Phase.RUN_IN and _starts.size() == 2, "two delivered cues start independent authored attack runs")
 	return [anvil, magpie]
+
+
+func _test_dual_monitoring() -> void:
+	var radio := _start()
+	var a: Dictionary = radio.air_nets[0]
+	var b: Dictionary = radio.air_nets[1]
+	_check(radio.monitoring_slots(a) == ["A"] and radio.monitoring_slots(b) == ["B"], "A and B independently monitor the assigned nets")
+	_utterance += 1
+	var context := radio.begin_transmission("monitor-%d" % _utterance)
+	_check(radio.monitoring_slots(a).is_empty() and radio.monitoring_slots(b) == ["B"], "PTT suppresses only its half-duplex receiver while the other remains audible")
+	radio.cancel_transmission(context)
+	radio.assign_receiver("B", "R1")
+	_check(radio.monitoring_slots(a) == ["A", "B"] and radio.conversations.is_empty(), "duplicate receiver assignments identify one net without creating an aircraft")
+	TestSession.instruct(radio, "order", "700-700", 25, "A")
+	_check(not bool(TestSession.instruct(radio, "order", "600-600", 90, "B").accepted) and radio.conversations.size() == 1, "equivalent receiver assignments cannot duplicate a live flight")
+	radio.tick(Radio.SEND_TIME + 0.01)
+	var pilots: Array[Dictionary] = []
+	for message: Dictionary in _messages:
+		if message.kind == "pilot": pilots.append(message)
+	_check(pilots.size() == 2 and pilots[1].receivers == ["A", "B"], "one identified readback lists both listening paths for playback deduplication")
 
 
 func _test_concurrent_strikes() -> void:
 	var radio := _start()
-	var presets := radio.sets.duplicate(true)
-	# Trying the same flight through an equivalent memory cannot reserve a
-	# second aircraft, even when another sortie of that type is listed.
-	Game.set_target_grid("700-700")
-	_check(radio.transmit_target(), "the first channel accepts a call")
-	radio.select_radio("R3")
-	radio.set_type("VHF")
-	radio.freq = float(radio.air_nets[0].frequency)
-	Game.flights_left.append("dive_bomber")
-	_check(not radio.transmit_target() and radio.conversations.size() == 1 and _starts.is_empty(), "equivalent memories and duplicate sorties cannot duplicate an active aircraft")
-	radio.abort()
-	radio = _start()
-	presets = radio.sets.duplicate(true)
+	var saved := radio.presets.duplicate(true)
 	var calls := _begin_two_calls(radio)
 	var planes: Dictionary = _valley.get("_planes")
-	_check(planes.size() == 2 and Sound.active_flights().size() == 2, "two authored aircraft and separate spatial flybys coexist")
-	_check((planes[str(calls[0].id)].model as Node3D).position.distance_to((planes[str(calls[1].id)].model as Node3D).position) > 100.0, "the second run-in does not move the first aircraft onto its path")
+	_check(planes.size() == 2 and Sound.active_flights().size() == 2, "two real imported aircraft and identified spatial flybys coexist")
+	_check((planes[str(calls[0].id)].model as Node3D).position.distance_to((planes[str(calls[1].id)].model as Node3D).position) > 100, "a new run does not reposition the other aircraft")
+	for event: Dictionary in _starts:
+		_check(is_equal_approx(float(event.duration), Radio.RUN_IN_TIME), "visual flight duration is the same30s deadline as the radio pass")
 	Sound._tick_flights(3.0)
 	var gain_sum := 0.0
 	for entry: Dictionary in Sound.active_flights().values():
 		var voice: AudioStreamPlayer3D = Sound.get("_flight_players")[int(entry.voice)]
 		gain_sum += db_to_linear(voice.volume_db)
-		_check(voice.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED and voice.max_db <= Sound.AIRCRAFT_DB, "each simultaneous flyby retains non-amplifying spatial attenuation")
-	_check(gain_sum <= db_to_linear(Sound.AIRCRAFT_DB) + 0.000001, "all simultaneous aircraft share the established quiet gain budget")
-	radio.clear_hot() # R2 reaches only Magpie.
-	_check(bool(calls[1].cleared) and not bool(calls[0].cleared), "clearance on Magpie's channel cannot clear Anvil")
-	radio.select_radio("R1")
-	radio.clear_hot()
-	_check(bool(calls[0].cleared), "returning to Anvil's channel permits its independent clearance")
-	radio.select_radio("R5")
-	radio.tick(Radio.RUN_IN_TIME + 0.1)
-	_check(_impacts == 2 and not radio.has_active_calls(), "both cleared strikes release independently even after the operator changes channels")
-	for id: String in ["R1", "R2"]:
-		_check(radio.sets[id] == presets[id], "concurrent strike lifecycles preserve saved preset settings: " + id)
+	_check(gain_sum <= db_to_linear(Sound.AIRCRAFT_DB) + 0.000001, "concurrent aircraft retain the quiet aggregate gain budget")
+	TestSession.instruct(radio, "clear", null, null, "B")
+	_check(bool(calls[1].cleared) and not bool(calls[0].cleared), "Magpie's clearance cannot authorize Anvil")
+	TestSession.instruct(radio, "clear", null, null, "A")
+	radio.select_tx("B")
+	radio.tick(Radio.RUN_IN_TIME + 0.01)
+	_check(_impacts == 2 and not radio.has_active_calls(), "both accepted clearances release independently of later TX selection")
+	_check(radio.presets == saved, "aircraft lifecycle never rewrites saved channel memories")
 	Sound._tick_flights(Radio.RUN_IN_TIME + Sound.FLIGHT_TAIL + 1.0)
 	_valley._process(Radio.RUN_IN_TIME + 15.0)
-	_check(Sound.active_flights().is_empty() and (_valley.get("_planes") as Dictionary).is_empty(), "every concurrent visual and audio flyby retires after its finite departure")
+	_check(Sound.active_flights().is_empty() and (_valley.get("_planes") as Dictionary).is_empty(), "every identified model and finite aircraft sound retires")
 	for voice: AudioStreamPlayer3D in Sound.get("_flight_players"):
-		_check(not voice.playing, "retired concurrent aircraft cannot leave a sustained engine loop")
+		_check(not voice.playing, "a retired flyby leaves no sustained engine playback")
 
 
 func _test_independent_abort() -> void:
 	var radio := _start()
 	var calls := _begin_two_calls(radio)
-	radio.select_radio("R1")
-	radio.clear_hot()
-	radio.select_radio("R5")
-	radio.confirm_readback()
-	radio.say_again()
-	radio.clear_hot()
-	radio.abort()
-	_check(radio.conversations.size() == 2 and bool(calls[0].cleared) and not bool(calls[1].cleared), "an unrelated channel cannot acknowledge, repeat, clear or abort another flight")
-	radio.select_radio("R2")
-	radio.abort()
-	_check(radio.conversations.size() == 1 and radio.conversations.has("dive_bomber") and bool(calls[0].cleared), "aborting Magpie releases only its channel and leaves Anvil's clearance intact")
-	_check((_valley.get("_planes") as Dictionary).size() == 1 and Sound.active_flights().size() == 1, "abort stops only the matching aircraft model and sound")
-	radio.select_radio("R1")
-	radio.abort()
-	_check(not radio.has_active_calls() and _impacts == 0, "each aircraft can still be aborted before release, without resolving either strike")
-	_check((_valley.get("_planes") as Dictionary).is_empty() and Sound.active_flights().is_empty(), "all aborted run-ins stop their finite playback immediately")
+	TestSession.instruct(radio, "clear", null, null, "A")
+	var wrong := TestSession.instruct(radio, "abort", null, null, "B", "Anvil")
+	_check(not bool(wrong.accepted) and radio.conversations.size() == 2 and bool(calls[0].cleared), "wrong-channel callsign cannot abort another net")
+	TestSession.instruct(radio, "abort", null, null, "B")
+	_check(radio.conversations.size() == 1 and radio.conversations.has("dive_bomber") and bool(calls[0].cleared), "aborting B leaves A's call and clearance untouched")
+	_check((_valley.get("_planes") as Dictionary).size() == 1 and Sound.active_flights().size() == 1, "abort retires only the matching aircraft's model and sound")
+	TestSession.instruct(radio, "abort", null, null, "A")
+	_check(not radio.has_active_calls() and _impacts == 0, "a previously cleared aircraft can still abort before its release deadline")
+	_check((_valley.get("_planes") as Dictionary).is_empty() and Sound.active_flights().is_empty(), "all aborted run-ins stop locally and immediately")
 
 
-func _test_concurrent_mix() -> void:
+func _test_bounded_delivery_and_stale_clearance() -> void:
 	var radio := _start()
-	var calls := _begin_two_calls(radio)
-	var camera := Camera3D.new()
-	add_child(camera)
-	camera.make_current()
-	var capture := AudioEffectCapture.new()
-	capture.buffer_length = 2.0
-	AudioServer.add_bus_effect(0, capture)
-	Sound.set_muted(false, false)
-	Game.paused = false
-	Sound._tick_flights(3.0)
-	var flight: Dictionary = Sound.active_flights()[str(calls[0].id)]
-	var voice: AudioStreamPlayer3D = Sound.get("_flight_players")[int(flight.voice)]
-	camera.position = voice.position + Vector3(2, 0, 0)
-	Sound.set_process(true)
-	await get_tree().create_timer(0.12).timeout
-	capture.clear_buffer()
-	await get_tree().create_timer(0.25).timeout
-	var samples := capture.get_buffer(capture.get_frames_available())
-	radio.select_radio("R1")
-	radio.clear_hot()
-	radio.select_radio("R2")
-	radio.clear_hot()
-	camera.position = Game.world_of(Game.en_of_grid(str(calls[0].pending.grid)), 4.0)
-	radio.tick(Radio.RUN_IN_TIME + 0.1)
-	capture.clear_buffer()
-	await get_tree().create_timer(0.35).timeout
-	samples.append_array(capture.get_buffer(capture.get_frames_available()))
-	var metrics := _mix_metrics(samples)
-	_check(samples.size() > 0 and float(metrics.rms) > 0.00001, "identified concurrent flybys and real strike impacts reach the actual audio mixer")
-	_check(float(metrics.peak) < 0.22 and float(metrics.rms100) < 0.055, "two live aircraft and overlapping bomb releases retain comfortable mixed peak and100ms loudness")
-	print("AUDIO CONCURRENT frames=%d peak=%.6f max100ms_rms=%.6f" % [samples.size(), metrics.peak, metrics.rms100])
-	# Exercise each identified voice's departure, then let the real finite bomb
-	# samples and their watchdogs drain. Stop only continuing room ambience.
-	Sound._tick_flights(Radio.RUN_IN_TIME + Sound.FLIGHT_TAIL + 1.0)
-	await get_tree().create_timer((Sound.streams.impact as AudioStream).get_length() / 0.97 + 0.3).timeout
-	for child: Node in Sound.get_children():
-		if child is AudioStreamPlayer: child.stop()
-	await get_tree().create_timer(0.15).timeout
-	capture.clear_buffer()
-	await get_tree().create_timer(0.20).timeout
-	var tail := _mix_metrics(capture.get_buffer(capture.get_frames_available()))
-	_check(float(tail.peak) < 0.000001 and Sound.active_flights().is_empty(), "all concurrent aircraft and bomb tails become actual output silence")
-	print("AUDIO CONCURRENT TAIL peak=%.8f" % tail.peak)
-	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
-	Sound.set_process(false)
-	Sound.set_muted(true, false)
-	Game.paused = true
-	camera.queue_free()
-
-
-func _mix_metrics(samples: PackedVector2Array) -> Dictionary:
-	var peak := 0.0
-	var energy := 0.0
-	var window_energy := 0.0
-	var max_window := 0.0
-	var window := maxi(1, roundi(AudioServer.get_mix_rate() * 0.1))
-	for i in samples.size():
-		peak = maxf(peak, maxf(absf(samples[i].x), absf(samples[i].y)))
-		energy += samples[i].length_squared()
-		window_energy += samples[i].length_squared()
-		if i >= window: window_energy -= samples[i - window].length_squared()
-		max_window = maxf(max_window, window_energy)
-	return {"peak": peak, "rms": sqrt(energy / maxf(samples.size() * 2.0, 1.0)),
-		"rms100": sqrt(max_window / maxf(mini(window, samples.size()) * 2.0, 1.0))}
-
-
-func _test_contact_timeouts() -> void:
-	var radio := _start()
-	Game.set_target_grid("700-700")
-	_check(radio.transmit_target(), "a call can wait for an unattended readback")
-	radio.select_radio("R5")
-	radio.tick(Radio.SEND_TIME + 0.1)
-	radio.tick(Radio.READBACK_TIMEOUT + 0.1)
-	_check(not radio.has_active_calls() and Game.flights_left.has("dive_bomber"), "lost-contact readback timeout releases its channel without consuming an undispatched sortie")
-	radio.select_radio("R1")
-	_check(radio.transmit_problem() == "" and radio.transmit_target(), "the expired channel immediately accepts a fresh call")
-	radio.tick(Radio.SEND_TIME + 0.1)
-	radio.current_conversation().pending.heard_grid = radio.current_conversation().pending.grid
-	radio.confirm_readback()
-	radio.generator_on = false
-	radio.tick(75.0 - Radio.RUN_IN_TIME)
-	_check(radio.has_active_calls(), "power loss does not freeze or discard an inbound aircraft")
-	radio.tick(Radio.RUN_IN_TIME + 0.1)
+	TestSession.instruct(radio, "order", "700-700", 25)
+	radio.tick(Radio.SEND_TIME + 0.01)
+	TestSession.instruct(radio, "confirm")
+	var call := radio.current_conversation("A")
+	radio.tick(float(call.timer) - Radio.RUN_IN_TIME)
+	var old_cue := str(call.cue_id)
+	radio.set_volume(0.0, "A")
+	radio.tick(Radio.CUE_GRACE)
+	_check(call.phase == Radio.Phase.RUN_IN and is_equal_approx(float(call.timer), Radio.RUN_IN_TIME), "muted/offline cue cannot hold an aircraft beyond the8s delivery cap")
+	_utterance += 1
+	var late := radio.begin_transmission("late-%d" % _utterance)
+	radio.finish_transmission(late)
+	radio.tick(Radio.RUN_IN_TIME + 0.01)
+	_check(call.phase == Radio.Phase.INBOUND and int(call.go_arounds) == 1 and _impacts == 0, "an uncleared pass goes around at its deadline despite pending recognition")
+	var result := radio.submit_instruction(late, {"action": "clear", "recipient": "", "grid": null, "heading": null,
+		"needs_clarification": false, "clarification": "", "transcript": "Cleared hot."})
+	_check(not bool(result.accepted) and not bool(call.cleared), "late recognition cannot backdate clearance into an expired pass")
 	radio.tick(Radio.GO_AROUND_TIME)
-	radio.tick(Radio.RUN_IN_TIME + 0.1)
-	_check(not radio.has_active_calls() and _impacts == 0, "an unreachable aircraft makes one go-around then returns, releasing its channel without weapons")
+	_check(call.phase == Radio.Phase.APPROACH and int(call.pass) == 2, "the go-around has a new pass identity")
+	radio.speech_delivered(old_cue)
+	_check(call.phase == Radio.Phase.APPROACH, "a delayed old pilot cue cannot start the new pass")
+	radio.tick(Radio.CUE_GRACE)
+	radio.tick(Radio.RUN_IN_TIME + 0.01)
+	_check(not radio.has_active_calls() and _impacts == 0, "two unanswered passes retire the aircraft without indefinite busy state")
 
 
-func _test_abandon_session() -> void:
+func _test_readback_timeout() -> void:
+	var radio := _start()
+	radio.set_volume(0.0, "A")
+	TestSession.instruct(radio, "order", "700-700", 25)
+	radio.tick(Radio.SEND_TIME + 0.01)
+	var call := radio.current_conversation("A")
+	_check(call.pending.heard_grid == "", "an inaudible receiver does not deliver a hidden readback")
+	radio.tick(Radio.READBACK_TIMEOUT + 0.01)
+	_check(not radio.has_active_calls() and Game.flights_left.has("dive_bomber"), "unanswered readback expires without consuming an undispatched sortie")
+	radio.set_volume(0.75, "A")
+	_check(bool(TestSession.instruct(radio, "order", "700-700", 25).accepted), "the expired channel immediately accepts another real order")
+
+
+func _test_large_tick_and_message_expiry() -> void:
+	var radio := _start()
+	TestSession.instruct(radio, "order", "700-700", 25)
+	radio.tick(Radio.SEND_TIME + 0.01)
+	var readback: Dictionary = _messages.back().duplicate(true)
+	_check(radio.is_message_current(readback), "a current readback is eligible for voice playback")
+	TestSession.instruct(radio, "confirm")
+	_check(not radio.is_message_current(readback), "late synthesis cannot play an obsolete readback after dispatch")
+	var call := radio.current_conversation("A")
+	# A stalled frame crossing the entire first pass must not create a fresh38s
+	# allowance at its end; the cue deadline is anchored to scheduled approach.
+	radio.tick(float(call.timer) + Radio.CUE_GRACE + 1.0)
+	_check(call.phase == Radio.Phase.INBOUND and int(call.go_arounds) == 1 and _impacts == 0, "large frame advances cannot extend an expired approach allowance")
+	TestSession.instruct(radio, "abort")
+	var final_ack: Dictionary = _messages.back().duplicate(true)
+	_check(bool(final_ack.terminal) and radio.is_message_current(final_ack), "final abort acknowledgement remains audible after its call retires")
+	radio.tick(15.1)
+	_check(not radio.is_message_current(final_ack), "even terminal acknowledgements have a finite playback deadline")
+
+
+func _test_abandon_and_restart() -> void:
 	var radio := _start()
 	_begin_two_calls(radio)
-	_check(not Game.campaign.completed("post09", "first_light"), "the active fixture has no completed tutorial result")
+	_utterance += 1
+	var context := radio.begin_transmission("abandon-%d" % _utterance)
+	radio.finish_transmission(context)
 	Game.leave_assignment()
-	_check(not Game.running and Game.paused and not radio.has_active_calls(), "leaving the post stops the session and releases every conversation")
-	_check((_valley.get("_planes") as Dictionary).is_empty() and Sound.active_flights().is_empty(), "leaving the post retires all authored planes and spatial sound voices")
-	_check(not Game.campaign.completed("post09", "first_light"), "abandoning an assignment cannot award tutorial or mission progress")
-
-
-func _test_mission_reset() -> void:
-	var radio := _start()
+	_check(not radio.has_active_calls() and (_valley.get("_planes") as Dictionary).is_empty() and Sound.active_flights().is_empty(), "abandonment cancels every domain/model/audio lifecycle")
+	_check(not bool(radio.submit_instruction(context, {"action": "abort", "transcript": "Abort."}).accepted), "a completion from the abandoned recording cannot affect the next session")
+	_check(not Game.campaign.completed("post09", "first_light"), "leaving never awards campaign progress")
+	radio = _start()
 	_begin_two_calls(radio)
-	_check(radio.has_active_calls(), "two live calls exist before restart")
 	TestSession.start(1)
-	_check(not radio.has_active_calls() and (_valley.get("_planes") as Dictionary).is_empty() and Sound.active_flights().is_empty(), "mission restart clears all conversations and every associated model and sound")
-	_check(radio.current_conversation().is_empty(), "restart leaves no selected-channel instructions")
+	_check(not radio.has_active_calls() and radio.drafts.is_empty() and (_valley.get("_planes") as Dictionary).is_empty(), "restart replaces calls, speech drafts and authored aircraft together")
 
 
 func _test_completion_gates() -> void:
 	var radio := _start()
-	Game.set_target_grid("700-700")
-	radio.transmit_target()
+	TestSession.instruct(radio, "order", "700-700", 25)
 	for target: Dictionary in Game.targets: target.alive = false
 	Game.tick(Game.END_DELAY + 1.0)
-	Game.tick(Game.END_DELAY + 1.0)
-	_check(Game.running and radio.has_active_calls(), "destroying the final target cannot end the assignment with another aircraft still awaiting instructions")
-	radio.abort()
+	_check(Game.running and radio.has_active_calls(), "objective completion waits for outstanding aircraft work")
+	TestSession.instruct(radio, "abort")
 	Game.tick(0.1)
-	_check(Game.running and not radio.transmit_target() and not radio.has_active_calls(), "a new transmission cannot reopen an operational assignment during its completed-target debrief delay")
+	_check(not bool(TestSession.instruct(radio, "order", "700-700", 25).accepted), "completed objectives cannot be reopened with a fresh order")
 	Game.tick(Game.END_DELAY + 0.1)
-	_check(not Game.running and not radio.has_active_calls(), "successful completion proceeds after the final conversation is released")
-	_check(not radio.transmit_target() and not radio.has_active_calls(), "a stopped assignment cannot open another aircraft conversation")
+	_check(not Game.running and not radio.has_active_calls(), "report follows once the final call has resolved")
 	radio = _start()
-	Game.set_target_grid("700-700")
-	radio.transmit_target()
+	TestSession.instruct(radio, "order", "700-700", 25)
 	Game.time_left = 0.0
 	Game.tick(0.1)
 	Game.tick(1.1)
-	_check(not Game.running and not radio.has_active_calls(), "forced time-limit debrief cancels all remaining conversations instead of leaving frozen channels")
+	_check(not Game.running and not radio.has_active_calls(), "forced assignment expiry cancels remaining conversations")

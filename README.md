@@ -9,7 +9,7 @@ part of the job; aircraft act only on the instructions you give them.
 [Windows/Linux builds](https://github.com/darcys22/talk-on/actions) ·
 [Game design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md)
 
-![The country atlas and assignment dossier](docs/images/campaign-atlas.png)
+![The dual-watch voice radio](docs/images/voice-radio.png)
 
 ## Start at Post 09
 
@@ -37,35 +37,68 @@ the same assignment seed. Leaving a post returns to the atlas without awarding
 completion. Progress is stored locally in `user://campaign.cfg`; browser progress
 belongs to that browser's site storage.
 
+## Set up voice
+
+Open **VOICE SETTINGS** on the atlas or pause menu. Choose **CARTESIA + OPENAI**
+(Cartesia speech recognition and pilot voices, OpenAI interpretation), or
+**OPENAI ONLY**. Enter your own provider keys and save them on this device.
+OpenAI-only needs one key; the combined route needs both. Provider usage is billed
+by those services. No shared developer key is included.
+
+The game generates its local encryption key automatically. There is no password
+or unlock prompt. Browser credentials live encrypted in IndexedDB and survive
+commit-versioned game updates. **FORGET KEYS** or clearing the site's data removes
+them. Desktop credentials live in the game's local app-data folder, outside the
+project. Encryption protects the saved copy; the running game can use/decrypt it.
+No key is sent to GitHub or included in downloads, diagnostics or evaluation data.
+
+Enable a microphone, check its input with the local three-second test, test the
+provider connection and preview a pilot voice. Pilot voices are AI generated.
+Only a held push-to-talk recording is sent for a game transmission. Settings
+also provide rebindable talk/A-B keys and a comparison report.
+
+![Voice settings](docs/images/voice-settings.png)
+
 ## Work a strike
 
-1. **Read the orders.** Click an AIR frequency to note it. Click the wall clock,
-   or raise your watch with **Q** and click its dial, to note the time of day.
-2. **Observe.** Walk upstairs for a clear view. **B** opens binoculars immediately;
-   **C** raises the sighting compass. Click a compass reading to write it down.
-3. **Range precisely.** **R** carries the rangefinder. **P** places it and opens
-   its sight. Use its actual coarse/fine wheels; **R** leaves it standing where
-   you put it. Click its range and compass windows to record their readings.
-4. **Plot.** Walk to the large drafting table. Drag a **BEARING** ray and a
-   **CIRCLE** from known origins, then mark their crossing with **POINT**.
-   **MEASURE** draws a line showing bearing and distance. Notes stay available.
-5. **Tune a flight.** Pull **MAIN POWER**, wait for warmth, select a numbered
-   radio on the cabinet's right side, choose its type/mode and tune the frequency.
-6. **Enter the order yourself.** Turn the six grid drums and the heading wheels
-   on the front. Key the handset or press **TRANSMIT**.
-7. **Check the wall log.** Confirm a matching pilot readback; use **REPEAT** if it
-   is wrong. Readback confirmation dispatches the aircraft. It does not clear weapons.
-8. **Clear the approach.** Return to that aircraft's channel. During its run-in,
-   use **CLEARED HOT** to authorize release. **ABORT** remains available before release.
-9. **Observe the result.** Watch through your optics, assess the strike and correct
-   your next order. Conversation and strike progress appear on the wall printer.
+**N** opens the held radio manual. It contains worked calls, readback/correction
+examples, A/B setup and a quick reference. Keep it open with **Tab** notes while
+you transmit. Its wording follows public Army/Marine radio references; this
+post uses the short brief described in the book.
 
-Separate aircraft have separate conversations and attack runs. You can work
-Anvil on one programmed radio and Magpie on another at the same time. Responses,
-clearance and abort require the right type, mode and frequency. Two presets tuned
-to one aircraft are aliases of that aircraft's single call. Unanswered readbacks
-expire; aircraft without clearance go around once, then return home. Other
-channels remain usable. Completion waits for outstanding calls to resolve.
+
+1. **Read and observe.** Note AIR frequencies and the clock. Use **B** binoculars,
+   **C** compass and the roof for a clear view. Click readings to write them down.
+2. **Range and plot.** **R** carries the rangefinder; **P** places it. Record its
+   bearing/range, then use the drafting table to plot a grid on your handboard.
+3. **Program the radio.** Pull MAIN POWER and let it warm. On the right side,
+   select R1–R5, set type/mode and tune coarse/fine. Load that memory into **A** or
+   **B**. Both receivers monitor their assigned channels independently.
+4. **Speak the order.** Stand near the radio. Select transmit A/B with **X** or
+   the front selector. Hold **T** or the handset PTT, say the callsign, target grid
+   and attack heading, then release. Keep numbers explicit: “Anvil, target grid
+   zero eight three, two six seven, attack heading one eight zero.”
+5. **Check the readback.** Listen and read the wall log. Hold PTT and say
+   “readback correct” if it matches, “say again” if unclear, or an explicit
+   “correction, grid …” when wrong. You remain
+   responsible for the plot and readback; AI does not know the correct target.
+6. **Clear or abort.** On that aircraft's approach, transmit its callsign and
+   “cleared hot” to authorise release. “Abort” cancels before release. Speak early
+   enough for the instruction to be processed before the release deadline.
+7. **Assess.** Watch the strike and correct your next order. The wall printer
+   remains the conversation record; clicking printed lines copies them to notes.
+
+Separate aircraft have separate calls and runs. Work Anvil on A and Magpie on B,
+listen to both, and switch the transmit selector when replying. A recording stays
+attached to the net selected when PTT began. Programming another memory or
+switching while a completed recording is processed cannot redirect it. Two
+presets on one aircraft's net are aliases of one call.
+
+The voice run-in is 30 seconds, with a bounded cue-delivery allowance. An
+uncleared aircraft goes around once, then returns home. Network delays never
+pause the whole battlefield, and late clearances/aborts cannot act retrospectively.
+
+![Radio manual and handboard together](docs/images/radio-manual.png)
 
 ## Controls and equipment
 
@@ -85,6 +118,8 @@ with controls directly on the 3D objects. No station shortcut moves your body.
 | Tab | Raise/lower your handboard |
 | M | Raise a read-only handheld reference map |
 | Q | Raise/lower your worn watch; click its face to record a time snapshot |
+| N | Open/stow the radio manual; turn its pages while the handboard stays visible |
+| T / X | Hold push-to-talk / switch transmit receiver A–B near the radio; rebind in settings |
 | Escape | Pause; return, retry the same assignment or leave for the atlas |
 
 The rangefinder works optically only when placed. Walk within arm's reach to
@@ -107,18 +142,24 @@ physical **FIELD / RADIOS** selector. FIELD prints recorded bearing/range/grid;
 RADIOS prints the saved presets you noted by clicking R1–R5. Multiple small cards
 coexist. Drag each freely around the handboard, chart or radio face; right-click
 only that card to discard it. Printed snapshots never change when notes or tuning
-change, and never fill or gate the manual target order.
+change, and never fill or gate the spoken target order.
 
 The roof wind bank has direction/velocity dials and a stitched windsock above it.
 The sock points downwind and droops in calm air. Click the dials to record them.
 The watch and wall clock share a time-of-day clock, not a countdown.
 
-The five independent radio memories can each retain VHF, UHF, FM or HF tuning,
-mode, power, volume and squelch. The selector is on the right receiver face;
-matching lamps on both faces show the active memory. Click an R-number to note
-its saved channel and callsign. Squelch controls background hiss, not tuning.
-The front groups the target-grid drums, attack heading, handset, confirm/repeat,
-clearance and abort. Pilot messages and countdowns do not appear on the cabinet.
+The five channel memories retain type/mode/frequency. Receiver A/B assignments,
+volume and squelch are separate from the memory being programmed. The front
+frequency windows identify A and B; receive lamps show actual pilot playback and
+the TX lamp identifies your selected transmission. Squelch controls hiss. There
+are no target digit drums, heading wheels or confirm/clear/abort command buttons.
+Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
+
+**Compare providers:** after a transmission, open voice settings and choose
+COMPARE LAST TRANSMISSION. The same clip is evaluated through both routes without
+applying another game action. Reports measure recognized commands/numbers,
+processing stages, failures and usage; export excludes keys and raw audio. The
+last clip is held in memory for comparison and discarded when replaced, keys are forgotten or the game exits.
 
 Aircraft, distant bombs, wind, machinery, paper and controls have quiet original
 sounds. The HUD has **MUTE / UNMUTE**. Identified flybys and finite effects have
@@ -135,7 +176,7 @@ godot --path .
 The committed models and sound files are ready to import. Blender, Python and
 asset-generation tools are not needed to play or export the game.
 
-Run the same regression checks used by GitHub:
+Run the same regression checks used by GitHub (Node.js 20+ also runs the browser voice primitive checks):
 
 ```sh
 bash tools/ci_check.sh /path/to/godot

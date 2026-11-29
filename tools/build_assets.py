@@ -493,10 +493,10 @@ def face_disc(parent, name, at, radius, tile=0, horizontal=False, material=None)
     return obj
 
 
-def gauge(parent, name, at, radius, tile=0, needle_name=None):
+def gauge(parent, name, at, radius, tile=0, needle_name=None, material=None):
     rod(parent, "Cast instrument cup", (at[0], at[1], at[2] - 0.045), (at[0], at[1], at[2]), radius * 1.1, OLIVE, 48)
     torus(parent, "Machined gauge bezel", at, radius * 1.02, radius * 0.075)
-    face_disc(parent, name + " printed face", (at[0], at[1], at[2] + 0.006), radius * 0.95, tile)
+    face_disc(parent, name + " printed face", (at[0], at[1], at[2] + 0.006), radius * 0.95, tile, material=material)
     needle = group(needle_name or name + " Needle", parent, (at[0], at[1], at[2] + 0.012), bool(needle_name))
     obj = mesh(needle, "Painted instrument pointer", [(-radius * 0.025, -radius * 0.15, 0), (0, radius * 0.79, 0), (radius * 0.025, -radius * 0.15, 0)], [(0, 2, 1)], RED, 0)
     needle.rotation_euler.y = 0.5
@@ -613,59 +613,203 @@ def control_button(parent, name, at, title, palette=CREAM, radius=0.045, label_s
     return button
 
 
+def radio_lamp(parent, name, at, radius=.026):
+    x, y, z = at
+    rod(parent, "Sealed indicator lamp threaded brass socket", (x, y, z-.025), (x, y, z), radius*1.48, BRASS, 32)
+    torus(parent, "Indicator lamp knurled guard rim", at, radius*1.30, .004, IRON)
+    lens = ball(parent, name, (x, y, z+.009), (radius, radius, radius*.55), CREAM, 24)
+    lens.data.materials.clear()
+    lens.data.materials.append(GLOW)
+    del lens["atlas_palette"]
+    lens["dynamic_part"] = True
+
+
+def radio_knob(parent, name, at, radius=.095, readout=None):
+    # A fluted bakelite control with a real spindle, chrome skirt and index.
+    x, y, z = at
+    torus(parent, "Graduated receiver knob mounting ring", (x,y,z-.023), radius*1.45, .006, BRASS)
+    for tick in range(11):
+        angle=math.radians(220-tick*26)
+        box(parent, "Engraved knob scale graduation", (.004,.016 if tick%5==0 else .009,.003),
+            (x+math.cos(angle)*radius*1.37,y+math.sin(angle)*radius*1.37,z-.018), CREAM,0,
+            (0,0,angle-math.pi/2))
+    pivot=knob(parent,name,at,radius)
+    pivot["dynamic_part"]=True
+    group(name+"Hit",pivot,(0,0,.069))
+    if readout is not None:
+        readout_pod(parent,name+"Readout",readout,.26,.055)
+    return pivot
+
+
 def build_receiver_panel(parent):
-    head = group("ReceiverSidePanel", parent, (0.95, 0.25, 0))
-    head.rotation_euler.z = math.pi / 2
-    box(head, "Rounded receiver cast enclosure", (1.70, 1.76, 0.66), (0, 1.03, 0), OLIVE, 0.055)
-    box(head, "Recessed receiver service casting", (1.57, 1.62, 0.075), (0, 1.03, 0.35), IRON, 0.027)
-    box(head, "Machine enamel receiver face", (1.49, 1.55, 0.065), (0, 1.03, 0.40), OLIVE, 0.022)
-    bolts(head, (0, 1.03, 0), 1.42, 1.47, 0.445, 0.014)
-    for side in (-1, 1):
+    head=group("ReceiverSidePanel",parent,(.95,.25,0))
+    head.rotation_euler.z=math.pi/2
+    box(head,"Rounded receiver cast enclosure",(1.70,1.76,.66),(0,1.03,0),OLIVE,.055)
+    box(head,"Recessed receiver service casting",(1.57,1.62,.075),(0,1.03,.35),IRON,.027)
+    box(head,"Machine enamel receiver face",(1.49,1.55,.065),(0,1.03,.40),OLIVE,.022)
+    bolts(head,(0,1.03,0),1.42,1.47,.445,.014)
+    for side in (-1,1):
         for i in range(15):
-            box(head, "Receiver case pressed ventilation louver", (0.012, 0.025, 0.32), (side * 0.855, 0.45 + i * 0.078, 0), IRON, 0.004)
-        tube(head, "Cast lifting handle", [(side * 0.67, 1.92, -0.12), (side * 0.67, 2.00, -0.12), (side * 0.48, 2.00, -0.12), (side * 0.48, 1.92, -0.12)], 0.022, IRON)
-    # Memory selection is beside the tuning controls. A separate bolted head
-    # rail repeats the front indicators so a side-on operator sees the bank.
-    box(head, "Receiver memory strip cast extension", (1.55, .24, .12), (0, 2.005, .43), OLIVE, .018)
-    bolts(head, (0, 2.005, 0), 1.43, .15, .50, .008)
-    cast_control_wheel(head, "RadioSelectWheel", (-.57, 1.78, .56), .105, RED)
-    readout_pod(head, "RadioSelectWheelReadout", (-.27, 1.78, .50), .20, .066)
-    plaque(head, "SELECT RADIO", (.31, 1.80, .50), .64, .065, large=True)
-    for i, x in enumerate((-.49, -.235, .02, .275, .53)):
-        rod(head, "Side memory lamp brass bezel", (x, 1.995, .505), (x, 1.995, .535), .036, BRASS, 28)
-        lens = ball(head, "SideRadio%dLamp" % (i+1), (x, 1.995, .542), (.025, .025, .015), CREAM, 24)
-        lens.data.materials.clear(); lens.data.materials.append(GLOW); del lens["atlas_palette"]
-        lens["dynamic_part"] = True
-        plaque(head, "R%d" % (i+1), (x, 2.08, .515), .13, .055, large=True)
-        group("SideRadio%dNoteHit" % (i+1), head, (x, 2.08, .538))
-    readout_pod(head, "FrequencyReadoutAnchor", (0.15, 1.37, 0.50), 0.75, 0.10)
-    group("CoarseTuneWheelReadout", head, (0.15, 1.37, 0.514))
-    cast_control_wheel(head, "TypeWheel", (-0.48, 1.22, 0.56), 0.16, RED, (-0.48, 1.54, 0.50))
-    cast_control_wheel(head, "CoarseTuneWheel", (0.12, 0.95, 0.58), 0.23, RED)
-    cast_control_wheel(head, "FineTuneWheel", (0.58, 0.95, 0.58), 0.105, BAKELITE, (0.58, 1.18, 0.50))
-    plaque(head, "COARSE / Mc/s", (0.12, 0.68, 0.47), 0.43, 0.055)
-    plaque(head, "FINE", (0.58, 0.79, 0.47), 0.23, 0.05)
-    gauge(head, "Signal", (0.60, 1.58, 0.485), 0.11, 0, "SignalNeedle")
-    control_lever(head, "GeneratorLever", (-0.55, 0.68, 0.56), "MAIN POWER", RED, (-0.55, 0.98, 0.50))
-    cast_control_wheel(head, "ModeWheel", (0.56, 0.37, 0.54), 0.085, IRON, (0.56, 0.55, 0.50))
-    cast_control_wheel(head, "VolumeWheel", (0.18, 0.37, 0.54), 0.080, BAKELITE, (0.18, 0.55, 0.50))
-    plaque(head, "MODULATION", (0.56, 0.25, 0.47), 0.28, 0.038)
-    plaque(head, "VOLUME", (0.18, 0.25, 0.47), 0.25, 0.038)
-    # Squelch is a small secondary service control away from main tuning wheels.
-    control_lever(head, "SquelchLever", (-0.55, 0.27, 0.52), "SQUELCH", BAKELITE)
-    group("SquelchLeverReadout", head, (-0.55, 0.48, 0.48))
-    plaque(head, "FIELD RECEIVER / No.09", (-0.02, 0.13, 0.47), 1.12, 0.06)
-    lamp = ball(head, "SignalLens", (.68, 1.78, .53), (0.019, 0.019, 0.015), CREAM)
-    lamp.data.materials.clear(); lamp.data.materials.append(GLOW)
-    del lamp["atlas_palette"]
-    lamp["dynamic_part"] = True
-    rod(head, "Antenna insulated feedthrough", (0.65, 1.93, -0.13), (0.65, 2.10, -0.13), 0.030, BAKELITE)
-    tube(head, "Screened antenna conduit", [(0.65, 1.92, -0.13), (0.65, 1.82, -0.30), (0.37, 1.66, -0.32)], 0.018, BRASS)
+            box(head,"Receiver case pressed ventilation louver",(.012,.025,.32),(side*.855,.45+i*.078,0),IRON,.004)
+        tube(head,"Cast lifting handle",[(side*.67,1.92,-.12),(side*.67,2.,-.12),(side*.48,2.,-.12),(side*.48,1.92,-.12)],.022,IRON)
+    box(head,"Receiver memory strip cast extension",(1.55,.24,.12),(0,2.005,.43),OLIVE,.018)
+    bolts(head,(0,2.005,0),1.43,.15,.50,.008)
+    cast_control_wheel(head,"RadioSelectWheel",(-.57,1.78,.56),.105,RED)
+    readout_pod(head,"RadioSelectWheelReadout",(-.27,1.78,.50),.20,.066)
+    plaque(head,"PROGRAM MEMORY",(.31,1.80,.50),.64,.065,large=True)
+    for i,x in enumerate((-.49,-.235,.02,.275,.53)):
+        radio_lamp(head,"SideRadio%dLamp"%(i+1),(x,1.995,.53),.025)
+        plaque(head,"R%d"%(i+1),(x,2.08,.515),.13,.055,large=True)
+        group("SideRadio%dNoteHit"%(i+1),head,(x,2.08,.538))
+    readout_pod(head,"FrequencyReadoutAnchor",(.15,1.37,.50),.75,.10)
+    group("CoarseTuneWheelReadout",head,(.15,1.37,.514))
+    cast_control_wheel(head,"TypeWheel",(-.48,1.22,.56),.16,RED,(-.48,1.54,.50))
+    cast_control_wheel(head,"CoarseTuneWheel",(.12,.95,.58),.23,RED)
+    cast_control_wheel(head,"FineTuneWheel",(.58,.95,.58),.105,BAKELITE,(.58,1.18,.50))
+    plaque(head,"COARSE / Mc/s",(.12,.68,.47),.43,.055)
+    plaque(head,"FINE",(.58,.79,.47),.23,.05)
+    gauge(head,"Signal",(.60,1.58,.485),.11,0,"SignalNeedle")
+    control_lever(head,"GeneratorLever",(-.55,.68,.56),"MAIN POWER",RED,(-.55,.98,.50))
+    cast_control_wheel(head,"ModeWheel",(.56,.37,.54),.085,IRON,(.56,.55,.50))
+    plaque(head,"MODULATION",(.56,.25,.47),.28,.038)
+    for slot,x in (("A",-.20),("B",.16)):
+        control_button(head,"Assign%sButton"%slot,(x,.36,.54),"LOAD "+slot,CREAM,.057,(.27,.065,.235))
+    plaque(head,"FIVE MEMORIES / TWO RECEIVERS",(-.02,.13,.47),1.30,.060)
+    radio_lamp(head,"SignalLens",(.68,1.78,.53),.019)
+    rod(head,"Antenna insulated feedthrough",(.65,1.93,-.13),(.65,2.10,-.13),.030,BAKELITE)
+    tube(head,"Screened antenna conduit",[(.65,1.92,-.13),(.65,1.82,-.30),(.37,1.66,-.32)],.018,BRASS)
     return head
 
 
+def build_radio_manual():
+    root=group("RadioManual")
+    # The open binding retains two boards, laid paper signatures and a curved
+    # spine instead of a single flat rectangle pretending to be a book.
+    for side in (-1,1):
+        x=side*.106
+        box(root,"Rounded stitched leather cover board",(.207,.296,.008),(x,0,-.012),LEATHER,.009)
+        box(root,"Recessed canvas cover lining",(.197,.284,.003),(x,0,-.0065),CANVAS,.004)
+        for layer in range(9):
+            box(root,"Individual folded paper signature",(.192-layer*.00016,.264-layer*.00024,.0012),
+                (x+side*layer*.00022,0,-.003+layer*.00135),PAPER,.001)
+        # Fine impressed page edges are visible beyond the printed inset.
+        for line in range(12):
+            rod(root,"Deckled paper fore-edge impression",(x+side*.095,-.129+line*.023,-.002),
+                (x+side*.096,-.123+line*.023,.008),.00032,CREAM,6)
+        for edge in (-1,1):
+            y=edge*.141
+            for stitch in range(21):
+                u=x-.093+stitch*.0091
+                tube(root,"Waxed linen saddle stitch",[(u,y,-.007),(u+.004,y,-.0058)],.00045,CREAM)
+        # A ruled rolled gutter curves into the spine, outside live text.
+        for i in range(9):
+            t=i/8
+            xx=side*(.003+.010*t)
+            zz=.005+.008*(1-t)**2
+            rod(root,"Curved raised page gutter",(xx,-.128,zz),(xx,.128,zz),.00075,PAPER,8)
+        name="Left" if side<0 else "Right"
+        width,height=.178,.232
+        vertices=[(x-width/2,-height/2,.011),(x+width/2,-height/2,.011),
+                  (x+width/2,height/2,.011),(x-width/2,height/2,.011)]
+        page=mesh(root,"Manual%sPaper"%name,vertices,[(0,1,2,3)],PAPER,0)
+        page.data.materials.clear();page.data.materials.append(CARD_STOCK)
+        del page["atlas_palette"]
+        page["dynamic_part"]=True
+        uv=page.data.uv_layers.new(name="Manual page print UV")
+        for loop in page.data.loops:
+            px,py,_=vertices[loop.vertex_index]
+            uv.data[loop.index].uv=((px-x)/width+.5,py/height+.5)
+        group("Manual%sPage"%name,root,(x,0,.014))
+        for edge in (-1,1):
+            # Folded brass cover-corner guards protect the real leather edges.
+            y=edge*.143
+            vertices=[(x+side*.100,y,-.006),(x+side*.073,y,-.006),
+                      (x+side*.100,y-edge*.025,-.006),
+                      (x+side*.100,y,-.014),(x+side*.073,y,-.014),
+                      (x+side*.100,y-edge*.025,-.014)]
+            mesh(root,"Folded brass book corner protector",vertices,
+                 [(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],BRASS,.0006)
+    tube(root,"Flexible leather spine",[(0,-.146,-.009),(-.003,-.10,-.010),(0,.10,-.010),(0,.146,-.009)],.009,LEATHER)
+    for y in (-.11,-.055,0,.055,.11):
+        tube(root,"Raised sewn spine band",[(-.012,y,-.005),(0,y,.002),(.012,y,-.005)],.0016,CREAM)
+    # A cloth marker emerges from the binding and hangs below the lower edge.
+    ribbon=mesh(root,"Woven red cloth chapter marker",[(.025,-.08,.013),(.038,-.08,.013),(.041,-.174,.018),(.033,-.167,.018),(.027,-.176,.018)],[(0,1,2,3,4)],RED,0)
+    ribbon["dynamic_part"]=True
+    # The supporting wrist, fingers and thumb are profiled edited meshes.
+    def hand_profile(name,sections,palette,skin=False):
+        vertices=[]
+        for y,x,z,rx,rz in sections:
+            for i in range(24):
+                angle=i*math.tau/24
+                vertices.append((x+math.cos(angle)*rx,y,z+math.sin(angle)*rz))
+        faces=[]
+        for row in range(len(sections)-1):
+            for i in range(24):
+                j=(i+1)%24
+                faces.append((row*24+i,row*24+j,(row+1)*24+j,(row+1)*24+i))
+        faces += [tuple(range(23,-1,-1)),tuple((len(sections)-1)*24+i for i in range(24))]
+        result=mesh(root,name,vertices,faces,palette,.0012)
+        if skin:
+            result.data.materials.clear();result.data.materials.append(SKIN)
+            del result["atlas_palette"]
+        return result
+    hand_profile("Shaped supporting left hand and wrist",[(-.252,-.157,-.031,.024,.018),
+        (-.220,-.165,-.025,.028,.020),(-.185,-.174,-.020,.034,.023),
+        (-.153,-.178,-.018,.031,.022),(-.132,-.178,-.015,.025,.019)],CREAM,True)
+    hand_profile("Folded field-coat cuff",[(-.272,-.157,-.034,.034,.028),
+        (-.252,-.157,-.032,.035,.029),(-.240,-.160,-.031,.031,.025)],OLIVE)
+    hand_profile("Thumb holding the leather book corner",[(-.167,-.151,-.011,.012,.013),
+        (-.150,-.158,.003,.014,.014),(-.133,-.169,.016,.013,.013),
+        (-.123,-.177,.021,.010,.009),(-.121,-.182,.019,.005,.005)],CREAM,True)
+    for i in range(4):
+        x=-.202+i*.017
+        hand_profile("Curled supporting finger",[(-.177,x,-.025,.009,.011),
+            (-.154,x,-.021,.009,.012),(-.140,x,-.015,.008,.010),
+            (-.132,x,-.011,.006,.006)],CREAM,True)
+    group("ManualGripAnchor",root,(-.177,-.157,-.012))
+    return root
+
+
+def radio_microphone_face():
+    image=Image.new("RGB",(512,512),(197,187,145))
+    draw=ImageDraw.Draw(image)
+    draw.ellipse((14,14,498,498),fill=(210,202,167),outline=(69,63,46),width=6)
+    for step in range(51):
+        angle=math.radians(140+step*4.7)
+        inner=174 if step%10==0 else 186 if step%5==0 else 198
+        color=(136,41,26) if step>=45 else (36,40,33)
+        draw.line((256+math.cos(angle)*inner,256+math.sin(angle)*inner,
+                   256+math.cos(angle)*216,256+math.sin(angle)*216),fill=color,width=5 if step%5==0 else 3)
+    for value in range(0,101,20):
+        angle=math.radians(140+value*2.35)
+        draw.text((256+math.cos(angle)*145,256+math.sin(angle)*145),str(value),
+                  font=font(29,True),anchor="mm",fill=(41,43,34))
+    draw.text((256,336),"MODULATION",font=font(30,True),anchor="mm",fill=(41,43,34))
+    draw.text((256,380),"MIC LEVEL / %",font=font(22),anchor="mm",fill=(67,66,48))
+    image.save(TEXTURES/"radio_microphone_face.png",optimize=True)
+    return image_material("Ivory microphone modulation dial","radio_microphone_face.png",.72,.10)
+
+
+def finish_radio_lettering(root):
+    # Inlaid luminous ivory paint keeps real mesh inscriptions legible on the
+    # shaded operating face, rather than replacing plaques with HUD labels.
+    ink=bpy.data.materials.new("Inlaid luminous ivory radio lettering")
+    ink.use_nodes=True
+    shader=ink.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value=(.72,.66,.46,1)
+    shader.inputs["Roughness"].default_value=.80
+    shader.inputs["Emission Color"].default_value=(.72,.66,.46,1)
+    shader.inputs["Emission Strength"].default_value=.24
+    for obj in descendants(root):
+        if obj.type=="MESH" and obj.name.startswith("Engraved "):
+            obj.data.materials.clear()
+            obj.data.materials.append(ink)
+            if "atlas_palette" in obj: del obj["atlas_palette"]
+
+
 def build_radio():
-    root = group("UnifiedFiveBankRadioCabinet")
+    root = group("UnifiedDualWatchRadioCabinet")
+    microphone_face=radio_microphone_face()
     # One continuous cabinet carries the front fire-control desk and its
     # perpendicular receiver face. Controls are authored moving mesh groups.
     for x in (-1.10, 1.10):
@@ -689,54 +833,70 @@ def build_radio():
     for y in (0.55, 1.85):
         box(root, "Rear service hinge leaf", (0.15, 0.11, 0.018), (-0.95, y, -0.889), STEEL, 0.007)
     tube(root, "Shielded rear power harness", [(0.95, 0.34, -0.89), (0.98, 0.10, -0.90), (0.30, 0.045, -0.91), (-0.45, 0.05, -0.90)], 0.018, RUBBER)
-    front = group("FrontControls", root)
-    for i, x in enumerate((-1.08, -0.77, -0.46, -0.15, 0.16, 0.47)):
-        name = "GridDigitWheel%d" % (i + 1)
-        cast_control_wheel(front, name, (x, 1.43, 1.055), 0.09, BAKELITE)
-        readout_pod(front, name + "Readout", (x, 1.72, 0.995), 0.22, 0.16)
-    plaque(front, "EASTING", (-0.77, 1.575, 0.981), 0.72, 0.040)
-    plaque(front, "NORTHING", (0.16, 1.575, 0.981), 0.72, 0.040)
-    group("GridReadoutAnchor", front, (-0.30, 1.86, 1.01))
-    plaque(front, "RADIO MEMORY BANK / 1 — 5", (-0.29, 1.965, 0.995), 1.60, 0.075)
-    cast_control_wheel(front, "HeadingCoarseWheel", (-0.93, 0.96, 1.065), 0.18, RED)
-    cast_control_wheel(front, "HeadingFineWheel", (-0.52, 0.96, 1.065), 0.105, BAKELITE)
-    readout_pod(front, "HeadingReadoutAnchor", (-0.73, 1.25, 0.995), 0.66, 0.13)
-    group("HeadingCoarseWheelReadout", front, (-0.73, 1.25, 1.009))
-    group("HeadingFineWheelReadout", front, (-0.52, 1.14, 0.995))
-    plaque(front, "ATTACK HEADING / COARSE", (-0.93, 0.735, 0.981), 0.57, 0.050)
-    plaque(front, "FINE", (-0.52, 0.79, 0.981), 0.23, 0.045)
-    plaque(front, "CHECK WALL LOG\nREADBACK", (0.30, 1.20, 0.995), 0.90, 0.24, large=True)
-    plaque(front, "MANUAL FIRE CONTROL / FIELD RADIO", (0.10, 0.45, 0.995), 1.32, 0.11)
-    control_button(front, "ConfirmButton", (0.06, 0.88, 1.065), "READBACK\nCORRECT", OLIVE, 0.070, (0.34, 0.14, 0.66))
-    control_button(front, "RepeatButton", (0.49, 0.88, 1.065), "REPEAT", CREAM, 0.070, (0.34, 0.14, 0.66))
-    # Deliberately ordered action column: transmit, clearance, abort.
-    box(front, "Right action column raised casting", (0.46, 1.92, 0.052), (1.015, 1.28, 0.992), IRON, 0.020)
-    handset = group("Handset", front, (0.93, 1.98, 1.065), True)
-    tube(handset, "Moulded keyed transmission handset", [(0, 0.20, 0.02), (-0.025, 0.12, 0.04), (-0.025, -0.12, 0.04), (0, -0.20, 0.02)], 0.030, BAKELITE)
-    for y in (-0.23, 0.23):
-        ball(handset, "Handset earpiece shell", (0, y, 0.02), (0.058, 0.048, 0.047), BAKELITE, 24)
-        torus(handset, "Handset rubber ear cushion", (0, y, 0.060), 0.042, 0.007, RUBBER)
-    group("HandsetHit", handset, (0, 0, 0.08))
-    control_button(front, "TransmitButton", (1.16, 1.80, 1.065), "TRANSMIT", RED, 0.082, (0.37, 0.115, 1.57))
-    cable = [(0.91 + math.sin(i * 0.55) * 0.013, 1.71 - i * 0.0035, 1.10 + math.cos(i * 0.55) * 0.013) for i in range(115)]
-    tube(front, "Coiled keyed-handset lead", cable, 0.006, RUBBER)
-    for name, y, caption_y, title, color in (("ClearLever", 1.12, 1.41, "CLEARED\nHOT", OLIVE), ("AbortLever", 0.67, 0.98, "ABORT", RED)):
-        control_lever(front, name, (1.03, y, 1.075), "", color)
-        plaque(front, title, (1.03, caption_y, 1.055), 0.35, 0.13, large=True)
-        for side in (-1, 1):
-            rod(front, "Guarded critical-action quadrant", (1.03 + side * 0.105, y - 0.06, 1.015), (1.03 + side * 0.105, y + 0.22, 1.13), 0.012, IRON, 16)
-        group(name + "Readout", front, (1.03, caption_y + 0.09, 1.010))
-    for i in range(5):
-        x = -0.54 + i * 0.26
-        rod(front, "Memory lamp brass mounting bezel", (x, 2.16, 0.985), (x, 2.16, 1.015), 0.042, BRASS, 32)
-        lens = ball(front, "Radio%dLamp" % (i + 1), (x, 2.16, 1.022), (0.030, 0.030, 0.018), CREAM, 24)
-        lens.data.materials.clear(); lens.data.materials.append(GLOW); del lens["atlas_palette"]
-        lens["dynamic_part"] = True
-        plaque(front, "R%d" % (i+1), (x, 2.255, 0.990), 0.13, 0.060, large=True)
-        group("Radio%dNoteHit" % (i+1), front, (x, 2.255, 1.013))
-    group("ReferenceCardMount", front, (-0.96, 0.50, 1.004))
-    plaque(front, "TOWER NINE / FIVE-BANK FIELD RADIO", (-0.20, 0.255, 0.983), 1.65, 0.055)
+    front=group("FrontControls",root)
+    plaque(front,"TALK-ON / DUAL WATCH TRANSCEIVER",(0,2.205,.995),2.04,.075,large=True)
+    # Two complete receiver strips flank the central microphone and handset.
+    for slot,x in (("A",-.65),("B",.65)):
+        box(front,"Receiver %s inset instrument tray"%slot,(1.02,1.12,.026),(x,1.52,.976),IRON,.018)
+        bolts(front,(x,1.52,0),.94,1.04,.995,.008)
+        readout_pod(front,"Receiver%sReadout"%slot,(x,2.00,1.015),.66,.083)
+        readout_pod(front,"Receiver%sFrequencyReadout"%slot,(x,1.73,1.015),.80,.13)
+        radio_lamp(front,"%sRxLamp"%slot,(x+(-.43 if slot=="A" else .43),2.00,1.026),.024)
+        plaque(front,"RX",(x+(-.43 if slot=="A" else .43),1.918,1.016),.10,.040,large=True)
+        radio_knob(front,"VolumeWheel"+slot,(x-.22,1.20,1.065),.093,(x-.22,.98,1.015))
+        plaque(front,"VOL",(x-.22,1.415,1.015),.27,.052,large=True)
+        control_lever(front,"SquelchLever"+slot,(x+.22,1.17,1.065),"",BAKELITE)
+        readout_pod(front,"SquelchLever%sReadout"%slot,(x+.22,.98,1.015),.26,.055)
+        plaque(front,"SQL",(x+.22,1.465,1.015),.27,.052,large=True)
+        plaque(front,"RECEIVER "+slot,(x,1.535,1.015),.77,.050,large=True)
+    gauge(front,"Microphone modulation",(0,1.90,1.040),.115,None,"MicrophoneNeedle",microphone_face)
+    plaque(front,"MIC",(0,2.075,1.045),.19,.045,large=True)
+    radio_lamp(front,"TxLamp",(0,1.60,1.045),.030)
+    plaque(front,"TX",(0,1.505,1.045),.13,.042,large=True)
+    # Dedicated centre-column PTT handset. Its slotted cups, cradle and
+    # replaceable coiled cable are authored rather than a flat button icon.
+    box(front,"Handset folded steel cradle backplate",(.28,.57,.040),(0,1.10,1.016),IRON,.018)
+    bolts(front,(0,1.10,0),.20,.49,1.043,.009)
+    for y in (.86,1.34):
+        box(front,"Rubber-lined handset cradle horn",(.24,.032,.14),(0,y,1.090),IRON,.010)
+        box(front,"Handset cradle felt liner",(.16,.014,.08),(0,y+.02,1.11),RUBBER,.005)
+    handset=group("Handset",front,(0,1.10,1.115),True)
+    tube(handset,"Contoured moulded field handset handle",[(0,.20,.02),(-.018,.13,.04),(-.018,-.13,.04),(0,-.20,.02)],.041,BAKELITE)
+    for y in (-.24,.24):
+        ball(handset,"Moulded handset receiver cup",(0,y,.02),(.092,.070,.065),BAKELITE,32)
+        torus(handset,"Handset cushion retaining ring",(0,y,.070),.057,.009,RUBBER)
+        for row in range(-2,3):
+            for col in range(-2,3):
+                if row*row+col*col<7:
+                    rod(handset,"Handset perforated microphone grille",(col*.015,y+row*.015,.077),(col*.015,y+row*.015,.083),.004,IRON,8)
+    box(handset,"Ribbed handset push-to-talk paddle",(.048,.17,.035),(-.055,0,.060),RED,.012)
+    for y in (-.06,-.03,0,.03,.06):
+        box(handset,"PTT paddle transverse grip groove",(.041,.005,.003),(-.055,y,.079),IRON,.001)
+    group("HandsetHit",handset,(0,0,.094))
+    control_button(front,"TransmitButton",(0,.55,1.065),"HOLD TO TALK",RED,.115,(.49,.075,.33))
+    cable=[(.075+math.sin(i*.55)*.019,.90-i*.0026,1.14+math.cos(i*.55)*.019) for i in range(125)]
+    tube(front,"Replaceable coiled handset lead",cable,.007,RUBBER)
+    rod(front,"Handset cable gland",(.075,.55,1.02),(.075,.55,1.14),.022,BAKELITE)
+    # Two-position transmit selector has a clear independent mechanical index.
+    control_lever(front,"TxSelectorLever",(-.60,.56,1.065),"",RED)
+    for title,y in (("A",.76),("B",.52)):
+        plaque(front,title,(-.77,y,1.015),.10,.050,large=True)
+    plaque(front,"SELECT TRANSMIT",(-.60,.85,1.015),.59,.055,large=True)
+    readout_pod(front,"TxSelectorReadout",(-.60,.34,1.015),.48,.068)
+    # A pressed mesh speaker, cloth backing, grille ribs and removable frame
+    # finish the remaining fascia without inventing another command panel.
+    box(front,"Receiver speaker removable steel frame",(.75,.48,.055),(.67,.59,1.020),IRON,.024)
+    box(front,"Receiver speaker woven cloth baffle",(.65,.38,.016),(.67,.59,1.055),CANVAS,.016)
+    for row in range(9):
+        box(front,"Horizontal protective speaker grille rib",(.65,.013,.021),(.67,.43+row*.04,1.071),IRON,.004)
+    for col in range(16):
+        box(front,"Fine woven speaker grille vertical strand",(.003,.36,.004),(.37+col*.04,.59,1.067),BAKELITE,.001)
+    bolts(front,(.67,.59,0),.68,.41,1.077,.009)
+    plaque(front,"MONITOR A + B",(.67,.91,1.015),.73,.060,large=True)
+    group("ReferenceCardMount",front,(-.96,.50,1.004))
+    plaque(front,"FIELD STATION / FIVE CHANNEL MEMORIES",(.25,.255,.983),1.65,.055)
     build_receiver_panel(root)
+    finish_radio_lettering(root)
     return root
 
 
@@ -2323,6 +2483,31 @@ def export_model(name: str, builder, root_name: str | None = None):
     ROOTS.append(root)
 
 
+def refresh_radio_art():
+    """Rebuild radio/manual only, preserving every other GLB and gallery prop."""
+    source=SOURCE/"talk_on_workshop.blend"
+    bpy.ops.wm.open_mainfile(filepath=str(source))
+    positions={}
+    for root_name in ("radio","RadioManual"):
+        previous=bpy.data.objects.get(root_name)
+        if previous is None:
+            if root_name=="radio": raise RuntimeError("Source gallery has no radio root")
+            continue
+        positions[root_name]=previous.location.copy()
+        for obj in reversed(list(descendants(previous))): bpy.data.objects.remove(obj,do_unlink=True)
+        bpy.data.objects.remove(previous,do_unlink=True)
+    make_materials()
+    export_model("radio",build_radio)
+    ROOTS[-1].location=positions["radio"]
+    export_model("radio_manual",build_radio_manual,"RadioManual")
+    ROOTS[-1].location=positions.get("RadioManual",Vector((75.,425.,0)))
+    for image in bpy.data.images:
+        if image.filepath and image.source=="FILE": image.pack()
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(source),compress=True)
+    print("VOICE RADIO / HELD MANUAL ART UPDATED / other GLBs unchanged")
+
+
 def main():
     for directory in (MODELS, TEXTURES, SOURCE):
         directory.mkdir(parents=True, exist_ok=True)
@@ -2333,7 +2518,7 @@ def main():
     builders = {
         "valley_ridge": build_valley_ridge, "radio": build_radio, "reference_map": build_reference_map, "reference_card": build_reference_card, "field_gate": build_field_gate, "map_table": build_table,
         "portable_rangefinder": build_portable_rangefinder, "rangefinder_tripod": build_rangefinder_tripod, "binoculars": build_binoculars,
-        "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
+        "radio_manual": build_radio_manual, "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
         "compass": build_compass, "handboard": build_handboard,
         "mission_clock": build_clock, "wristwatch": build_wristwatch, "radio_procedure_board": build_board,
         "tower_room": build_room, "barn": build_barn, "church": build_church,
@@ -2343,7 +2528,7 @@ def main():
         "recognition_panel": build_panel, "tree": build_tree, "aircraft": build_aircraft,
     }
     for name, builder in builders.items():
-        export_model(name, builder, "Wristwatch" if name == "wristwatch" else None)
+        export_model(name, builder, "Wristwatch" if name == "wristwatch" else "RadioManual" if name == "radio_manual" else None)
     # Save the actual editable workshop as a tidy collection gallery.
     for index, root in enumerate(ROOTS):
         root.location += Vector((12000.0, 0, 0)) if root.name == "valley_ridge" else Vector(((index % 6) * 75.0, (index // 6) * 85.0, 0))
@@ -2361,7 +2546,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--refresh-instruments" in sys.argv:
+    if "--refresh-radio" in sys.argv:
+        refresh_radio_art()
+    elif "--refresh-instruments" in sys.argv:
         refresh_instrument_art()
     else:
         main()

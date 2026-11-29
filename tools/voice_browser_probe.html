@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TALK-ON — Browser voice boundary check</title>
+<style>
+body{margin:0;background:#14201e;color:#e5dfc9;font:15px/1.45 ui-monospace,monospace}main{max-width:1160px;margin:28px auto;padding:24px 30px;border:1px solid #63756a;background:#26352b}h1{margin:0 0 10px;font-size:27px;color:#e6c57d}p{max-width:1000px;color:#c2cabf}button{padding:14px 24px;margin:8px 0 18px;background:#836334;color:#fff0ce;border:1px solid #d7b96e;font:700 16px ui-monospace,monospace;cursor:pointer}button:disabled{opacity:.55;cursor:default}#status{font-size:20px;font-weight:700}#checks{white-space:pre-wrap;margin:12px 0;line-height:1.6}#metrics{font-size:12px;white-space:pre-wrap;padding:12px;background:#17251f;color:#afcdb6}.pass{color:#a1d39e}.fail{color:#ffad8f}.small{font-size:12px}
+</style>
+<main>
+<h1>TALK-ON / PRODUCTION BROWSER VOICE CHECK</h1>
+<p>The production device bridge captures a generated tone, never your microphone. This check makes no provider requests and uses only clearly synthetic credentials. A very quiet generated tone plays briefly to exercise real browser playback.</p>
+<button id="run">RUN BROWSER VOICE CHECK</button>
+<div id="status">READY — click RUN to unlock browser audio.</div>
+<div id="checks"></div>
+<pre id="metrics">No test has run.</pre>
+<p class="small">Use a fresh localhost origin. The check refuses to replace existing saved settings or credentials.</p>
+</main>
+<script src="../assets/voice/local_voice.js"></script>
+<script>
+(() => {
+  const run = document.querySelector('#run'), status = document.querySelector('#status');
+  const lines = document.querySelector('#checks'), metrics = document.querySelector('#metrics');
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const check = (condition, message) => { if (!condition) throw new Error(message); lines.textContent += 'PASS  ' + message + '\n'; };
+  const drain = api => JSON.parse(api.drain());
+  const diagnostics = api => JSON.parse(api.diagnostics());
+  const decode = chunk => Uint8Array.from(atob(chunk), value => value.charCodeAt(0));
+  const encode = bytes => { let s=''; for (let i=0;i<bytes.length;i+=8192) s+=String.fromCharCode(...bytes.subarray(i,i+8192)); return btoa(s); };
+  async function event(api, type, timeout = 1500) {
+    const deadline = performance.now() + timeout;
+    while (performance.now() < deadline) {
+      const batch = drain(api);
+      const failure = batch.events.find(item => /_error$/.test(item.type));
+      if (failure) throw new Error(failure.type + ': ' + failure.message);
+      const result = batch.events.find(item => item.type === type);
+      if (result) return result;
+      await pause(12);
+    }
+    throw new Error('Timed out waiting for ' + type);
+  }
+  async function raw(key) {
+    const db = await new Promise((resolve,reject) => { const request=indexedDB.open('talk-on-private-voice-v1',1); request.onsuccess=()=>resolve(request.result); request.onerror=reject; });
+    try { return await new Promise((resolve,reject) => { const request=db.transaction('local').objectStore('local').get(key); request.onsuccess=()=>resolve(request.result); request.onerror=reject; }); }
+    finally { db.close(); }
+  }
+  function pcmStats(chunks) {
+    const bytes = chunks.map(decode), count=bytes.reduce((sum,item)=>sum+item.length,0);
+    const all = new Uint8Array(count); let offset=0;
+    for (const item of bytes) { all.set(item,offset); offset+=item.length; }
+    const view=new DataView(all.buffer); let peak=0,square=0,rising=0,previous=0,first=-1,last=-1;
+    for (let i=0;i<all.length/2;i++) {
+      const value=view.getInt16(i*2,true)/32768;
+      peak=Math.max(peak,Math.abs(value)); square+=value*value;
+      if (Math.abs(value)>.005) { if(first<0)first=i;last=i; }
+      if(previous<0&&value>=0)rising++;
+      previous=value;
+    }
+    const seconds=(last-first+1)/24000;
+    return {bytes:all,samples:all.length/2,seconds:all.length/48000,peak,rms:Math.sqrt(square/(all.length/2)),hz:rising/seconds,packets:bytes.map(item=>item.length)};
+  }
+  async function capture(api, duration) {
+    drain(api);
+    const start=performance.now();
+    check(api.beginCapture(), 'Production capture starts without a permission prompt');
+    await pause(duration);
+    const elapsed=(performance.now()-start)/1000;
+    await Promise.resolve(api.endCapture());
+    const result=pcmStats(drain(api).chunks);
+    check(result.samples > elapsed*24000*.75 && result.samples < elapsed*24000*1.25, 'PCM is resampled to 24 kHz with bounded duration');
+    check(result.packets.length > 1 && result.packets.at(-1)>0 && result.packets.at(-1)<4800, 'Release flushes the final partial 100 ms packet');
+    check(!diagnostics(api).recording, 'Release ends recording immediately');
+    await pause(40);
+    check(drain(api).chunks.length===0, 'Late worklet blocks cannot append after release');
+    return result;
+  }
+  run.onclick=async () => {
+    run.disabled=true; lines.textContent=''; status.className=''; status.textContent='RUNNING — generated audio only';
+    let api, generator, oscillator, stream, original, ownDescriptor, ownsVault=false;
+    try {
+      api=window.TalkOnVoiceLocal;
+      check(!!api, 'Loaded the production local_voice.js bridge');
+      generator=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+      await generator.resume();
+      const destination=generator.createMediaStreamDestination(), level=generator.createGain();
+      level.gain.value=.12;
+      oscillator=generator.createOscillator(); oscillator.frequency.value=440;
+      oscillator.connect(level); level.connect(destination); oscillator.start(); stream=destination.stream;
+      original=navigator.mediaDevices.getUserMedia;
+      ownDescriptor=Object.getOwnPropertyDescriptor(navigator.mediaDevices,'getUserMedia');
+      navigator.mediaDevices.getUserMedia=async () => stream;
+      await api.requestMicrophone();
+      await event(api,'microphone_ready');
+      const device=diagnostics(api);
+      check(device.captureBackend==='worklet', 'The real AudioWorklet capture path is active');
+      const first=await capture(api,355);
+      check(first.peak>.09&&first.peak<.15&&first.rms>.05&&first.rms<.10, 'Captured waveform has the expected bounded peak and RMS');
+      check(Math.abs(first.hz-440)<25, 'Resampled tone retains its 440 Hz pitch');
+      oscillator.frequency.value=880;
+      const second=await capture(api,185);
+      check(Math.abs(second.hz-880)<45, 'A new capture has no stale audio from the previous turn');
+      await api.play('probe-complete',encode(first.bytes),.02);
+      check(diagnostics(api).sources===1, 'Production playback creates a real WebAudio source');
+      await event(api,'playback_finished');
+      check(diagnostics(api).sources===0, 'Completed playback retires its source');
+      await api.play('probe-cancel',encode(first.bytes),.02);
+      await pause(25); api.stopAll();
+      await pause(50);
+      check(diagnostics(api).sources===0, 'Cancellation stops and clears playback immediately');
+      const pending=api.play('probe-pending',encode(first.bytes),.02);
+      api.stopAll(); await pending; await pause(20);
+      const stopped=diagnostics(api);
+      check(stopped.sources===0 && (stopped.pendingSources??0)===0, 'A cancelled asynchronous start cannot recreate a source');
+      api.releaseMicrophone();
+      check(!diagnostics(api).microphone, 'Microphone boundary releases the generated stream');
+      await api.initialize();
+      const loaded=await event(api,'loaded');
+      check(Object.keys(loaded.config||{}).length===0 && !Object.values(loaded.credentials||{}).some(Boolean), 'Fresh local vault contains no user data to overwrite');
+      ownsVault=true;
+      const credentials={openai:'probe-openai-NOT-A-REAL-KEY',cartesia:'probe-cartesia-NOT-A-REAL-KEY'};
+      await api.save(JSON.stringify({provider:'cartesia_openai',ptt_key:'T'}),JSON.stringify(credentials));
+      await event(api,'saved');
+      const encrypted=await raw('credentials'), savedKey=await raw('device-key');
+      check(encrypted.ciphertext instanceof ArrayBuffer && encrypted.iv.length===12 && savedKey.extractable===false, 'IndexedDB stores authenticated ciphertext and a non-exportable generated key');
+      let blocked=false; try { await crypto.subtle.exportKey('raw',savedKey); } catch (_) { blocked=true; }
+      check(blocked, 'The saved encryption key cannot be exported as raw key bytes');
+      api.key=null;
+      await api.initialize();
+      const reloaded=await event(api,'loaded');
+      check(reloaded.credentials.openai===credentials.openai && reloaded.credentials.cartesia===credentials.cartesia && reloaded.config.ptt_key==='T', 'Reinitialization decrypts the saved synthetic credentials without a passphrase');
+      await api.forget(); await event(api,'forgotten');
+      check((await raw('credentials'))===undefined && (await raw('settings'))===undefined, 'Forget removes saved credentials and settings');
+      ownsVault=false;
+      const final=diagnostics(api);
+      metrics.textContent=JSON.stringify({captureBackend:device.captureBackend,inputSampleRate:device.sampleRate,outputSampleRate:24000,first:{samples:first.samples,peak:+first.peak.toFixed(6),rms:+first.rms.toFixed(6),hz:+first.hz.toFixed(2),packetBytes:first.packets},second:{samples:second.samples,hz:+second.hz.toFixed(2)},final},null,2);
+      status.className='pass'; status.textContent='PASS — production capture, playback and encrypted storage';
+    } catch(error) {
+      status.className='fail'; status.textContent='FAIL — '+error.message;
+      metrics.textContent=error.stack||String(error);
+    } finally {
+      api?.stopAll(); api?.releaseMicrophone();
+      if(ownsVault) { try { await api.forget(); } catch(_) {} }
+      if(original) {
+        if(ownDescriptor) Object.defineProperty(navigator.mediaDevices,'getUserMedia',ownDescriptor);
+        else delete navigator.mediaDevices.getUserMedia;
+      }
+      try { oscillator?.stop(); } catch(_) {}
+      stream?.getTracks().forEach(track=>track.stop());
+      try { await generator?.close(); } catch(_) {}
+      run.disabled=false;
+    }
+  };
+})();
+</script>
+</html>

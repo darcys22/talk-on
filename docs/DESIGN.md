@@ -1,6 +1,6 @@
 # TALK-ON — game design
 
-Implemented design, updated 29 November 2026. This document describes the playable
+Implemented design, updated 30 November 2026. This document describes the playable
 build, rather than a promise of a six-to-ten-hour finished campaign. See the
 [README](../README.md) to play and [Architecture](ARCHITECTURE.md) to change it.
 
@@ -13,7 +13,7 @@ construction: painted steel, brass, bakelite, timber, leather, paper and cloth.
 Machinery is tactile and deliberate. Information has a physical source.
 
 The work is the game: observe, measure, plot, tune, enter an order, check the
-pilot and control release. The player is responsible for the numbers. A printed
+pilot and control release. The player is responsible for the numbers and speaks them over push-to-talk. A printed
 reference is useful because it preserves information, not because it unlocks a
 button. The conflict is seen at a distance, through its terrain, radio traffic,
 aircraft, impacts and aftermath.
@@ -180,67 +180,133 @@ card to discard it; a right-drag still looks around. Printing another card does
 not replace the previous one. Notes changing do not update old printed ink.
 Cards never gate, fill, validate or choose a target order.
 
-## Radio machinery and procedure
+## Held radio manual
 
-Five independently programmable receiver memories, R1–R5, share the cabinet's
-main power supply. Each retains type, frequency, mode, power, volume and squelch.
-The memory selector, type/tuning wheels, signal meter and secondary controls sit
-on the right receiver face. Matching numbered lights on the front and side show
-the active memory. Clicking an R-label records its saved channel/callsign without
-selecting, tuning or powering it.
+**N** opens an authored sixteen-page field manual with facing pages, a stitched
+cover, page block, spine and a supporting hand/cuff. Page-turn controls live on
+the paper. It remains open alongside the raised handboard, including while using
+PTT, and blocks interaction with machinery behind it. It does not move the player.
+The selected spread remains available when stowed and raised again.
 
-The model supports VHF AM, UHF AM, FM and HF with USB/LSB/AM choices. Current
-mission AIR flights use distinct randomized VHF AM channels on 25 kHz steps.
-Other radio types remain configurable machinery, not additional ground-dialogue
-mission systems. VHF receive coverage starts at 108 MHz; transmit starts at 116 MHz.
-Main power has an 8-second warm-up. Volume must be audible for contact; opening
-squelch admits background hiss and does not tune the receiver.
+Its short-brief drill covers machine/A-B setup, spoken numerals, initial calls,
+heading versus target bearing, readback acknowledgement, repetition, correction,
+clearance, abort, two-aircraft work and lost contact. Worked numbers are fictional.
+Original text adapts terminology from public Army and Marine references recorded
+in `data/radio_manual.json`; the present drill is not a full nine-line syllabus.
 
-The front prioritizes the work performed most often: six grid digit drums,
-coarse/fine attack-heading wheels and a vertical action column with the handset /
-TRANSMIT at the top, CLEARED HOT in the middle and ABORT below. Confirm and REPEAT
-sit nearby. Settings are readable physical displays; there is no pilot text,
-countdown or strike-status display on the cabinet.
+## Voice radio machinery and procedure
 
-The operational sequence is:
+The cabinet has two actual receive paths, A and B, backed by five channel memories
+R1–R5. Memories store type/modulation/frequency; receivers store their assigned
+memory, volume, squelch and activity. A separate selector chooses the transmit
+receiver. Programming another memory does not select it for transmission.
 
-1. Power and warm the machine.
-2. Select a radio memory, type/mode and flight frequency.
-3. Manually enter the target grid and attack bearing.
-4. Key the handset or press TRANSMIT. The sent packet is frozen.
-5. Read the pilot's grid/heading on the wall printer. A readback can be garbled.
-6. Confirm a matching readback, or request REPEAT. Confirmation dispatches the
-   aircraft; it does not authorize weapons.
-7. Return to that aircraft's channel for the approach. During its run-in,
-   CLEARED HOT authorizes release. ABORT works until release, including after clearance.
-8. Observe the strike and assess the ground result.
+The front prioritises a central held handset/PTT and two-position A/B transmit lever. Each receiver
+has its own frequency/memory window, volume knob, binary squelch lever and receive lamp;
+a TX lamp and microphone modulation meter show the current transmission. The
+right face holds memory selection, type/mode, coarse/fine tuning, signal meter,
+assign-to-A and assign-to-B buttons and the single station MAIN POWER lever.
+There are no grid digit drums, heading wheels or confirm/repeat/clear/abort
+buttons. Reference cards can still be freely placed on the cabinet.
 
-The protocol is deliberately simplified game procedure. It is not a complete
-real-world JTAC nine-line, voice-radio or DCS aircraft simulation.
+The types remain VHF AM, UHF AM, FM and HF with USB/LSB/AM choices. Current AIR
+contacts use distinct randomised VHF AM channels on 25 kHz steps. Other types
+remain configurable machinery. Main power has an eight-second warm-up; channel
+memories do not each contain a separate power supply or warm-up timer.
+
+**T** is held push-to-talk and **X** switches A/B, both rebindable in settings.
+PTT also works by holding the physical handset/button. Use requires being near
+the cabinet on its floor; it does not teleport or change the observer's camera.
+Press starts capture and freezes the recipient/net context. Release commits the
+recording. Switching after release cannot redirect an asynchronous result.
+Focus loss, pause, device loss and leaving reach during capture cancel reliably.
+The microphone is never locally monitored into the speakers.
+
+The procedure is:
+
+1. Power the station; select a channel memory and set type/mode/frequency.
+2. Assign channels to receivers A and B; choose the transmit receiver.
+3. Hold PTT and speak the callsign, target grid and attack heading; release.
+4. Listen and check the same pilot message on the wall log. Coordinates and
+   leading zeroes are spoken digit by digit.
+5. Explicitly confirm a matching readback. Ask for repetition if unclear, or give
+   an explicit correction when numbers are wrong. Acknowledging a wrong readback
+   still authorises the pilot to use that grid: AI does not solve the player's plot.
+6. On approach, transmit the callsign and 'cleared hot' to authorise release.
+   'Abort' cancels before release, including after clearance was accepted.
+7. Observe and assess the actual strike.
+
+Both receivers monitor independently, including B while A is used for transmission.
+A's own receive path is suppressed during PTT. Two monitored aliases of the same
+net play one pilot utterance. Simultaneous different nets may overlap; each has
+ordered messages, its own volume and a consistent pilot voice. Conversation text
+and countdowns remain on the wall printer, never the cabinet's main readouts.
+
+## Speech providers and local settings
+
+The atlas and pause menu expose VOICE SETTINGS. The two routes are **Cartesia +
+OpenAI** (Cartesia recognition/synthesis, OpenAI interpretation) and **OpenAI only**.
+They share one instruction schema and the same deterministic aircraft rules.
+The AI extracts an action, recipient, grid/heading and need for clarification.
+It is not given enemy/friendly positions or hidden target answers, cannot pull
+numbers from the handboard/cards and cannot directly mutate game state.
+Incomplete, ambiguous, negated, stale or duplicated instructions do not execute.
+Only final transcripts enter the command path.
+
+The player supplies provider keys. Save uses an automatically generated local
+encryption key with no passphrase or unlock prompt. Browser encryption uses a
+non-exportable Web Crypto AES-GCM key and IndexedDB, named consistently across
+versioned Pages URLs. Desktop uses encrypted app-data outside the project.
+Forget keys/clearing site data removes saved browser credentials. The running
+client can decrypt and use the saved key; this is not a trusted-server vault.
+Credentials never belong in Git, exported packs, diagnostic logs or evaluation
+files. There is no shared game key, hosted key broker or local helper service.
+
+Settings offer microphone selection, a local three-second record/playback test,
+provider connection checks, pilot preview and bindings. Pilot voices are visibly
+disclosed as AI generated. Provider/network errors appear as connection problems,
+not invented pilot acknowledgements. Fully buffered pilot audio is bounded and
+prepared from the same canonical text printed on the wall. Numbers are expanded
+explicitly for speech. OpenAI speech transcripts are checked against that prepared
+text before playback. Failed synthesis leaves the printed message available.
+
+Comparison reuses the last in-memory clip through both provider routes without
+applying game instructions twice. Reports include provider/model configuration,
+transcripts, interpreted fields, stage latency, failures and available usage data.
+Keys and raw audio are excluded from exports; a comparison click explicitly
+incurs calls to both services. These measurements establish performance rather
+than relying on advertised model latency. The clip is not written to disk.
 
 ## Concurrent flights and timing
 
-A conversation belongs to an aircraft, not to a receiver preset. Other channels
-remain usable while it is sending, awaiting a readback check, inbound or running
-in. Two presets on the same net reach the same call. They cannot spawn a duplicate
-flight. Tuning another channel does not overwrite the original packet or stop
-that aircraft's clock.
+A call belongs to an aircraft/net, not a preset or A/B slot. The existing registry
+supports independent sending, readback, inbound, approach and run-in states.
+Each PTT has an immutable issued identity, session generation, recipient net,
+call identity/pass and sequence. Applying a result revalidates it and consumes it
+once. A different pilot's callsign cannot silently move the message to another net.
+An initial spoken order can accumulate missing fields per contact; corrections
+are explicit. No legacy global manual target-order draft remains.
 
 | State | Implemented behavior |
 | --- | --- |
-| Sending | 3 seconds, then a readback on that flight's channel |
-| Readback | Correct contact is required to receive/confirm; an unanswered call expires after 90 seconds without consuming the sortie |
-| Inbound | Independent aircraft ETA; another channel can be worked meanwhile |
-| Run-in | 12-second clearance window; only the correct channel can clear/abort |
-| No clearance | One go-around, with 30 seconds before another run-in; then return to base |
-| Release/abort/return | Retire that call independently; identified visuals/sounds have bounded lifetimes |
+| Readback | Correctly monitored channels receive the pilot; unanswered acknowledgement expires after 90 seconds |
+| Inbound | Independent aircraft ETA while other channels remain usable |
+| Approach cue | At most 8 seconds for the identified clearance request to be delivered |
+| Run-in | 30-second clearance window with matching aircraft animation and release deadline |
+| No clearance | One go-around, then return under the existing policy |
+| Late or stale result | Reject; never backdate a clearance or abort to recording time |
+| Completion/abandon/restart | Retire calls, capture, requests, queued speech and transient effects |
 
-An aircraft already cleared can release even if the operator switches channels.
-A different flight's clearance or abort cannot affect it. Power loss does not
-freeze inbound aircraft; return to a working correctly tuned receiver to answer.
-Completion waits for every live call. Once targets are destroyed, fresh calls are
-refused while remaining calls resolve and the report is prepared. Leaving,
-restarting or a forced assignment end clears calls, planes and transient voices.
+A successful on-air cue can start the run earlier; the capped cue allowance means
+a pass resolves no later than 38 seconds after its scheduled approach cue.
+Mute, off-channel reception, failed synthesis, repeats, retuning and provider
+retries cannot hold a flight forever or extend its deadline. The battlefield
+continues during network processing. Normal explicit game pause remains separate.
+A validated abort acts immediately without waiting for its spoken acknowledgement.
+A previous clearance stays effective until an abort is actually accepted.
+
+The protocol is simplified fictional game procedure, not an operational JTAC
+nine-line or a complete DCS aircraft simulation.
 
 ## Aircraft, effects and consequences
 
@@ -265,8 +331,8 @@ on a fresh assignment. The player observes consequences through the same optics.
 
 Operational assignments end on objective completion, time expiry, exhausted
 sorties or tower loss. Confirming a sortie consumes it in operations; practice
-sorties are unlimited. Sending/repeating a full order adds 12 exposure; short
-instructions add 4. At 50/75 exposure, nearby mortar impacts shake and detune the
+sorties are unlimited. A complete target order or correction adds 12 exposure; clearance and abort
+add 4. Repetition, status and readback acknowledgement currently add none. At 50/75 exposure, nearby mortar impacts shake and detune the
 radio; 100 exposure knocks out the tower. Tutorial exposure cannot cause failure.
 
 Current scoring is target percentage minus 40 points per friendly loss and 5 per
@@ -302,13 +368,13 @@ engraved-style SVG with coastlines, contours, waterways, roads and selectable
 post pins. Mission cards and completion marks use the existing field-station
 palette and typography.
 
+Pilot speech is generated by the configured provider; there is no prerecorded voice acting or music.
 The audio bed contains wind, generator and low radio noise, with paper,
 teleprinter, switch/squelch, aircraft, whistle and impact sounds. Aircraft and
 impacts are spatial, attenuated and capped. Concurrent runs share an aggregate
 gain budget. One-shots and aircraft have explicit stop deadlines; pause,
 abandonment, restart and completion cannot leave a sustained effect running.
-MUTE/UNMUTE is always available during play. Pilot communication is text, not
-recorded speech; there is no music or voice acting in this build.
+MUTE/UNMUTE is always available during play. Pilot communication is spoken and printed; generated speech has explicit cancellation and playback deadlines.
 
 ## Implemented scope and extension direction
 
@@ -319,7 +385,7 @@ four-role flight control, physical plotting/notes/references, portable optics,
 watch/clock/wind readings, local progression and Windows/Linux/Web exports.
 
 This is not yet the originally envisioned long narrative campaign. Bespoke
-interiors per post, moving ground fronts, voiced dialogue, a campaign resource
+interiors per post, moving ground fronts, authored narrative dialogue, a campaign resource
 economy, multiplayer, achievements, cloud saves and Steam publishing are not
 implemented. Future work should deepen the existing physical workflow and add
 content through the campaign/assignment system, rather than create parallel

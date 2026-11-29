@@ -34,6 +34,7 @@ func _capture() -> void:
 		await _finish(1)
 		return
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	get_tree().root.add_child(_main)
 	await get_tree().process_frame
 	for light: DirectionalLight3D in _main.find_children("*", "DirectionalLight3D", true, false):
@@ -78,11 +79,11 @@ func _capture() -> void:
 		await _save("04_receiver_cold_mechanisms")
 		Game.radio.toggle_generator()
 		Game.radio.tick(Radio.WARM_TIME + 0.1)
-		Game.radio.select_radio("R1")
+		Game.radio.select_memory("R1")
 		Game.radio.set_type("VHF")
 		Game.radio.set_frequency(float(Game.mission.frequency))
-		Game.set_target_grid("251-152") # Fixture for the six manually operated drums.
-		Game.set_attack_heading(127)
+		Game.radio.assign_receiver("A", "R1")
+		Game.radio.select_tx("A")
 		Game.take_data_card()
 		Game.attach_data_card("radio")
 		await _save("05_receiver_tuned_mechanisms")
@@ -90,7 +91,7 @@ func _capture() -> void:
 		await _save("06_receiver_handwheels_closeup")
 		ReviewPose.at_station(_main, "transmit")
 		await _save("07_integrated_radio_front")
-		Game.radio.transmit_target()
+		TestSession.instruct(Game.radio, "order", "251-152", 127)
 		Game.radio.tick(Radio.SEND_TIME + 0.1)
 		await _save("08_radio_front_no_pilot_display")
 		_main._open_tool("handboard")
@@ -98,7 +99,7 @@ func _capture() -> void:
 		_main._open_tool("handboard")
 		_main.player.focus_at(Vector3(1.3, Tower.FLOOR_Y, -0.3), Vector3(3.4, Tower.FLOOR_Y + 1.45, 2.8), 72)
 		await _save("10_integrated_radio_corner")
-		Game.radio.abort()
+		TestSession.instruct(Game.radio, "abort")
 		_main.player.reset_post()
 		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("compass")
@@ -166,11 +167,12 @@ func _capture() -> void:
 		_main._open_tool("handboard")
 		await _save("20b_reference_card_on_clipboard")
 		Game.note_radio_memory("R1")
-		Game.radio.select_radio("R2")
+		Game.radio.select_memory("R2")
 		Game.radio.set_type("VHF")
 		Game.radio.set_frequency(float(Game.mission.air_nets[1].frequency))
+		Game.radio.assign_receiver("B", "R2")
 		Game.note_radio_memory("R2")
-		Game.radio.select_radio("R1")
+		Game.radio.select_memory("R1")
 		Game.reference_card_kind = "radio"
 		Game.print_reference_card()
 		Game.take_data_card()

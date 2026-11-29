@@ -35,6 +35,7 @@ var _last_click_ms := -1000
 var _last_paper_ms := -1000
 var _last_printer_ms := -1000
 var _impact_voice := 0
+var _speech_receivers: Dictionary = {}
 var _impact_players: Array[AudioStreamPlayer3D] = []
 var _random := RandomNumberGenerator.new()
 var _flights: Dictionary = {}
@@ -127,6 +128,7 @@ func _expire_one_shots() -> void:
 
 
 func _stop_transients() -> void:
+	_speech_receivers.clear()
 	for call_id: String in _flights.keys(): _on_aircraft_run_cancelled(call_id)
 	for player: Node in _one_shot_deadlines:
 		player.call("stop")
@@ -152,10 +154,26 @@ func is_muted() -> bool:
 
 
 func shutdown() -> void:
-	# Audio playback is mixed on another thread. Let its queued references drain
-	# before headless tests terminate the tree immediately after a click or impact.
+	# stop() retires mixer references asynchronously. A SceneTreeTimer can
+	# consume the long frame that created it (for example a synchronous test),
+	# so wait for actual mixer ownership to drain rather than game-time sleep.
+	var retiring: Array[AudioStreamPlayback] = []
+	for child in get_children():
+		if (child is AudioStreamPlayer or child is AudioStreamPlayer3D) and child.playing:
+			retiring.append(child.get_stream_playback())
 	_release_players(true)
-	await get_tree().create_timer(maxf(AudioServer.get_time_to_next_mix() + 0.05, 0.08)).timeout
+	var deadline := Time.get_ticks_msec() + 1000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		var drained := true
+		for playback in retiring:
+			# The array and this loop each hold one reference. Anything else
+			# belongs to the player queued for deletion or the audio mixer.
+			if playback.get_reference_count() > 2:
+				drained = false
+				break
+		if drained: break
+	retiring.clear()
 
 
 func _exit_tree() -> void:
@@ -186,18 +204,18 @@ func _process(delta: float) -> void:
 	if not session_started:
 		return
 	_expire_one_shots()
-	var duck := 0.25 if Game.paused else 1.0
+	var duck := 0.25 if Game.paused else (0.55 if not _speech_receivers.is_empty() else 1.0)
 	(players.wind as AudioStreamPlayer).volume_db = -24.0 + linear_to_db(duck)
 	var generator_target := 1.0 if Game.radio.generator_on and Game.running else 0.0
 	_generator_gain = move_toward(_generator_gain, generator_target, delta * 0.55)
 	var generator_player: AudioStreamPlayer = players.generator
 	generator_player.volume_db = -25.0 + linear_to_db(maxf(_generator_gain * duck, 0.0001))
 	generator_player.pitch_scale = 0.85 + 0.15 * Game.radio.warm
-	var current_call := Game.radio.current_conversation()
-	var talking := int(current_call.get("phase", Radio.Phase.IDLE)) in [Radio.Phase.SENDING, Radio.Phase.READBACK]
-	var squelch: bool = Game.radio.sets[Game.radio.active_radio].squelch
-	var receiving := Game.radio.is_ready() and (talking or not squelch)
-	var static_gain := (1.0 - Game.radio.signal_strength() * 0.65) * Game.radio.volume if receiving else 0.0
+	var static_gain := 0.0
+	for slot: String in ["A", "B"]:
+		var receiver: Dictionary = Game.radio.receivers[slot]
+		if Game.radio.is_ready(slot) and Game.radio.transmitting_slot() != slot and (bool(receiver.rx) or not bool(receiver.squelch)):
+			static_gain = maxf(static_gain, (1.0 - Game.radio.signal_strength(slot) * 0.65) * float(receiver.volume))
 	(players.static as AudioStreamPlayer).volume_db = -32.0 + linear_to_db(maxf(static_gain * duck, 0.0001))
 	if Game.paused:
 		# Cancel finite effects instead of pausing a looping WebAudio sample,
@@ -332,7 +350,13 @@ func _on_log_line(who: String, _message: String) -> void:
 
 func _on_mission_started(_assignment: Dictionary) -> void:
 	_stop_transients()
+	_speech_receivers.clear()
 	_generator_gain = 0.0
+
+
+func set_radio_speaking(slot: String, speaking: bool) -> void:
+	if speaking: _speech_receivers[slot] = true
+	else: _speech_receivers.erase(slot)
 
 
 func _ensure_bus(bus_name: String) -> void:

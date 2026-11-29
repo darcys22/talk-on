@@ -48,6 +48,7 @@ func _run() -> void:
 
 	# --- The real scene ---
 	var main: Node = load("res://scenes/main.tscn").instantiate()
+	main.voice_persistent = false
 	add_child(main)
 	await _frames(3)
 	_check(main.mode == "title", "starts on the title card")
@@ -230,13 +231,12 @@ func _run() -> void:
 	ReviewPose.at_station(main, "map") # Test fixture only; players walk to this table.
 	await _frames(2)
 	_check(not main.player.map_raised, "working at the physical plotting table keeps the held reference map stowed")
-	Game.set_target_grid("222-111")
 	var plotted := Vector2(510, 1020)
 	map.select_tool("measure")
 	_map_drag(map, Vector2.ZERO, plotted)
 	_check(map.lines.size() == 1 and (map.lines[0].end as Vector2).distance_to(plotted) < 0.1, "dragging draws a measured line from the tower to the target")
 	map.plot_button.pressed.emit()
-	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and str(Game.target_order.grid) == "222-111", "map records the endpoint grid on the handboard without changing manual radio digits")
+	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and Game.radio.drafts.is_empty(), "map records the endpoint grid on the handboard without creating a spoken radio order")
 	_check(is_equal_approx(float(Game.notepad.range), plotted.length()), "map records the measured line's distance")
 
 	# --- One full strike ---
@@ -246,7 +246,7 @@ func _run() -> void:
 	for unit: Dictionary in Game.targets:
 		centre += unit.en
 	centre /= Game.targets.size()
-	Game.set_target_grid(Game.grid_of(centre))
+	Game.note_plot(Vector2.ZERO, centre)
 	main._use_station({"id": "card_print"})
 	_check((Game.has_data_card() and not Game.printed_card_stale) and Game.card_mount == "printer", "card table produces a physical reference snapshot")
 	main.tower._process(0.3)
@@ -260,44 +260,46 @@ func _run() -> void:
 	ReviewPose.at_station(main, "transmit")
 	_check(not Game.card_inserted and Game.card_mount == "map", "no physical reference card is attached to the radio")
 	var mechanism: MechanicalRadio = main.mechanical_radio
-	mechanism._step("HeadingCoarseWheel", 9)
-	_check(int(Game.target_order.heading) == 90, "coarse physical heading wheel sets090")
-	mechanism._step("HeadingFineWheel", 1)
-	_check(int(Game.target_order.heading) == 91, "fine physical heading wheel moves exactly one degree")
-	mechanism._step("HeadingFineWheel", -1)
-
+	_check(not mechanism.controls.has("HeadingCoarseWheel") and not mechanism.controls.has("GridDigitWheel1"), "spoken radio has no obsolete manual target controls")
 	var radio: Radio = Game.radio
-	_check(not radio.transmit_target(), "cold radio refuses to transmit")
+	_check(radio.begin_transmission("cold-smoke").is_empty(), "cold radio refuses microphone transmission")
 	_mechanism_click(mechanism, "GeneratorLever")
 	Game.tick(Radio.WARM_TIME + 0.5)
 	_check(radio.is_ready(), "valves warm up")
-	radio.set_frequency(108.0) # Receive-only frequency cannot accidentally match a randomized AIR channel.
-	_check(radio.transmit_problem() != "", "untuned radio has no contact")
-	radio.select_radio("R1")
+	radio.set_frequency(108.0)
+	_check(radio.begin_transmission("untuned-smoke").is_empty(), "untuned receive-only frequency cannot start a flight call")
+	radio.select_memory("R1")
 	radio.set_type(str(radio.air_nets[0].set_id))
 	radio.set_mode(str(radio.air_nets[0].mode))
 	radio.set_frequency(124.0)
 	mechanism._step("CoarseTuneWheel", 1)
-	_check(is_equal_approx(radio.freq, 125.0), "coarse physical frequency wheel changes whole megahertz")
+	_check(is_equal_approx(float(radio.presets.R1.frequency), 125.0), "coarse physical frequency wheel changes whole megahertz")
 	mechanism._step("CoarseTuneWheel", -1)
 	radio.set_frequency(float(radio.air_nets[0].frequency))
-	_check(radio.contact_flight() == "dive_bomber", "tuning the assigned AIR channel selects the dive bomber")
-	_mechanism_click(mechanism, "Handset")
-	_check(radio.current_conversation().phase == Radio.Phase.SENDING and not Game.card_inserted, "physical handset transmits manual target settings with no card on the radio")
-	_check(str(radio.current_conversation().pending.flight) == "dive_bomber", "the tuned contact is the aircraft actually called")
+	_mechanism_click(mechanism, "AssignAButton")
+	_check(radio.contact_flight("A") == "dive_bomber", "tuning and assigning the AIR channel contacts Anvil")
+	var instruction := TestSession.instruct(radio, "order", Game.grid_of(centre), 90, "A")
+	_check(bool(instruction.accepted) and radio.current_conversation("A").phase == Radio.Phase.SENDING and not Game.card_inserted, "released speech instruction transmits without card gating")
+	_check(str(radio.current_conversation("A").pending.flight) == "dive_bomber", "captured channel is the aircraft actually called")
 	_check(Game.transmissions == 1, "transmission is counted")
 	Game.tick(Radio.SEND_TIME + 0.1)
-	_check(radio.current_conversation().phase == Radio.Phase.READBACK, "pilot reads back")
-	radio.current_conversation().pending.heard_grid = radio.current_conversation().pending.grid
-	_mechanism_click(mechanism, "ConfirmButton")
-	_check(radio.current_conversation().phase == Radio.Phase.INBOUND, "flight is inbound")
+	_check(radio.current_conversation("A").phase == Radio.Phase.READBACK, "pilot reads back")
+	# Correct a garbled readback explicitly; SAY AGAIN repeats its existing figures.
+	var attempts := 0
+	while str(radio.current_conversation("A").pending.heard_grid) != Game.grid_of(centre) and attempts < 10:
+		TestSession.instruct(radio, "correction", Game.grid_of(centre), 90, "A")
+		Game.tick(Radio.SEND_TIME + 0.1)
+		attempts += 1
+	_check(str(radio.current_conversation("A").pending.heard_grid) == Game.grid_of(centre), "an explicit spoken correction obtains the intended readback")
+	TestSession.instruct(radio, "confirm", null, null, "A")
+	_check(radio.current_conversation("A").phase == Radio.Phase.INBOUND, "spoken readback confirmation dispatches the flight")
 	_check(Game.flights_left.has("dive_bomber"), "the training flight stays available for another practice sortie")
 	var guard := 0
 	while radio.current_conversation().phase != Radio.Phase.RUN_IN and guard < 400:
 		Game.tick(0.5)
 		guard += 1
 	_check(radio.current_conversation().phase == Radio.Phase.RUN_IN, "flight runs in")
-	_mechanism_click(mechanism, "ClearLever")
+	TestSession.instruct(radio, "clear", null, null, "A")
 	guard = 0
 	while not radio.current_conversation().is_empty() and guard < 400:
 		Game.tick(0.5)
@@ -366,6 +368,8 @@ func _key_press(main: Node, key: int) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = key
 	event.pressed = true
+	main._unhandled_input(event)
+	event.pressed = false
 	main._unhandled_input(event)
 
 

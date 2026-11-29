@@ -117,29 +117,23 @@ func _test_full_flight(camera: Camera3D) -> void:
 	await _settle()
 	var ambient := _metrics(await _read_mix(0.50))
 	var radio: Radio = Game.radio
-	radio.generator_on = true
-	for id: String in radio.sets: radio.sets[id].warm = 1.0
-	for net: Dictionary in radio.air_nets:
-		if str(net.flight) == "level_bomber":
-			radio.set_type(str(net.set_id))
-			radio.set_mode(str(net.mode))
-			radio.freq = float(net.frequency)
+	for index in radio.air_nets.size():
+		if str(radio.air_nets[index].flight) == "level_bomber": TestSession.program_air(radio, "A", index)
 	var aim := Vector2(120, 1000)
-	Game.set_target_grid(Game.grid_of(aim))
-	Game.set_attack_heading(0)
-	_check(radio.transmit_target(), "the full-flight sound check calls a real aircraft on its assigned channel")
+	_check(bool(TestSession.instruct(radio, "order", Game.grid_of(aim), 0).accepted), "the full-flight sound check calls a real aircraft on its assigned channel")
 	radio.tick(Radio.SEND_TIME + 0.1)
 	var call := radio.current_conversation()
 	if call.is_empty(): return
 	call.pending.heard_grid = call.pending.grid # Operator checked this readback.
-	radio.confirm_readback()
+	TestSession.instruct(radio, "confirm")
 	radio.tick(float(call.timer) - Radio.RUN_IN_TIME)
-	radio.clear_hot()
+	radio.tick(Radio.CUE_GRACE + 0.01)
+	TestSession.instruct(radio, "clear")
 	_check(int(call.phase) == Radio.Phase.RUN_IN and bool(call.cleared), "actual confirmation and clearance start an identified production run")
 	Sound.start_session()
 	Sound.set_process(true)
 	camera.position = Vector3(0, 31.7, 0)
-	# The real12s run passes the tower and releases the actual bomber's stick.
+	# The real voice-window run passes the tower and releases the actual bomber's stick.
 	var mixed := PackedVector2Array()
 	var started := Time.get_ticks_msec()
 	var previous_elapsed := 0.0

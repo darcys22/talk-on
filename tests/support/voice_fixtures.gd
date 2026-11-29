@@ -1,0 +1,76 @@
+class_name VoiceFixtures
+extends RefCounted
+## Replace external device and network boundaries, keeping production orchestration.
+
+class Device extends VoiceDevice:
+	var played: Dictionary = {}
+	var exported := ""
+	func _ready() -> void:
+		microphone_ready = true
+		devices = [{"id": "fixture-microphone", "label": "Fixture microphone"}]
+	func request_microphone(_id: String = "") -> void:
+		microphone_ready = true
+		event.emit({"type": "microphone_ready"})
+	func begin_capture() -> bool:
+		recording = true
+		return true
+	func end_capture() -> void: recording = false
+	func play(id: String, pcm: PackedByteArray, gain: float) -> void:
+		played[id] = {"pcm": pcm, "gain": gain}
+		event.emit({"type": "playback_started", "id": id})
+	func set_gain(id: String, gain: float) -> void:
+		if played.has(id): played[id].gain = gain
+	func stop(id: String) -> void: played.erase(id)
+	func stop_all() -> void: played.clear()
+	func finish(id: String) -> void:
+		played.erase(id)
+		event.emit({"type": "playback_finished", "id": id})
+	func download(_name: String, json: String) -> void: exported = json
+	func _process(_delta: float) -> void: pass
+	func _exit_tree() -> void: pass
+
+class Recognition extends VoiceRecognition:
+	var pending_pcm := PackedByteArray()
+	var auto_complete := true
+	var stopped := false
+	var provider_name := ""
+	var transcript := "Anvil, grid zero eight three two six seven, heading one eight zero."
+	func start(provider: String, _key: String, _model: String, _http: VoiceHttp) -> void: provider_name = provider
+	func push_pcm(pcm: PackedByteArray) -> void: pending_pcm.append_array(pcm)
+	func finish() -> void:
+		if auto_complete: deliver.call_deferred()
+	func cancel() -> void:
+		if stopped: return
+		stopped = true
+		completed.emit({"ok": false, "cancelled": true})
+	func deliver() -> void:
+		if stopped: return
+		stopped = true
+		completed.emit({"ok": true, "transcript": transcript, "elapsed_ms": 40, "audio_seconds": float(pending_pcm.size()) / 48000.0})
+
+class Http extends VoiceHttp:
+	var calls: Array[Dictionary] = []
+	var instruction := {"action": "order", "recipient": "Anvil", "grid": "083-267", "heading": 180, "needs_clarification": false, "clarification": ""}
+	func send_json(url: String, _headers: PackedStringArray, body: Dictionary, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		calls.append({"url": url, "body": body.duplicate(true)})
+		await get_tree().process_frame
+		return {"ok": true, "status": 200, "json": {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": JSON.stringify(instruction)}]}], "usage": {"input_tokens": 100, "output_tokens": 25}}, "body": PackedByteArray()}
+
+class Synthesis extends VoiceSynthesis:
+	var stopped := false
+	func start(_text: String, _flight: String, _config: Dictionary, _key: String, _http: VoiceHttp) -> void: deliver.call_deferred()
+	func cancel() -> void:
+		if stopped: return
+		stopped = true
+		completed.emit({"ok": false, "cancelled": true})
+	func deliver() -> void:
+		if stopped: return
+		stopped = true
+		completed.emit({"ok": true, "pcm": VoiceFixtures.tone(), "elapsed_ms": 20, "characters": 80})
+
+
+static func tone() -> PackedByteArray:
+	var pcm := PackedByteArray()
+	pcm.resize(24000)
+	for i in 12000: pcm.encode_s16(i * 2, int(sin(float(i) * TAU * 440.0 / 24000.0) * 8000.0))
+	return pcm

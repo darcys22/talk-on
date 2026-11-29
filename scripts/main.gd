@@ -12,6 +12,15 @@ var mechanical_radio: MechanicalRadio
 var ranging: RangingTool
 var card_drag: CardDrag
 var workshop: WorkshopControls
+var voice: VoiceRadioController
+## Hosts/tests can opt out of device persistence before this scene is added.
+var voice_persistent := true
+var _ptt_context: Dictionary = {}
+var _ptt_mouse := false
+var _utterance_serial := 0
+var _voice_return_mode := "title"
+var _receiver_routes: Dictionary = {}
+var _manual_spread := 0
 var _drag_mechanism: Node
 var _last_result: Dictionary = {}
 var _notice := ""
@@ -28,6 +37,27 @@ var _keyboard_surface: WorldSurface
 
 
 func _ready() -> void:
+	if voice == null: voice = VoiceRadioController.new()
+	voice.persist_settings = voice_persistent
+	voice.message_validator = Game.radio.is_message_current
+	voice.routing_validator = func(message: Dictionary, slot: String) -> bool:
+		return slot in Game.radio.monitoring_slots(message.get("channel", {}))
+	add_child(voice)
+	voice.instruction_ready.connect(_on_voice_instruction)
+	voice.capture_cancelled.connect(_on_capture_cancelled)
+	voice.status_changed.connect(_on_voice_status)
+	voice.input_level_changed.connect(func(level: float) -> void:
+		if mechanical_radio != null: mechanical_radio.microphone_level = level
+	)
+	voice.speech_started.connect(func(_id: String, slot: String) -> void:
+		if mechanical_radio != null: mechanical_radio.set_receive_activity(slot, true)
+		Sound.set_radio_speaking(slot, true)
+	)
+	voice.speech_finished.connect(func(_id: String, slot: String) -> void:
+		if mechanical_radio != null: mechanical_radio.set_receive_activity(slot, false)
+		Sound.set_radio_speaking(slot, false)
+	)
+	voice.speech_delivered.connect(Game.radio.speech_delivered)
 	_build_environment()
 	valley = Valley.new()
 	add_child(valley)
@@ -43,10 +73,11 @@ func _ready() -> void:
 	)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	for entry: Array in [["title", TitleView.new()], ["pause", PauseView.new()], ["debrief", DebriefView.new()]]:
+	for entry: Array in [["title", TitleView.new()], ["pause", PauseView.new()], ["debrief", DebriefView.new()], ["voice_settings", VoiceSettingsView.new()]]:
 		views[entry[0]] = entry[1]
 		layer.add_child(entry[1])
 		(entry[1] as StationView).action_requested.connect(_on_station_action)
+	(views.voice_settings as VoiceSettingsView).bind(voice)
 	var controls := {"map": MapView.new()}
 	for definition: Dictionary in tower.get_control_surfaces():
 		var id := str(definition.id)
@@ -57,9 +88,20 @@ func _ready() -> void:
 	_add_surface("reference_map", reference_map, player.reference_map_surface_anchor, Vector2(0.523, 0.383), Vector2i(1240, 900))
 	(surfaces.reference_map as WorldSurface).accepts_pointer = false
 	(surfaces.reference_map as WorldSurface).use_authored_paper(player.reference_map_paper)
+	var left_page := RadioManualView.new()
+	left_page.page_index = 0
+	var right_page := RadioManualView.new()
+	right_page.page_index = 1
+	_add_surface("manual_left", left_page, player.manual_left_anchor, Vector2(0.178, 0.232), Vector2i(640, 840))
+	_add_surface("manual_right", right_page, player.manual_right_anchor, Vector2(0.178, 0.232), Vector2i(640, 840))
+	(surfaces.manual_left as WorldSurface).use_authored_paper(player.manual_left_paper)
+	(surfaces.manual_right as WorldSurface).use_authored_paper(player.manual_right_paper)
 	mechanical_radio = MechanicalRadio.new()
 	add_child(mechanical_radio)
 	mechanical_radio.setup(tower.radio_model)
+	mechanical_radio.ptt_pressed.connect(func() -> void: _begin_ptt(true))
+	mechanical_radio.ptt_released.connect(_end_ptt)
+	mechanical_radio.ptt_cancelled.connect(_cancel_ptt)
 	workshop = WorkshopControls.new()
 	add_child(workshop)
 	workshop.setup(tower.map_table_model, tower.card_printer_model)
@@ -80,6 +122,9 @@ func _ready() -> void:
 	Game.tower_shaken.connect(player.shake)
 	Game.post_changed.connect(_on_post_changed)
 	Game.mission_started.connect(_on_assignment_started)
+	Game.radio_traffic.connect(_on_radio_traffic)
+	Game.session_stopped.connect(_on_voice_session_stopped)
+	get_window().focus_exited.connect(_cancel_voice_work)
 	_on_post_changed(str(Game.current_post.get("id", "")))
 	set_mode("title")
 
@@ -105,6 +150,28 @@ func _process(delta: float) -> void:
 	hud.rangefinder_optics = ranging.optics_active and ranging.equipped == "rangefinder"
 	hud.interaction_hot = false
 	hud.prompt = ""
+	# Explicit setup tests use a reference listening level, independent of the
+	# muted/turned-down in-world receivers. Gameplay still respects every control.
+	var setup_audio := mode == "voice_settings"
+	voice.set_mix(not setup_audio and (Sound.is_muted() or mode in ["pause", "debrief", "title"]), 0.75 if setup_audio else float(Game.radio.receivers.A.volume), 0.75 if setup_audio else float(Game.radio.receivers.B.volume))
+	for slot: String in ["A", "B"]:
+		var receiver: Dictionary = Game.radio.receivers[slot]
+		var preset: Dictionary = Game.radio.presets[str(receiver.preset)]
+		var route := {"type": preset.type, "mode": preset.mode, "frequency": preset.frequency, "ready": Game.radio.is_ready(slot)}
+		if _receiver_routes.has(slot) and _receiver_routes[slot] != route: voice.cancel_speech(slot)
+		_receiver_routes[slot] = route
+	if not _ptt_context.is_empty() and not _radio_within_reach(): _cancel_ptt()
+	hud.radio_available = mode == "walk" and _radio_within_reach()
+	hud.transmitting = not _ptt_context.is_empty()
+	hud.transmit_slot = Game.radio.tx_slot
+	var home := views.title as TitleView
+	var ready := voice.ready_problem() == ""
+	if home.voice_ready != ready:
+		home.voice_ready = ready
+		home.queue_redraw()
+	var voice_config := voice.settings()
+	hud.ptt_binding = str(voice_config.get("ptt_key", "T"))
+	hud.ab_binding = str(voice_config.get("ab_key", "X"))
 	if mode == "walk":
 		if ranging.optics_active:
 			hud.prompt = ""
@@ -142,6 +209,18 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# A key-up must finish its captured transmission even if focus has moved to
+	# paper or a Control consumed the original key-down.
+	if event is InputEventKey and not event.pressed and not _ptt_context.is_empty():
+		var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if code == OS.find_keycode_from_string(str(voice.settings().get("ptt_key", "T"))):
+			_end_ptt()
+			get_viewport().set_input_as_handled()
+			return
+	if mode == "walk" and _ptt_mouse and event is InputEventMouse:
+		mechanical_radio.handle_pointer(event, {})
+		get_viewport().set_input_as_handled()
+		return
 	# Preserve a paper drag when the pointer crosses a toolbar button.
 	if mode == "walk" and card_drag != null and card_drag.is_dragging() and event is InputEventMouse:
 		card_drag.handle_pointer(event, {})
@@ -173,6 +252,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not key_event.pressed or key_event.echo:
 		return
+	if mode == "walk":
+		var config := voice.settings()
+		if key == OS.find_keycode_from_string(str(config.get("ptt_key", "T"))):
+			_begin_ptt()
+			get_viewport().set_input_as_handled()
+			return
+		if key == OS.find_keycode_from_string(str(config.get("ab_key", "X"))):
+			if _radio_within_reach() and _ptt_context.is_empty(): Game.radio.switch_tx()
+			else: _show_notice("Stand near the radio and release PTT before switching A/B.")
+			get_viewport().set_input_as_handled()
+			return
 	match mode:
 		"title":
 			if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: (views.title as TitleView).activate_selected()
@@ -187,6 +277,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_V: _open_tool("lower_binoculars")
 				KEY_P: _open_tool("deploy")
 				KEY_Q: _open_tool("watch")
+				KEY_N: _open_tool("manual")
 		"pause":
 			if key == KEY_ESCAPE: set_mode("walk")
 			elif key == KEY_R: _restart_assignment()
@@ -358,6 +449,7 @@ func mechanism_at(pointer: Vector2) -> Dictionary:
 func _foreground_obstruction(pointer: Vector2) -> float:
 	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
 	obstruction = minf(obstruction, player.watch_occlusion_distance(pointer))
+	obstruction = minf(obstruction, player.manual_occlusion_distance(pointer))
 	return minf(obstruction, minf(_reference_map_distance(pointer), _deck_distance(pointer)))
 
 
@@ -450,8 +542,12 @@ func _restart_assignment() -> void:
 
 
 func set_mode(new_mode: String) -> void:
+	if mode == "voice_settings": (views.voice_settings as VoiceSettingsView).closed()
+	_cancel_ptt()
+	Game.radio.cancel_pending_transmissions()
+	if voice != null: voice.cancel()
 	mode = new_mode
-	for key: String in ["title", "pause", "debrief"]:
+	for key: String in ["title", "pause", "debrief", "voice_settings"]:
 		(views[key] as Control).visible = key == mode
 	player.active = mode == "walk"
 	player.tool_mode = mode
@@ -463,15 +559,24 @@ func set_mode(new_mode: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Game.paused = mode != "walk"
 	if mode == "title": (views.title as TitleView).opened()
+	elif mode == "voice_settings": (views.voice_settings as VoiceSettingsView).opened()
 
 
 func _open_tool(which: String) -> void:
 	if mode != "walk": return
 	_release_text_focus()
 	_cancel_pointer_drag()
-	if ranging.optics_active and which in ["compass", "handboard", "map", "watch"]: ranging.lower_optics()
+	if ranging.optics_active and which in ["compass", "handboard", "map", "watch", "manual"]: ranging.lower_optics()
+	if which in ["compass", "map", "binoculars", "rangefinder", "deploy", "watch"]: player.manual_raised = false
 	if which in ["compass", "map", "binoculars", "rangefinder", "deploy"]: player.watch_raised = false
 	match which:
+		"manual":
+			player.manual_raised = not player.manual_raised
+			if player.manual_raised:
+				player.map_raised = false
+				player.compass_raised = false
+				player.watch_raised = false
+				ranging.stow()
 		"watch":
 			player.watch_raised = not player.watch_raised
 			if player.watch_raised:
@@ -556,6 +661,11 @@ func _show_notice(message: String) -> void:
 	_notice_time = 4.0
 
 
+func _on_voice_status(message: String) -> void:
+	if message.begins_with("Voice settings saved locally") or message.begins_with("Voice settings ready") or message.begins_with("Saved voice keys removed"): return
+	_show_notice(message)
+
+
 func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var at := get_viewport().get_mouse_position() if pointer.x < 0 else pointer
 	var origin := player.camera.project_ray_origin(at)
@@ -605,6 +715,16 @@ func _station_prompt(station: Dictionary) -> String:
 
 func _on_station_action(action: String) -> void:
 	match action:
+		"manual_next", "manual_previous":
+			var pages: Array = (views.manual_left as RadioManualView).pages
+			_manual_spread = clampi(_manual_spread + (2 if action == "manual_next" else -2), 0, maxi(0, pages.size() - 2))
+			(views.manual_left as RadioManualView).set_page(_manual_spread)
+			(views.manual_right as RadioManualView).set_page(_manual_spread + 1)
+			Sound.paper()
+		"voice_settings":
+			_voice_return_mode = mode
+			set_mode("voice_settings")
+		"voice_settings_back": set_mode(_voice_return_mode)
 		"start":
 			var home := views.title as TitleView
 			start_assignment(home.selected_post, home.selected_mission, home.selected_seed)
@@ -620,6 +740,94 @@ func _toggle_audio() -> void:
 	Sound.start_session()
 	Sound.set_muted(not Sound.is_muted())
 	if not Sound.is_muted(): Sound.click()
+
+
+func _radio_within_reach() -> bool:
+	if player == null or tower == null or tower.radio_model == null: return false
+	var local := tower.world_to_post(player.global_position)
+	if absf(local.y - Tower.FLOOR_Y) > 0.45: return false
+	return player.global_position.distance_to(tower.radio_model.global_position) <= 3.0
+
+
+func _begin_ptt(from_mouse: bool = false) -> void:
+	if mode != "walk" or not _ptt_context.is_empty(): return
+	if not _radio_within_reach():
+		_show_notice("Stand near the radio to use its handset.")
+		return
+	var problem := voice.ready_problem()
+	if problem != "":
+		_show_notice(problem + " Open VOICE SETTINGS from the atlas or pause menu.")
+		return
+	_utterance_serial += 1
+	var context: Dictionary = Game.radio.begin_transmission("operator-%d" % _utterance_serial)
+	if context.is_empty():
+		_show_notice(Game.radio.status)
+		return
+	if not voice.begin_ptt(context):
+		Game.radio.cancel_transmission(context)
+		return
+	_ptt_context = context
+	_ptt_mouse = from_mouse
+	voice.cancel_speech(Game.radio.tx_slot)
+	mechanical_radio.ptt_active = true
+
+
+func _end_ptt() -> void:
+	if _ptt_context.is_empty(): return
+	var context := _ptt_context
+	_ptt_context = {}
+	_ptt_mouse = false
+	mechanical_radio.ptt_active = false
+	if Game.radio.finish_transmission(context): voice.end_ptt()
+	else: voice.cancel()
+
+
+func _cancel_ptt() -> void:
+	if _ptt_context.is_empty(): return
+	Game.radio.cancel_transmission(_ptt_context)
+	_ptt_context = {}
+	_ptt_mouse = false
+	if mechanical_radio != null: mechanical_radio.ptt_active = false
+	voice.cancel()
+
+
+func _on_voice_instruction(context: Dictionary, instruction: Dictionary) -> void:
+	var result := Game.radio.submit_instruction(context, instruction)
+	if not bool(result.get("accepted", false)): _show_notice(str(result.get("message", "Transmission was not understood.")))
+
+
+func _on_capture_cancelled(context: Dictionary) -> void:
+	Game.radio.cancel_transmission(context)
+	if str(_ptt_context.get("utterance_id", "")) == str(context.get("utterance_id", "")):
+		_ptt_context = {}
+		_ptt_mouse = false
+		if mechanical_radio != null: mechanical_radio.ptt_active = false
+
+
+func _on_radio_traffic(message: Dictionary) -> void:
+	if str(message.get("kind", "")) != "pilot": return
+	var slots: Array[String] = []
+	for slot in message.get("receivers", []): slots.append(str(slot))
+	if not slots.is_empty(): voice.speak(message, slots)
+
+
+func _on_voice_session_stopped() -> void:
+	_cancel_ptt()
+	voice.cancel()
+
+
+func _cancel_voice_work() -> void:
+	_cancel_ptt()
+	Game.radio.cancel_pending_transmissions()
+	voice.cancel()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and voice != null: _cancel_voice_work()
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(voice): voice.cancel()
 
 
 func _on_mission_ended(result: Dictionary) -> void:

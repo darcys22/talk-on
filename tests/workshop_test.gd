@@ -38,6 +38,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await _frames()
 	TestSession.start(0, _main)
@@ -52,7 +53,7 @@ func _run() -> void:
 	var paper_pose := surface.global_transform
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
 	var notes := Game.recorded_entries.duplicate(true)
-	var manual_grid := str(Game.target_order.grid)
+	var spoken_drafts := Game.radio.drafts.duplicate(true)
 	_check(Game.print_reference_card() and Game.take_data_card() and Game.attach_data_card("map", Vector2(0.3, 0.7)), "the plotting paper holds a physical printed reference before adjustment")
 	await _frames()
 	var reference: Node3D = _main.card_drag.card
@@ -72,7 +73,7 @@ func _run() -> void:
 	_check(not reference.global_transform.is_equal_approx(reference_pose) and surface.to_local(reference.global_position).distance_to(reference_local) < 0.001, "the pinned physical card moves with the tilted paper without sliding")
 	_check(Game.printed_card == snapshot, "tilting the board never rewrites the printed reference")
 	_check(_main.player.transform.is_equal_approx(observer) and _main.player.camera.transform.is_equal_approx(eye), "adjusting the board never moves the observer or camera")
-	_check(Game.recorded_entries == notes and str(Game.target_order.grid) == manual_grid, "changing board angle preserves observations and manual radio settings")
+	_check(Game.recorded_entries == notes and Game.radio.drafts == spoken_drafts, "changing board angle preserves observations and spoken instructions and tuning")
 	await _drag("TiltLeft", Vector2(0, -200))
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MAX_TILT), "the upper physical angle stop limits a large upward pull")
 	_aim_control("TiltRight", Vector3(2.6, Tower.FLOOR_Y, 0.8))
@@ -95,17 +96,17 @@ func _run() -> void:
 	_check(Game.reference_card_kind == "radio" and not printer.transform.is_equal_approx(printer_pose), "the physical printer selector switches to radio-reference printing")
 	await _click("CardKind")
 	_check(Game.reference_card_kind == "field", "the same selector restores field-data printing")
-	var bank_states: Dictionary = Game.radio.sets.duplicate(true)
-	var active_radio: String = Game.radio.active_radio
-	_aim_radio_note("NoteR2", Vector3(3.4, Tower.FLOOR_Y, -0.1))
+	var bank_states: Dictionary = Game.radio.presets.duplicate(true)
+	var active_radio: String = Game.radio.program_memory
+	_aim_radio_note("NoteR2", Vector3(0.75, Tower.FLOOR_Y, 2.8))
 	await _frames()
 	await _radio_note("NoteR2")
-	_check(Game.recorded_entries.back().kind == "radio_memory_R2", "clicking the front R2 label writes its saved-memory observation")
-	_aim_radio_note("SideNoteR4", Vector3(0.75, Tower.FLOOR_Y, 2.8))
+	_check(Game.recorded_entries.back().kind == "radio_memory_R2", "clicking the R2 memory label on the programming face writes its saved-memory observation")
+	_aim_radio_note("NoteR4", Vector3(0.75, Tower.FLOOR_Y, 2.8))
 	await _frames()
-	await _radio_note("SideNoteR4")
-	_check(Game.recorded_entries.back().kind == "radio_memory_R4", "the duplicated side label also records a specific preset")
-	_check(Game.radio.active_radio == active_radio and Game.radio.sets == bank_states, "reading either preset label never selects, tunes or modifies a radio")
+	await _radio_note("NoteR4")
+	_check(Game.recorded_entries.back().kind == "radio_memory_R4", "another side label records a specific preset")
+	_check(Game.radio.program_memory == active_radio and Game.radio.presets == bank_states, "reading either preset label never selects, tunes or modifies a radio")
 	TestSession.start(0, _main)
 	await _frames()
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.DEFAULT_TILT), "a new mission restores the default drafting angle")

@@ -1,0 +1,110 @@
+{
+  "title": "TALK-ON / FIELD RADIO HANDBOOK",
+  "edition": "POST TRAINING EDITION / 30 NOV 2026",
+  "scope_note": "Original game handbook for TALK-ON's abbreviated fictional post drill. Real military communication terminology is adapted from public primary sources, but the game does not implement a complete CAS nine-line or certify JTAC proficiency.",
+  "source_references": [
+    {
+      "id": "usmc_cas",
+      "title": "USMC MCWP 3-23.1, Close Air Support, Figure 4-7",
+      "url": "https://www.trngcmd.marines.mil/Portals/207/Docs/TBS/MCWP%203-23.1%20Close%20Air%20Support.pdf",
+      "used_for": "Distinct meanings of CLEARED HOT, ABORT and non-clearance traffic.",
+      "scope": "Historical public USMC teaching reference. Not represented as the current complete JTAC standard."
+    },
+    {
+      "id": "army_acc_2024",
+      "title": "ATP 3-52.4 / MCRP 3-20F.10, Air Control Communication, 09 October 2024, page 85",
+      "url": "https://rdl.train.army.mil/catalog-ws/view/100.ATSC/22866585-E2DA-4E2C-9BCB-274697B2CC01-1729559845246/ATP3_52x4.pdf",
+      "used_for": "Controller phrase READBACK CORRECT and the distinction between task data and acknowledgement.",
+      "scope": "Public Army-hosted joint-service communication reference; examples in the game are original fictional short briefs."
+    },
+    {
+      "id": "usmc_radio_basics",
+      "title": "USMC Field Medical Service Officer material, section 108, page 1-104",
+      "url": "https://www.trngcmd.marines.mil/Portals/207/Docs/FMTBE/Student%20Materials/FMSO%20Manual/108.pdf",
+      "used_for": "THIS IS, OVER, OUT, SAY AGAIN and phonetic numerals including NINER, TREE and FIFE.",
+      "scope": "Public USMC basic communication teaching material; no real-world frequencies, targets or operational planning are reproduced."
+    }
+  ],
+  "pages": [
+    {
+      "title": "THE SHORT BRIEF",
+      "section": "01 / POST DRILL",
+      "body": "Observe. Measure. Plot. Then speak.\n\nSend a target grid and attack heading. Check the readback before dispatch. Give a separate clearance when the aircraft requests permission on approach.\n\nKeep your handboard beside this book. Use your own recorded figures. The examples are practice figures, not today's target."
+    },
+    {
+      "title": "POWER & TUNING",
+      "section": "02 / PREPARE THE SET",
+      "body": "Pull MAIN POWER and let the set warm. Read the aircraft's channel on the orders sheet.\n\nOn the right panel, select a memory, choose the stated radio type and mode, then tune the frequency. Load that memory into A or B.\n\nOn the front, raise that receiver's volume. Squelch suppresses background hiss; it does not tune the channel."
+    },
+    {
+      "title": "TWO RECEIVERS",
+      "section": "03 / DUAL WATCH",
+      "body": "A and B listen together. The A/B selector chooses only your outgoing channel. Check its memory and frequency before speaking.\n\nYou can programme a memory without changing either receiver. Load it when ready.\n\nReceive lamps show incoming voices. The transmit lamp shows your channel. Two memories on one frequency still reach one aircraft."
+    },
+    {
+      "title": "BEFORE YOU SPEAK",
+      "section": "04 / HANDSET DRILL",
+      "body": "Stand near the radio. Select A/B and listen.\n\nHold PTT or the handset button. Speak clearly, then release so the aircraft can answer.\n\nCall the aircraft first, then your post. For example: ANVIL, THIS IS TOWER NINER.\n\nOVER invites an answer. OUT ends an exchange. Do not combine them."
+    },
+    {
+      "title": "INITIAL CALL",
+      "section": "05 / WORKED EXAMPLE",
+      "body": "Use the callsign on today's orders. Replace these practice figures with your plotted target.\n\nANVIL, THIS IS TOWER NINER. TARGET GRID ZERO EIGHT THREE, TWO SIX SEVEN. ATTACK HEADING ONE EIGHT ZERO. OVER.\n\nRelease PTT. Listen to the readback and compare it with your handboard. Sending a target does not clear the aircraft to release weapons."
+    },
+    {
+      "title": "GRIDS & NUMERALS",
+      "section": "06 / CLEAR FIGURES",
+      "body": "Read easting first, northing second. Say every digit, including leading zeroes.\n\n083-267 becomes ZERO EIGHT THREE, TWO SIX SEVEN.\n\nNINER means nine; TREE three; FIFE five. Clear ordinary English digits also work.\n\nDo not turn ZERO EIGHT THREE into eighty-three. Pause briefly between the two grid groups."
+    },
+    {
+      "title": "ATTACK HEADING",
+      "section": "07 / KEEP IT DISTINCT",
+      "body": "A target bearing tells you where the target lies from your observation point. An attack heading tells the aircraft which direction to fly through the target. They need not be the same.\n\nSay all three heading digits: ATTACK HEADING ZERO TWO FIVE.\n\nUse your plot and the positions of friendlies to choose the approach. The radio will not choose it for you."
+    },
+    {
+      "title": "CHECK THE READBACK",
+      "section": "08 / BEFORE DISPATCH",
+      "body": "The pilot reads your grid and heading back. Compare every figure with your notes.\n\nWhen they match, say:\nANVIL, READBACK CORRECT. OVER.\n\nThis dispatches the aircraft. It does not clear weapons release.\n\nDo not confirm simply because you heard a voice. Check what the pilot actually said."
+    },
+    {
+      "title": "SAY AGAIN",
+      "section": "09 / MISSED WORDS",
+      "body": "If you missed the pilot's words, ask:\n\nANVIL, SAY AGAIN. OVER.\n\nThe aircraft repeats its last message. Its timetable does not restart.\n\nUse SAY AGAIN for missed words. For a wrong grid, send a CORRECTION instead. Repeating an incorrect readback does not repair its figures."
+    },
+    {
+      "title": "CORRECT THE ORDER",
+      "section": "10 / REPLACE A FIGURE",
+      "body": "Before dispatch, replace a wrong grid:\nANVIL, CORRECTION. GRID ZERO EIGHT FOUR, TWO SIX SEVEN. OVER.\n\nFor heading only, say CORRECTION, ATTACK HEADING, then three digits. Other figures stay as sent.\n\nCheck the new readback. Once inbound, abort before giving a different target."
+    },
+    {
+      "title": "CLEAR THE APPROACH",
+      "section": "11 / POSITIVE CLEARANCE",
+      "body": "Wait for the aircraft's approach request. Check A/B and the callsign.\n\nTo authorize release on this pass, say:\nANVIL, CLEARED HOT.\n\nRelease PTT. Check the acknowledgement on the radio log. Readback confirmation is not clearance. Without accepted clearance, the aircraft goes around."
+    },
+    {
+      "title": "ABORT THE ATTACK",
+      "section": "12 / STOP BEFORE RELEASE",
+      "body": "To stop the attack, select its channel:\nANVIL, ABORT, ABORT, ABORT.\n\nRelease PTT and check the acknowledgement. Abort still works after clearance until release. It cannot recall weapons already released.\n\nYour words must reach the aircraft. Do not assume it acted before hearing or reading its response."
+    },
+    {
+      "title": "WORK TWO FLIGHTS",
+      "section": "13 / A AND B TOGETHER",
+      "body": "Keep Anvil on one receiver and Magpie on the other. Hear both; select which one to answer.\n\nFinish speaking before switching A/B. Check the channel and name its aircraft.\n\nMAGPIE, SAY STATUS. OVER.\n\nEach aircraft has its own order and approach. Clearing or aborting one does not affect the other."
+    },
+    {
+      "title": "LOST CONTACT",
+      "section": "14 / CHECK THE MACHINE",
+      "body": "If nobody answers, check power, warm-up, A/B assignment, type, mode, frequency and volume. Read the orders again. Squelch is not tuning.\n\nFor missed words, use SAY AGAIN. If your transmission was not understood, speak it again clearly.\n\nKeep watch on the other receiver. Aircraft clocks keep running."
+    },
+    {
+      "title": "QUICK CALL CARD",
+      "section": "15 / SPEAK TO THE FLIGHT",
+      "body": "ANVIL, TARGET GRID [EAST], [NORTH]. ATTACK HEADING [HEADING]. OVER.\n\nCHECKED READBACK\nANVIL, READBACK CORRECT.\n\nANVIL, SAY AGAIN.\n\nANVIL, CORRECTION. GRID [EAST], [NORTH].\n\nANVIL, CLEARED HOT.\n\nANVIL, ABORT, ABORT, ABORT."
+    },
+    {
+      "title": "FURTHER TRAINING",
+      "section": "16 / BUILD THE HABIT",
+      "body": "This short brief teaches clear figures, checked readbacks and separate clearance.\n\nFull close-air-support procedures include a wider brief, coordination, restrictions and the situation around the target. These belong to later training. This drill does not replace them.\n\nRecord your figures. Check the pilot. Name the flight. Keep a listening watch."
+    }
+  ]
+}

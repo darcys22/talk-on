@@ -59,6 +59,7 @@ func _key(code: int) -> void:
 func _run() -> void:
 	Game.campaign.configure_profile("", false)
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await _frames()
 	var home := _main.views.title as TitleView

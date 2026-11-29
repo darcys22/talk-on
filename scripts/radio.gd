@@ -1,18 +1,22 @@
 class_name Radio
 extends RefCounted
-## Five programmable radio memories behind a shared station power supply.
-## AIR calls use the operator's manual settings; data cards are optional references.
-## Switching nets does not erase instructions already sent to a flight.
+## Five channel memories, two monitored receivers and aircraft-owned conversations.
+## Speech instructions enter one validated command path; references never fill orders.
 
-enum Phase { IDLE, SENDING, READBACK, INBOUND, RUN_IN }
+signal traffic(message: Dictionary)
+signal changed
+
+enum Phase { IDLE, SENDING, READBACK, INBOUND, APPROACH, RUN_IN }
 
 const WARM_TIME := 8.0
-const SEND_TIME := 3.0
-const RUN_IN_TIME := 12.0
+const SEND_TIME := 0.4
+const RUN_IN_TIME := 30.0
+const CUE_GRACE := 8.0
 const GO_AROUND_TIME := 30.0
 const READBACK_TIMEOUT := 90.0
 const MIN_SIGNAL := 0.6
 const RADIO_IDS := ["R1", "R2", "R3", "R4", "R5"]
+const RECEIVER_IDS := ["A", "B"]
 const TYPE_IDS := ["VHF", "UHF", "FM", "HF"]
 const TYPE_DEFINITIONS := {
 	"VHF": {"name": "VHF AM", "type": "VHF", "modes": ["AM"], "mode": "AM", "min": 108.0, "max": 151.975, "tx_min": 116.0, "step": 0.025, "frequency": 124.0},
@@ -22,72 +26,80 @@ const TYPE_DEFINITIONS := {
 }
 
 var game: Node
-var sets: Dictionary = {}
-var active_radio := "R1"
+var presets: Dictionary = {}
+var receivers: Dictionary = {}
+var program_memory := "R1"
+var tx_slot := "A"
 var generator_on := false
+var warm := 0.0
 var ground_frequency := 47.3
 var tuning_tolerance := 0.0125
 var air_nets: Array[Dictionary] = []
-## One conversation per aircraft, independent of the preset used to reach it.
 var conversations: Dictionary = {}
+var drafts: Dictionary = {}
+var status := "Station power is off. Program a channel and assign receiver A or B."
+var _generation := 0
+var _clock := 0.0
 var _next_call_id := 0
-var status := "Station power is off. Choose a set and enter the target grid."
-
-var freq: float:
-	get:
-		return float(sets[active_radio].frequency)
-	set(value):
-		set_frequency(value)
-
-var warm: float:
-	get:
-		return float(sets[active_radio].warm)
-	set(value):
-		sets[active_radio].warm = clampf(value, 0.0, 1.0)
-
-var volume: float:
-	get:
-		return float(sets[active_radio].volume)
-	set(value):
-		set_volume(value)
+var _next_sequence := 0
+var _next_message_id := 0
+var _held_utterance := ""
+var _utterances: Dictionary = {}
+var _last_applied: Dictionary = {}
 
 
 func _init(owner: Node) -> void:
 	game = owner
-	_reset_sets()
+	_reset_hardware()
 	game.session_stopped.connect(cancel_all)
 
 
-func _reset_sets() -> void:
-	sets.clear()
+func _reset_hardware() -> void:
+	presets.clear()
 	var defaults := ["VHF", "VHF", "UHF", "FM", "HF"]
-	for index in RADIO_IDS.size():
-		var id: String = RADIO_IDS[index]
-		sets[id] = TYPE_DEFINITIONS[defaults[index]].duplicate(true)
-		sets[id].power = true
-		sets[id].warm = 0.0
-		sets[id].volume = 0.75
-		sets[id].squelch = true
-	sets.R2.frequency = 125.0
+	for index in RADIO_IDS.size(): presets[RADIO_IDS[index]] = TYPE_DEFINITIONS[defaults[index]].duplicate(true)
+	presets.R2.frequency = 125.0
+	receivers = {"A": {"preset": "R1", "volume": 0.75, "squelch": true, "rx": false},
+		"B": {"preset": "R2", "volume": 0.75, "squelch": true, "rx": false}}
+	program_memory = "R1"
+	tx_slot = "A"
+	generator_on = false
+	warm = 0.0
 
 
 func reset(new_air_nets: Array, new_ground_frequency: float = 47.3, new_tolerance: float = 0.0125) -> void:
 	cancel_all()
-	_reset_sets()
-	active_radio = "R1"
-	generator_on = false
-	status = "Station power is off. Choose a set and enter the target grid."
+	_reset_hardware()
 	configure_contacts(new_air_nets, new_ground_frequency, new_tolerance)
+	status = "Station power is off. Program a channel and assign receiver A or B."
+	changed.emit()
+
+
+func _invalidate_transmissions() -> void:
+	cancel_pending_transmissions()
+	drafts.clear()
+	for slot: String in receivers: receivers[slot].rx = false
+
+
+## Pause/focus loss must invalidate released requests as well as a held key.
+func cancel_pending_transmissions() -> void:
+	_generation += 1
+	_held_utterance = ""
+	_utterances.clear()
+	_last_applied.clear()
+	changed.emit()
 
 
 func cancel_all() -> void:
-	for call: Dictionary in active_conversations():
-		game.aircraft_run_cancelled.emit(str(call.id))
+	_invalidate_transmissions()
+	for call: Dictionary in active_conversations(): game.aircraft_run_cancelled.emit(str(call.id))
 	conversations.clear()
+	changed.emit()
 
 
-## New orders change available contacts while preserving the operator's knobs.
+## New teaching orders retain tuning but invalidate old recordings and spoken drafts.
 func configure_contacts(new_air_nets: Array, new_ground_frequency: float, new_tolerance: float) -> void:
+	_invalidate_transmissions()
 	ground_frequency = new_ground_frequency
 	tuning_tolerance = maxf(new_tolerance, 0.0001)
 	air_nets.clear()
@@ -96,18 +108,613 @@ func configure_contacts(new_air_nets: Array, new_ground_frequency: float, new_to
 			var configured := net.duplicate(true)
 			configured.set_id = normalize_type(str(configured.set_id))
 			air_nets.append(configured)
-
-
-func default_mode_for(set_id: String) -> String:
-	var type_id := str(sets[set_id].type) if sets.has(set_id) else normalize_type(set_id)
-	return str(TYPE_DEFINITIONS.get(type_id, TYPE_DEFINITIONS.VHF).mode)
+	changed.emit()
 
 
 static func normalize_type(type_id: String) -> String:
 	return type_id.to_upper()
 
 
-## Call once when new orders arrive. Selecting/tuning a radio never changes a net.
+func _slot(slot: String) -> String:
+	return tx_slot if slot == "" else slot.to_upper()
+
+
+func _memory(memory: String) -> String:
+	return program_memory if memory == "" else memory.to_upper()
+
+
+func _program_locked(memory: String) -> bool:
+	return is_transmitting() and str(_utterances[_held_utterance].context.preset) == memory
+
+
+func select_memory(memory: String) -> bool:
+	memory = memory.to_upper()
+	if not presets.has(memory): return false
+	program_memory = memory
+	changed.emit()
+	return true
+
+
+func set_type(type_id: String, memory: String = "") -> bool:
+	memory = _memory(memory)
+	type_id = normalize_type(type_id)
+	if not presets.has(memory) or not TYPE_DEFINITIONS.has(type_id) or _program_locked(memory): return false
+	var previous: Dictionary = presets[memory]
+	if str(previous.type) == type_id: return true
+	var configured: Dictionary = TYPE_DEFINITIONS[type_id].duplicate(true)
+	if str(previous.mode) in configured.modes: configured.mode = previous.mode
+	if float(previous.frequency) >= float(configured.min) and float(previous.frequency) <= float(configured.max):
+		configured.frequency = snappedf(float(previous.frequency), float(configured.step))
+	presets[memory] = configured
+	changed.emit()
+	return true
+
+
+func set_mode(mode: String, memory: String = "") -> bool:
+	memory = _memory(memory)
+	mode = mode.to_upper()
+	if not presets.has(memory) or _program_locked(memory) or mode not in presets[memory].modes: return false
+	presets[memory].mode = mode
+	changed.emit()
+	return true
+
+
+func set_frequency(value: float, memory: String = "") -> bool:
+	memory = _memory(memory)
+	if not presets.has(memory) or not is_finite(value) or _program_locked(memory): return false
+	var definition: Dictionary = presets[memory]
+	definition.frequency = clampf(snappedf(value, float(definition.step)), float(definition.min), float(definition.max))
+	changed.emit()
+	return true
+
+
+func tune(amount: float, memory: String = "") -> void:
+	memory = _memory(memory)
+	if presets.has(memory): set_frequency(float(presets[memory].frequency) + amount, memory)
+
+
+func detune(amount: float) -> void:
+	var slot_memory := str(receivers[tx_slot].preset)
+	tune(amount, slot_memory)
+
+
+func assign_receiver(slot: String, memory: String) -> bool:
+	slot = _slot(slot)
+	memory = memory.to_upper()
+	if not receivers.has(slot) or not presets.has(memory): return false
+	if is_transmitting() and transmitting_slot() == slot: return false
+	receivers[slot].preset = memory
+	receivers[slot].rx = false
+	changed.emit()
+	return true
+
+
+func select_tx(slot: String) -> bool:
+	slot = _slot(slot)
+	if not receivers.has(slot) or is_transmitting(): return false
+	tx_slot = slot
+	changed.emit()
+	return true
+
+
+func switch_tx() -> bool:
+	return select_tx("B" if tx_slot == "A" else "A")
+
+
+func set_volume(value: float, slot: String = "") -> void:
+	slot = _slot(slot)
+	if receivers.has(slot) and is_finite(value):
+		receivers[slot].volume = clampf(value, 0.0, 1.0)
+		changed.emit()
+
+
+func toggle_squelch(slot: String = "") -> void:
+	slot = _slot(slot)
+	if receivers.has(slot):
+		receivers[slot].squelch = not bool(receivers[slot].squelch)
+		changed.emit()
+
+
+func set_receiver_rx(slot: String, active: bool) -> void:
+	if receivers.has(slot): receivers[slot].rx = active and is_ready(slot)
+
+
+func toggle_generator() -> void:
+	generator_on = not generator_on
+	if not generator_on:
+		warm = 0.0
+		if is_transmitting(): cancel_transmission(_utterances[_held_utterance].context)
+		for slot: String in receivers: receivers[slot].rx = false
+	status = "Station power on. Receivers are warming." if generator_on else "Station power off. AIR traffic cannot be heard."
+	game.say("RADIO", status)
+	changed.emit()
+
+
+func is_ready(slot: String = "") -> bool:
+	return receivers.has(_slot(slot)) and generator_on and warm >= 1.0
+
+
+func _receiver_net(slot: String) -> Dictionary:
+	slot = _slot(slot)
+	if not receivers.has(slot): return {}
+	return presets.get(str(receivers[slot].preset), {})
+
+
+func _net_signal(net: Dictionary, slot: String) -> float:
+	return _definition_signal(net, _receiver_net(slot))
+
+
+func _definition_signal(net: Dictionary, saved: Dictionary) -> float:
+	if saved.is_empty() or str(net.get("set_id", "")) != str(saved.type) or str(net.get("mode", "")) != str(saved.mode): return 0.0
+	return clampf(1.0 - absf(float(saved.frequency) - float(net.get("frequency", 0.0))) / (tuning_tolerance * 2.5), 0.0, 1.0)
+
+
+func _net_available(net: Dictionary) -> bool:
+	var flight := str(net.get("flight", ""))
+	return game.flights_left.has(flight) or conversations.has(flight)
+
+
+func signal_strength(slot: String = "") -> float:
+	slot = _slot(slot)
+	if not is_ready(slot): return 0.0
+	return signal_strength_for_preset(str(receivers[slot].preset))
+
+
+func signal_strength_for_preset(memory: String = "") -> float:
+	memory = _memory(memory)
+	if not generator_on or warm < 1.0 or not presets.has(memory): return 0.0
+	var saved: Dictionary = presets[memory]
+	var strength := 0.0
+	for net: Dictionary in air_nets:
+		if _net_available(net): strength = maxf(strength, _definition_signal(net, saved))
+	for call: Dictionary in active_conversations(): strength = maxf(strength, _definition_signal(_pending_net(call), saved))
+	if str(saved.type) == "FM":
+		strength = maxf(strength, _definition_signal({"set_id": "FM", "mode": "FM", "frequency": ground_frequency}, saved))
+	return strength
+
+
+func contact_data(slot: String = "") -> Dictionary:
+	slot = _slot(slot)
+	if not is_ready(slot): return {}
+	var candidates: Array[Dictionary] = air_nets.duplicate(true)
+	for call: Dictionary in active_conversations(): candidates.push_front(_pending_net(call))
+	for net: Dictionary in candidates:
+		if not _net_available(net) or _net_signal(net, slot) < MIN_SIGNAL: continue
+		var data := net.duplicate(true)
+		data.radio_id = str(receivers[slot].preset)
+		data.receiver = slot
+		var aircraft: Dictionary = game.aircraft.get(str(data.flight), {})
+		data.callsign = str(aircraft.get("callsign", data.flight))
+		data.name = str(aircraft.get("name", data.flight))
+		return data
+	return {}
+
+
+func contact_flight(slot: String = "") -> String:
+	return str(contact_data(slot).get("flight", ""))
+
+
+func memory_description(memory: String) -> Dictionary:
+	if not presets.has(memory): return {}
+	var saved: Dictionary = presets[memory]
+	var description := {"radio_id": memory, "type": str(saved.type), "frequency": float(saved.frequency),
+		"mode": str(saved.mode), "flight": "", "callsign": ""}
+	for net: Dictionary in air_nets:
+		if str(net.set_id) == str(saved.type) and str(net.mode) == str(saved.mode) and absf(float(net.frequency) - float(saved.frequency)) <= tuning_tolerance:
+			description.flight = str(net.flight)
+			description.callsign = str(game.aircraft.get(str(net.flight), {}).get("callsign", net.flight))
+			break
+	return description
+
+
+func monitoring_slots(net: Dictionary) -> Array[String]:
+	var result: Array[String] = []
+	for slot: String in RECEIVER_IDS:
+		if is_ready(slot) and float(receivers[slot].volume) > 0.01 and _net_signal(net, slot) >= MIN_SIGNAL and transmitting_slot() != slot:
+			result.append(slot)
+	return result
+
+
+func callsign(call: Dictionary) -> String:
+	return str(game.aircraft.get(str(call.pending.flight), {}).get("callsign", call.pending.flight)).to_upper()
+
+
+func has_active_calls() -> bool:
+	return not conversations.is_empty()
+
+
+func active_conversations() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for call: Dictionary in conversations.values(): result.append(call)
+	return result
+
+
+func conversation_for_flight(flight: String) -> Dictionary:
+	return conversations.get(flight, {})
+
+
+func current_conversation(slot: String = "") -> Dictionary:
+	for call: Dictionary in active_conversations():
+		if _net_signal(_pending_net(call), _slot(slot)) >= MIN_SIGNAL: return call
+	return {}
+
+
+func _pending_net(call: Dictionary) -> Dictionary:
+	var packet: Dictionary = call.pending
+	return {"flight": packet.flight, "set_id": packet.radio_set, "mode": packet.mode, "frequency": packet.frequency}
+
+
+func is_transmitting() -> bool:
+	return _held_utterance != "" and _utterances.has(_held_utterance)
+
+
+func transmitting_slot() -> String:
+	return str(_utterances[_held_utterance].context.receiver) if is_transmitting() else ""
+
+
+func transmission_problem(slot: String = "") -> String:
+	slot = _slot(slot)
+	if not game.running: return "Start an assignment before using the radio."
+	if not generator_on: return "Station power is off."
+	if warm < 1.0: return "The receivers are still warming."
+	var net := _receiver_net(slot)
+	if net.is_empty(): return "Assign a stored channel to this receiver."
+	if float(net.frequency) < float(net.tx_min): return "That frequency is receive-only."
+	if contact_data(slot).is_empty(): return "No AIR contact on receiver %s. Check its assigned type, mode and frequency." % slot
+	return ""
+
+
+## Contexts are issued/stored by Radio, not constructed by an AI or network adapter.
+func begin_transmission(utterance_id: String) -> Dictionary:
+	if is_transmitting() or utterance_id == "" or _utterances.has(utterance_id): return {}
+	var problem := transmission_problem(tx_slot)
+	if problem != "":
+		status = problem
+		game.say("RADIO", problem)
+		return {}
+	var contact := contact_data(tx_slot)
+	var call := conversation_for_flight(str(contact.flight))
+	_next_sequence += 1
+	var context := {"generation": _generation, "utterance_id": utterance_id, "sequence": _next_sequence,
+		"receiver": tx_slot, "preset": str(receivers[tx_slot].preset), "flight": str(contact.flight),
+		"callsign": str(contact.callsign), "type": str(contact.set_id), "mode": str(contact.mode),
+		"frequency": float(contact.frequency), "call_id": str(call.get("id", "")),
+		"pass": int(call.get("pass", 0)), "started_at": _clock}
+	_utterances[utterance_id] = {"context": context.duplicate(true), "released": false, "consumed": false}
+	_held_utterance = utterance_id
+	status = "Transmitting on %s / %s." % [tx_slot, str(contact.callsign).to_upper()]
+	changed.emit()
+	return context
+
+
+func _issued_record(context: Dictionary) -> Dictionary:
+	var id := str(context.get("utterance_id", ""))
+	var record: Dictionary = _utterances.get(id, {})
+	if record.is_empty() or record.context != context or int(context.get("generation", -1)) != _generation: return {}
+	return record
+
+
+func finish_transmission(context: Dictionary) -> bool:
+	var record := _issued_record(context)
+	if record.is_empty() or _held_utterance != str(context.utterance_id) or bool(record.consumed): return false
+	record.released = true
+	record.released_at = _clock
+	_held_utterance = ""
+	changed.emit()
+	return true
+
+
+func cancel_transmission(context: Dictionary) -> void:
+	var id := str(context.get("utterance_id", ""))
+	if _issued_record(context).is_empty(): return
+	_utterances.erase(id)
+	if _held_utterance == id: _held_utterance = ""
+	changed.emit()
+
+
+func _result(accepted: bool, code: String, message: String, context: Dictionary = {}) -> Dictionary:
+	status = message
+	var result := {"accepted": accepted, "code": code, "message": message}
+	if not context.is_empty():
+		result.flight = str(context.flight)
+		result.call_id = str(context.call_id)
+	return result
+
+
+func _reject_instruction(context: Dictionary, code: String, message: String, reply: bool = true) -> Dictionary:
+	if reply: _pilot_for_context(context, message)
+	return _result(false, code, message, context)
+
+
+func submit_instruction(context: Dictionary, parsed: Dictionary) -> Dictionary:
+	var record := _issued_record(context)
+	if record.is_empty(): return _result(false, "stale", "That recording no longer belongs to this session.")
+	if bool(record.consumed): return _result(false, "duplicate", "That transmission has already been processed.")
+	if not bool(record.released): return _result(false, "recording", "Release push-to-talk before processing an instruction.")
+	record.consumed = true
+	if not game.running: return _result(false, "stale", "The assignment has stopped.")
+	var flight := str(context.flight)
+	if int(context.sequence) <= int(_last_applied.get(flight, -1)): return _result(false, "stale", "A newer transmission already superseded this recording.")
+	_last_applied[flight] = int(context.sequence)
+	var call := conversation_for_flight(flight)
+	if str(call.get("id", "")) != str(context.call_id) or int(call.get("pass", 0)) != int(context.pass):
+		return _result(false, "stale", "That aircraft conversation or approach has changed.")
+	var recipient := str(parsed.get("recipient", "")).strip_edges().to_lower()
+	if recipient != "" and recipient not in [str(context.callsign).to_lower(), flight.to_lower()]:
+		return _reject_instruction(context, "recipient", "Wrong callsign for this channel. This is %s." % str(context.callsign).to_upper())
+	var transcript := str(parsed.get("transcript", "")).strip_edges().left(1000)
+	if transcript != "": _traffic(context, "YOU", transcript, "operator")
+	if bool(parsed.get("needs_clarification", false)):
+		return _reject_instruction(context, "clarify", "Say again. " + str(parsed.get("clarification", "Transmit the grid and attack heading clearly.")).left(180))
+	var action := str(parsed.get("action", "unrecognized"))
+	if action in ["confirm", "clear", "abort"] and not _explicit_action(action, transcript):
+		return _reject_instruction(context, "ambiguous", "Say again your instruction explicitly.")
+	match action:
+		"order", "correct": return _order_instruction(context, parsed, action == "correct")
+		"confirm": return _confirm(context, call)
+		"repeat": return _repeat(context, call)
+		"clear": return _clear(context, call)
+		"abort": return _abort(context, call)
+		"status":
+			var text := str(call.get("last_pilot_text", "Ready for your target grid and attack heading."))
+			_pilot_for_context(context, text, 0, call)
+			return _result(true, "status", text, context)
+	return _reject_instruction(context, "unrecognized", "Say again. Send a target order, correction, readback confirmation, clearance or abort.")
+
+
+## Critical verbs need direct, unquoted evidence as well as an interpreted action.
+func _explicit_action(action: String, transcript: String) -> bool:
+	var words := transcript.to_lower().replace("’", "'")
+	var reported := RegEx.new()
+	reported.compile("\\b(if|whether|quote|quoted)\\b|\\b(he|she|they|pilot)\\s+(said|says)\\b")
+	if words == "" or "?" in words or reported.search(words) != null: return false
+	var negation := RegEx.new()
+	if action == "abort":
+		# 'Do not fire' is an explicit stop command, whereas 'do not abort'
+		# negates that stop. Treating all negative words alike would miss it.
+		negation.compile("\\b(not|never|don't|dont)\\s+(abort|cancel|stop|cease|disregard|hold)\\b|\\bno abort\\b")
+	else:
+		negation.compile("\\b(not|never|negative|don't|dont|withhold|uncleared|hold)\\b|\\bno\\s+(clear|cleared|affirm)")
+	if negation.search(words) != null: return false
+	var phrases := {"clear": "\\b(clear(?:ed)? hot|cleared to engage)\\b",
+		"confirm": "\\b(readback (?:is )?correct|affirm(?:ative)?|confirmed|confirm readback|that(?:'s| is) correct)\\b",
+		"abort": "\\b(abort|cancel (?:the |that )?(?:attack|mission|strike)|stop (?:the |that )?attack|disregard|hold (?:your )?fire|cease fire|do not (?:fire|release|attack)|don't (?:fire|release|attack))\\b"}
+	if not phrases.has(action): return false
+	var positive := RegEx.new()
+	positive.compile(str(phrases[action]))
+	return positive.search(words) != null
+
+
+func _order_instruction(context: Dictionary, parsed: Dictionary, correction: bool) -> Dictionary:
+	var flight := str(context.flight)
+	var call := conversation_for_flight(flight)
+	if not correction and not call.is_empty(): return _reject_instruction(context, "busy", "An order is already active. Send a correction or finish this call.")
+	if correction and not call.is_empty() and int(call.phase) not in [Phase.SENDING, Phase.READBACK]:
+		return _reject_instruction(context, "phase", "The aircraft has already dispatched. Abort before sending a replacement target.")
+	if game.targets_alive() == 0:
+		return _reject_instruction(context, "complete", "All targets are resolved. Await the new orders or assignment report.")
+	var grid: Variant = parsed.get("grid", null)
+	var heading: Variant = parsed.get("heading", null)
+	if grid != null and (not grid is String or not game.is_valid_grid(str(grid))):
+		return _reject_instruction(context, "grid", "Say a six-digit grid, easting then northing, including leading zeroes.")
+	if heading != null and (not (heading is int or heading is float) or not is_finite(float(heading)) or float(heading) != floor(float(heading)) or int(heading) < 0 or int(heading) > 359):
+		return _reject_instruction(context, "heading", "Say an attack heading from zero zero zero through three five nine.")
+	var draft: Dictionary = drafts.get(flight, {}).duplicate(true)
+	if not call.is_empty(): draft = {"grid": str(call.pending.grid), "heading": int(call.pending.heading)}
+	if grid != null: draft.grid = str(grid)
+	if heading != null: draft.heading = int(heading)
+	drafts[flight] = draft
+	if not draft.has("grid") or not draft.has("heading"):
+		var request := "Send target grid." if not draft.has("grid") else "Send attack heading."
+		_pilot_for_context(context, request)
+		return _result(true, "incomplete", request, context)
+	if call.is_empty():
+		_next_call_id += 1
+		call = {"id": "%s-%d" % [flight, _next_call_id], "phase": Phase.SENDING, "timer": SEND_TIME,
+			"pass": 0, "cleared": false, "go_arounds": 0, "readback_wait": 0.0, "last_pilot_text": "",
+			"pending": {"flight": flight, "grid": str(draft.grid), "heard_grid": "", "heading": int(draft.heading),
+				"radio_set": str(context.type), "mode": str(context.mode), "frequency": float(context.frequency),
+				"radio_id": str(context.preset)}}
+		conversations[flight] = call
+	else:
+		call.pending.grid = str(draft.grid)
+		call.pending.heading = int(draft.heading)
+		call.pending.heard_grid = ""
+		call.phase = Phase.SENDING
+		call.timer = SEND_TIME
+		call.readback_wait = 0.0
+	# Once complete, the call's frozen packet is the sole authority. Do not
+	# carry a completed target into a later sortie as an implicit default.
+	drafts.erase(flight)
+	game.add_exposure(game.EXPOSURE_PER_TRANSMISSION, true)
+	return _result(true, "order", "%s received the target order. Check its readback." % callsign(call), context)
+
+
+func _confirm(context: Dictionary, call: Dictionary) -> Dictionary:
+	if call.is_empty() or int(call.phase) != Phase.READBACK or str(call.pending.heard_grid) == "":
+		return _reject_instruction(context, "phase", "Wait for the pilot's target readback before confirming.")
+	game.consume_flight(str(call.pending.flight))
+	call.phase = Phase.INBOUND
+	call.timer = float(game.aircraft.get(str(call.pending.flight), {}).get("eta", 60.0))
+	call.inbound_until = _clock + float(call.timer)
+	_emit_pilot(call, "Inbound. %d seconds." % int(call.timer))
+	return _result(true, "confirmed", "%s inbound." % callsign(call), context)
+
+
+func _repeat(context: Dictionary, call: Dictionary) -> Dictionary:
+	if call.is_empty(): return _reject_instruction(context, "phase", "No active order. Send target grid and attack heading.")
+	var text := str(call.get("last_pilot_text", ""))
+	if text == "": text = "Stand by for readback."
+	_pilot_for_context(context, text, 0, call)
+	return _result(true, "repeated", text, context)
+
+
+func _clear(context: Dictionary, call: Dictionary) -> Dictionary:
+	if call.is_empty() or int(call.phase) not in [Phase.APPROACH, Phase.RUN_IN] or float(call.timer) <= 0.0:
+		return _reject_instruction(context, "phase", "Clearance requires the current approach. Await the pilot's request.")
+	if int(call.phase) == Phase.APPROACH: _begin_run_in(call)
+	if bool(call.cleared): return _result(true, "already_cleared", "Clearance already received for this pass.", context)
+	call.cleared = true
+	game.add_exposure(game.EXPOSURE_SHORT, false)
+	_emit_pilot(call, "Cleared hot, continuing attack.", 2)
+	return _result(true, "cleared", "%s cleared hot. Abort remains available before release." % callsign(call), context)
+
+
+func _abort(context: Dictionary, call: Dictionary) -> Dictionary:
+	if call.is_empty(): return _reject_instruction(context, "phase", "No active aircraft order on this channel.")
+	game.add_exposure(game.EXPOSURE_SHORT, false)
+	_emit_pilot(call, "Aborting. Returning to base." if int(call.phase) in [Phase.INBOUND, Phase.APPROACH, Phase.RUN_IN] else "Order cancelled.", 3, true)
+	_retire_call(call, true)
+	drafts.erase(str(context.flight))
+	return _result(true, "aborted", "%s order cancelled." % str(context.callsign).to_upper(), context)
+
+
+func _traffic(context: Dictionary, speaker: String, text: String, kind: String, priority: int = 0, call: Dictionary = {}, terminal: bool = false) -> String:
+	_next_message_id += 1
+	if call.is_empty(): call = conversation_for_flight(str(context.flight))
+	var net := {"flight": str(context.flight), "set_id": str(context.type), "mode": str(context.mode), "frequency": float(context.frequency)}
+	var id := "radio-%d-%d" % [_generation, _next_message_id]
+	traffic.emit({"id": id, "session": _generation, "flight": str(context.flight),
+		"call_id": str(call.get("id", context.get("call_id", ""))), "pass": int(call.get("pass", context.get("pass", 0))),
+		"channel": net, "speaker": speaker, "text": text, "kind": kind, "priority": priority,
+		"phase": int(call.get("phase", -1)), "revision": int(call.get("voice_revision", 0)),
+		"sequence": int(context.get("sequence", 0)), "terminal": terminal, "expires_at": _clock + 15.0,
+		"receivers": monitoring_slots(net), "created_at": _clock})
+	return id
+
+
+func _pilot_for_context(context: Dictionary, text: String, priority: int = 0, call: Dictionary = {}, terminal: bool = false) -> String:
+	return _traffic(context, str(context.callsign).to_upper(), text, "pilot", priority, call, terminal)
+
+
+func _emit_pilot(call: Dictionary, text: String, priority: int = 0, terminal: bool = false) -> String:
+	call.last_pilot_text = text
+	call.voice_revision = int(call.get("voice_revision", 0)) + 1
+	var packet: Dictionary = call.pending
+	return _pilot_for_context({"flight": packet.flight, "callsign": callsign(call), "type": packet.radio_set,
+		"mode": packet.mode, "frequency": packet.frequency, "call_id": call.id, "pass": int(call.pass)}, text, priority, call, terminal)
+
+
+## Playback checks this before synthesis/play and while a queued voice is active.
+## Final acknowledgements remain briefly valid after their call retires.
+func is_message_current(message: Dictionary) -> bool:
+	if int(message.get("session", -1)) != _generation or not game.running or _clock > float(message.get("expires_at", 0.0)): return false
+	var net: Dictionary = message.get("channel", {})
+	if monitoring_slots(net).is_empty(): return false
+	if bool(message.get("terminal", false)): return true
+	var call := conversation_for_flight(str(message.get("flight", "")))
+	if str(message.get("call_id", "")) == "":
+		return call.is_empty() and int(message.get("sequence", 0)) >= int(_last_applied.get(str(message.get("flight", "")), 0))
+	return not call.is_empty() and str(call.id) == str(message.call_id) and int(call.pass) == int(message.get("pass", -1)) and int(call.phase) == int(message.get("phase", -1)) and int(call.get("voice_revision", 0)) == int(message.get("revision", -1))
+
+
+func _retire_call(call: Dictionary, cancel_run: bool = false) -> void:
+	if cancel_run: game.aircraft_run_cancelled.emit(str(call.id))
+	var flight := str(call.pending.flight)
+	conversations.erase(flight)
+	drafts.erase(flight)
+
+
+func tick(delta: float) -> void:
+	_clock += delta
+	if generator_on: warm = minf(warm + delta / WARM_TIME, 1.0)
+	for call: Dictionary in active_conversations(): _tick_call(call, delta)
+	# Old callbacks also contain the sequence, so evicted records cannot be replayed.
+	if _utterances.size() > 96:
+		for id: String in _utterances.keys():
+			if _utterances.size() <= 64: break
+			if bool(_utterances[id].consumed): _utterances.erase(id)
+
+
+func _tick_call(call: Dictionary, delta: float) -> void:
+	match int(call.phase):
+		Phase.SENDING:
+			call.timer -= delta
+			if float(call.timer) <= 0.0:
+				call.phase = Phase.READBACK
+				call.readback_wait = 0.0
+				_deliver_readback(call)
+		Phase.READBACK:
+			call.readback_wait += delta
+			if float(call.readback_wait) >= READBACK_TIMEOUT:
+				game.say("RADIO", "%s received no readback acknowledgement. Call expired." % callsign(call))
+				_retire_call(call, true)
+			elif str(call.pending.heard_grid) == "": _deliver_readback(call)
+		Phase.INBOUND:
+			call.timer = float(call.inbound_until) - _clock
+			if float(call.timer) <= RUN_IN_TIME:
+				_request_approach(call)
+				if _clock >= float(call.cue_deadline): _begin_run_in(call)
+		Phase.APPROACH:
+			call.cue_wait = _clock - float(call.approach_at)
+			if _clock >= float(call.cue_deadline): _begin_run_in(call)
+		Phase.RUN_IN:
+			call.timer = float(call.release_at) - _clock
+			if float(call.timer) <= 0.0: _end_run_in(call)
+
+
+func _deliver_readback(call: Dictionary) -> void:
+	var slots := monitoring_slots(_pending_net(call))
+	if slots.is_empty(): return
+	var strength := 0.0
+	for slot: String in slots: strength = maxf(strength, _net_signal(_pending_net(call), slot))
+	call.pending.heard_grid = call.pending.grid
+	if game.rng.randf() < 0.10 + 0.5 * (1.0 - strength): call.pending.heard_grid = garble(str(call.pending.grid), game.rng)
+	_emit_pilot(call, "Copy grid %s, heading %03d. No mark. Confirm readback." % [call.pending.heard_grid, call.pending.heading])
+
+
+func _aim(call: Dictionary) -> Vector2:
+	return game.en_of_grid(str(call.pending.heard_grid))
+
+
+func _request_approach(call: Dictionary) -> void:
+	call.phase = Phase.APPROACH
+	call.pass += 1
+	call.cleared = false
+	call.approach_at = float(call.inbound_until) - RUN_IN_TIME
+	call.cue_deadline = float(call.approach_at) + CUE_GRACE
+	call.cue_wait = maxf(_clock - float(call.approach_at), 0.0)
+	call.cue_id = _emit_pilot(call, "Running in, heading %03d. Request clearance." % call.pending.heading, 1)
+	# The bounded allowance also covers a missing provider, muted receiver or
+	# an off-net operator. Neither networking nor playback can freeze a flight.
+
+
+## Called when this identified cue finishes on air; never extends its 8s cap.
+func speech_delivered(message_id: String) -> void:
+	for call: Dictionary in active_conversations():
+		if int(call.phase) == Phase.APPROACH and str(call.get("cue_id", "")) == message_id:
+			_begin_run_in(call)
+			return
+
+
+func _begin_run_in(call: Dictionary) -> void:
+	call.phase = Phase.RUN_IN
+	call.release_at = minf(_clock, float(call.cue_deadline)) + RUN_IN_TIME
+	call.timer = float(call.release_at) - _clock
+	if float(call.timer) <= 0.0:
+		_end_run_in(call)
+		return
+	game.aircraft_run_started.emit(str(call.id), str(call.pending.flight), _aim(call), float(call.pending.heading), float(call.timer))
+	status = "%s requests clearance. Speak CLEARED HOT or ABORT on its channel." % callsign(call)
+
+
+func _end_run_in(call: Dictionary) -> void:
+	if bool(call.cleared):
+		game.resolve_strike(str(call.pending.flight), _aim(call), float(call.pending.heading))
+		_emit_pilot(call, "Weapons away. Off target.", 1, true)
+		_retire_call(call)
+	elif int(call.go_arounds) < 1:
+		call.go_arounds += 1
+		call.phase = Phase.INBOUND
+		call.timer = GO_AROUND_TIME + RUN_IN_TIME
+		call.inbound_until = _clock + float(call.timer)
+		_emit_pilot(call, "No clearance. Going around.")
+		game.aircraft_run_cancelled.emit(str(call.id))
+	else:
+		_emit_pilot(call, "No clearance. Returning to base.", 1, true)
+		_retire_call(call, true)
+
+
 static func randomized_air_nets(configs: Array, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var nets: Array[Dictionary] = []
 	var channels: Dictionary = {}
@@ -130,444 +737,6 @@ static func randomized_air_nets(configs: Array, rng: RandomNumberGenerator) -> A
 		net.frequency = channels[flight]
 		nets.append(net)
 	return nets
-
-
-func active_type() -> String:
-	return str(sets[active_radio].type)
-
-
-func select_radio(radio_id: String) -> bool:
-	if not sets.has(radio_id):
-		return false
-	active_radio = radio_id
-	status = "%s selected: %s. Its controls were retained." % [radio_id, str(sets[radio_id].name)]
-	return true
-
-
-func set_type(type_id: String) -> bool:
-	type_id = normalize_type(type_id)
-	if not TYPE_DEFINITIONS.has(type_id):
-		return false
-	if active_type() == type_id:
-		return true
-	var previous: Dictionary = sets[active_radio]
-	var configured: Dictionary = TYPE_DEFINITIONS[type_id].duplicate(true)
-	for key: String in ["power", "warm", "volume", "squelch"]:
-		configured[key] = previous[key]
-	if str(previous.mode) in configured.modes:
-		configured.mode = previous.mode
-	if float(previous.frequency) >= float(configured.min) and float(previous.frequency) <= float(configured.max):
-		configured.frequency = snappedf(float(previous.frequency), float(configured.step))
-	sets[active_radio] = configured
-	status = "%s type set to %s. Tune its channel." % [active_radio, configured.name]
-	return true
-
-
-
-func set_mode(mode: String) -> bool:
-	mode = mode.to_upper()
-	if mode not in sets[active_radio].modes:
-		status = "%s supports %s." % [sets[active_radio].name, "/".join(PackedStringArray(sets[active_radio].modes))]
-		return false
-	sets[active_radio].mode = mode
-	return true
-
-
-func set_volume(value: float) -> void:
-	sets[active_radio].volume = clampf(value, 0.0, 1.0)
-
-
-func toggle_squelch() -> void:
-	sets[active_radio].squelch = not bool(sets[active_radio].squelch)
-
-
-func toggle_set_power(set_id: String = "") -> void:
-	if set_id == "":
-		set_id = active_radio
-	if not sets.has(set_id):
-		return
-	sets[set_id].power = not bool(sets[set_id].power)
-	if not sets[set_id].power:
-		sets[set_id].warm = 0.0
-	status = "%s power %s." % [sets[set_id].name, "on" if sets[set_id].power else "off"]
-
-
-func toggle_generator() -> void:
-	generator_on = not generator_on
-	if generator_on:
-		status = "Station power on. Receivers are warming."
-		game.say("RADIO", status)
-	else:
-		for id: String in sets:
-			sets[id].warm = 0.0
-		status = "Station power off. AIR traffic cannot be heard."
-		game.say("RADIO", status)
-	# Pending instructions belong to the aircraft, not to this selector switch.
-
-
-func set_frequency(value: float) -> void:
-	var definition: Dictionary = sets[active_radio]
-	var channel := snappedf(value, float(definition.step))
-	sets[active_radio].frequency = clampf(channel, float(definition.min), float(definition.max))
-
-
-func tune(amount: float) -> void:
-	set_frequency(freq + amount)
-
-
-func detune(amount: float) -> void:
-	tune(amount)
-
-
-func is_ready() -> bool:
-	return generator_on and bool(sets[active_radio].power) and warm >= 1.0
-
-
-func signal_strength() -> float:
-	if not is_ready():
-		return 0.0
-	var strength := 0.0
-	for net in air_nets:
-		if _net_available(net):
-			strength = maxf(strength, _net_signal(net))
-	for call: Dictionary in active_conversations():
-		strength = maxf(strength, _net_signal(_pending_net(call)))
-	# Ground traffic is audible on the two FM sets, but never selects an aircraft.
-	if active_type() == "FM":
-		strength = maxf(strength, _net_signal({"set_id": "FM", "mode": "FM", "frequency": ground_frequency}))
-	return strength
-
-
-func _net_signal(net: Dictionary) -> float:
-	if normalize_type(str(net.get("set_id", ""))) != active_type() or str(net.get("mode", "")) != str(sets[active_radio].mode):
-		return 0.0
-	return clampf(1.0 - absf(freq - float(net.get("frequency", 0.0))) / (tuning_tolerance * 2.5), 0.0, 1.0)
-
-
-func _net_available(net: Dictionary) -> bool:
-	var flight := str(net.get("flight", ""))
-	return game.flights_left.has(flight) or conversations.has(flight)
-
-
-func contact_data() -> Dictionary:
-	if not is_ready() or volume <= 0.01:
-		return {}
-	var candidates: Array[Dictionary] = air_nets.duplicate(true)
-	for call: Dictionary in active_conversations():
-		candidates.push_front(_pending_net(call))
-	for net in candidates:
-		if not _net_available(net):
-			continue
-		if absf(freq - float(net.frequency)) > tuning_tolerance or _net_signal(net) < MIN_SIGNAL:
-			continue
-		var data := net.duplicate(true)
-		data["radio_id"] = active_radio
-		var aircraft: Dictionary = game.aircraft.get(str(data.flight), {})
-		data["callsign"] = str(aircraft.get("callsign", data.flight))
-		data["name"] = str(aircraft.get("name", data.flight))
-		return data
-	return {}
-
-
-func contact_flight() -> String:
-	return str(contact_data().get("flight", ""))
-
-
-## Describe a stored channel without selecting, powering or listening to it.
-func memory_description(radio_id: String) -> Dictionary:
-	if not sets.has(radio_id):
-		return {}
-	var saved: Dictionary = sets[radio_id]
-	var description := {"radio_id": radio_id, "type": str(saved.type),
-		"frequency": float(saved.frequency), "mode": str(saved.mode), "flight": "", "callsign": ""}
-	for net: Dictionary in air_nets:
-		if normalize_type(str(net.set_id)) != str(saved.type) or str(net.mode) != str(saved.mode):
-			continue
-		if absf(float(net.frequency) - float(saved.frequency)) > tuning_tolerance:
-			continue
-		description.flight = str(net.flight)
-		var aircraft: Dictionary = game.aircraft.get(str(net.flight), {})
-		description.callsign = str(aircraft.get("callsign", net.flight))
-		break
-	return description
-
-
-func callsign(call: Dictionary) -> String:
-	var aircraft: Dictionary = game.aircraft.get(call.pending.get("flight", ""), {})
-	return str(aircraft.get("callsign", "Flight")).to_upper()
-
-
-func has_active_calls() -> bool:
-	return not conversations.is_empty()
-
-
-func active_conversations() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for call: Dictionary in conversations.values(): result.append(call)
-	return result
-
-
-func conversation_for_flight(flight: String) -> Dictionary:
-	return conversations.get(flight, {})
-
-
-## Exact channel identity, even if station power/contact is temporarily lost.
-func current_conversation() -> Dictionary:
-	for call: Dictionary in active_conversations():
-		var packet: Dictionary = call.pending
-		if active_type() == str(packet.radio_set) and str(sets[active_radio].mode) == str(packet.mode) and absf(freq - float(packet.frequency)) <= tuning_tolerance:
-			return call
-	return {}
-
-
-func _pending_net(call: Dictionary) -> Dictionary:
-	var packet: Dictionary = call.pending
-	return {"flight": packet.flight, "set_id": packet.radio_set, "mode": packet.mode, "frequency": packet.frequency}
-
-
-func _air_contact_problem(call: Dictionary = {}) -> String:
-	if not generator_on:
-		return "Station power is off."
-	if not bool(sets[active_radio].power):
-		return "%s is powered off." % sets[active_radio].name
-	if warm < 1.0:
-		return "%s valves are still warming." % sets[active_radio].name
-	if freq < float(sets[active_radio].tx_min):
-		return "That VHF channel is receive-only. Transmit starts at 116.000 MHz."
-	if volume <= 0.01:
-		return "Turn up the selected set's volume to hear the flight."
-	if not call.is_empty():
-		var packet: Dictionary = call.pending
-		if packet.is_empty(): return "No active call on this AIR channel."
-		if active_type() != str(packet.radio_set):
-			return "This flight is on %s. Select a radio programmed for that type." % str(packet.radio_set)
-		if str(sets[active_radio].mode) != str(packet.mode):
-			return "This flight requires %s mode." % str(packet.mode)
-		if absf(freq - float(packet.frequency)) > tuning_tolerance or _net_signal(_pending_net(call)) < MIN_SIGNAL:
-			return "Return to %s %.3f MHz for %s." % [packet.radio_set, packet.frequency, callsign(call)]
-		return ""
-	if not contact_data().is_empty():
-		return ""
-	var nearest: Dictionary = {}
-	var smallest_error := INF
-	for net in air_nets:
-		if not _net_available(net) or str(net.set_id) != active_type():
-			continue
-		var error := absf(freq - float(net.frequency))
-		if error < smallest_error:
-			nearest = net
-			smallest_error = error
-	if nearest.is_empty():
-		return "No available flight on this type. Program a radio for a type listed in the AIR orders."
-	if smallest_error <= tuning_tolerance and str(sets[active_radio].mode) != str(nearest.mode):
-		return "AIR contact requires %s mode." % str(nearest.mode)
-	return "No AIR contact. Tune %s to %.3f MHz." % [nearest.set_id, nearest.frequency]
-
-
-func transmit_problem() -> String:
-	if not game.running:
-		return "Start an assignment before using the radio."
-	if game.targets_alive() == 0:
-		return "Target destroyed. New orders are printing; wait for your next lesson." if game.is_tutorial() else "All targets destroyed. Await the mission report."
-	var problem := _air_contact_problem()
-	if problem != "": return problem
-	var contact := contact_data()
-	if conversations.has(str(contact.flight)):
-		return "%s already has an active call on this channel. Check the wall log, or cancel that call." % str(contact.callsign).to_upper()
-	if not game.is_valid_grid(str(game.target_order.get("grid", ""))):
-		return "Enter a valid target grid (000-000) on the radio."
-	return ""
-
-
-func transmit_target() -> bool:
-	var problem := transmit_problem()
-	if problem != "":
-		_reject(problem)
-		return false
-	var contact := contact_data()
-	var flight := str(contact.flight)
-	_next_call_id += 1
-	var call := {
-		"id": "%s-%d" % [flight, _next_call_id],
-		"phase": Phase.IDLE, "timer": 0.0, "cleared": false,
-		"go_arounds": 0, "readback_wait": 0.0,
-		"pending": {
-			"flight": flight, "grid": str(game.target_order.grid),
-			"heard_grid": "", "heading": int(game.target_order.heading),
-			"radio_set": str(contact.set_id), "mode": str(contact.mode), "frequency": float(contact.frequency),
-			"radio_id": active_radio,
-		},
-	}
-	conversations[flight] = call
-	_send(call)
-	return true
-
-
-func _operator_call(required_phase: int = -1) -> Dictionary:
-	var call := current_conversation()
-	if call.is_empty():
-		var problem := _air_contact_problem()
-		_reject(problem if problem != "" else "No active call on this AIR channel. Tune the aircraft's channel shown in the wall log.")
-		return {}
-	var problem := _air_contact_problem(call)
-	if problem != "":
-		_reject(problem)
-		return {}
-	if required_phase >= 0 and int(call.phase) != required_phase:
-		_reject("%s is not ready for that instruction. Check its latest message on the wall log." % callsign(call))
-		return {}
-	return call
-
-
-func confirm_readback() -> void:
-	var call := _operator_call(Phase.READBACK)
-	if call.is_empty(): return
-	if str(call.pending.get("heard_grid", "")) == "":
-		_reject("Wait for the pilot's readback.")
-		return
-	game.consume_flight(str(call.pending.flight))
-	var aircraft: Dictionary = game.aircraft.get(call.pending.flight, {})
-	call.phase = Phase.INBOUND
-	call.timer = float(aircraft.get("eta", 60.0))
-	game.say("YOU", "%s, readback correct." % callsign(call))
-	game.say(callsign(call), "Inbound. %d seconds." % int(call.timer))
-	status = "%s inbound." % callsign(call)
-
-
-func say_again() -> void:
-	var call := _operator_call(Phase.READBACK)
-	if call.is_empty(): return
-	game.say("YOU", "%s, negative. Say again." % callsign(call))
-	_send(call)
-
-
-func clear_hot() -> void:
-	var call := _operator_call(Phase.RUN_IN)
-	if call.is_empty() or bool(call.cleared): return
-	call.cleared = true
-	game.add_exposure(game.EXPOSURE_SHORT, false)
-	game.say("YOU", "%s, cleared hot." % callsign(call))
-	status = "%s cleared hot. Abort is still live." % callsign(call)
-
-
-func abort() -> void:
-	var call := _operator_call()
-	if call.is_empty(): return
-	match int(call.phase):
-		Phase.INBOUND, Phase.RUN_IN:
-			game.add_exposure(game.EXPOSURE_SHORT, false)
-			game.say("YOU", "%s, abort, abort, abort." % callsign(call))
-			game.say(callsign(call), "Aborting. Returning to base.")
-			status = "%s aborted. That flight has gone home." % callsign(call)
-		Phase.READBACK, Phase.SENDING:
-			game.say("YOU", "%s, disregard my last." % callsign(call))
-			status = "%s call cancelled." % callsign(call)
-	_retire_call(call, true)
-
-
-func _retire_call(call: Dictionary, cancel_run: bool = false) -> void:
-	if cancel_run:
-		game.aircraft_run_cancelled.emit(str(call.id))
-	conversations.erase(str(call.pending.flight))
-
-
-func _reject(message: String) -> void:
-	status = message
-	game.say("RADIO", message)
-
-
-func tick(delta: float) -> void:
-	if generator_on:
-		for id: String in sets:
-			if bool(sets[id].power) and float(sets[id].warm) < 1.0:
-				sets[id].warm = minf(float(sets[id].warm) + delta / WARM_TIME, 1.0)
-	# Snapshot the collection: a completed/aborted call may retire during a tick.
-	for call: Dictionary in active_conversations():
-		_tick_call(call, delta)
-
-
-func _tick_call(call: Dictionary, delta: float) -> void:
-	match int(call.phase):
-		Phase.SENDING:
-			call.timer -= delta
-			if float(call.timer) <= 0.0: _readback(call)
-		Phase.READBACK:
-			call.readback_wait += delta
-			if float(call.readback_wait) >= READBACK_TIMEOUT:
-				game.say("RADIO", "%s received no readback acknowledgement. Call expired; the aircraft is available again." % callsign(call))
-				status = "%s call expired. Retune and transmit again." % callsign(call)
-				_retire_call(call, true)
-			elif str(call.pending.get("heard_grid", "")) == "" and _air_contact_problem(call) == "":
-				_deliver_readback(call)
-		Phase.INBOUND:
-			call.timer -= delta
-			if float(call.timer) <= RUN_IN_TIME: _begin_run_in(call)
-		Phase.RUN_IN:
-			call.timer -= delta
-			if float(call.timer) <= 0.0: _end_run_in(call)
-
-
-func _send(call: Dictionary) -> void:
-	game.add_exposure(game.EXPOSURE_PER_TRANSMISSION, true)
-	call.phase = Phase.SENDING
-	call.timer = SEND_TIME
-	call.readback_wait = 0.0
-	call.pending.heard_grid = ""
-	game.say("YOU", "%s, Tower %s. Target grid %s. Attack heading %03d. No mark." % [callsign(call), str(game.current_post.get("number", "09")), call.pending.grid, call.pending.heading])
-	status = "Transmitting to %s." % callsign(call)
-
-
-func _readback(call: Dictionary) -> void:
-	call.phase = Phase.READBACK
-	call.readback_wait = 0.0
-	if _air_contact_problem(call) != "":
-		# The pilot waits on its own channel; another channel remains usable.
-		game.say("RADIO", "%s has a readback waiting on %s %.3f MHz." % [callsign(call), call.pending.radio_set, call.pending.frequency])
-		return
-	_deliver_readback(call)
-
-
-func _deliver_readback(call: Dictionary) -> void:
-	var error_chance := 0.10 + 0.5 * (1.0 - _net_signal(_pending_net(call)))
-	call.pending.heard_grid = call.pending.grid
-	if game.rng.randf() < error_chance:
-		call.pending.heard_grid = garble(call.pending.grid, game.rng)
-	game.say(callsign(call), "Copy grid %s, heading %03d. No mark. Confirm." % [call.pending.heard_grid, call.pending.heading])
-	status = "Check %s's readback against your entered target grid." % callsign(call)
-
-
-func _aim(call: Dictionary) -> Vector2:
-	return game.en_of_grid(str(call.pending.heard_grid))
-
-
-func _begin_run_in(call: Dictionary) -> void:
-	call.phase = Phase.RUN_IN
-	call.cleared = false
-	var aim := _aim(call)
-	game.aircraft_run_started.emit(str(call.id), str(call.pending.flight), aim, float(call.pending.heading), float(call.timer))
-	if _air_contact_problem(call) == "":
-		game.say(callsign(call), "Running in, heading %03d. Request clearance." % call.pending.heading)
-		status = "%s: CLEARED HOT or ABORT." % callsign(call)
-	else:
-		game.say("RADIO", "%s is running in. Return to %s %.3f MHz for clearance." % [callsign(call), call.pending.radio_set, call.pending.frequency])
-
-
-func _end_run_in(call: Dictionary) -> void:
-	if bool(call.cleared):
-		game.resolve_strike(str(call.pending.flight), _aim(call), float(call.pending.heading))
-		if _air_contact_problem(call) == "": game.say(callsign(call), "Weapons away. Off target.")
-		status = "%s strike delivered. Assess it through your optics." % callsign(call)
-		_retire_call(call)
-	elif int(call.go_arounds) < 1:
-		call.go_arounds += 1
-		call.phase = Phase.INBOUND
-		call.timer = GO_AROUND_TIME + RUN_IN_TIME
-		if _air_contact_problem(call) == "": game.say(callsign(call), "No clearance. Going around.")
-		status = "%s going around for one more pass." % callsign(call)
-	else:
-		game.say("RADIO", "%s received no clearance and has returned to base." % callsign(call))
-		status = "%s has gone home." % callsign(call)
-		_retire_call(call)
 
 
 static func garble(grid: String, rng: RandomNumberGenerator) -> String:

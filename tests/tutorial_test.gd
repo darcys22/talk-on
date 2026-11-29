@@ -10,6 +10,7 @@ func _check(condition: bool, message: String) -> void:
 
 func _ready() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
+	main.voice_persistent = false
 	add_child(main)
 	await get_tree().process_frame
 	TestSession.start(0, main)
@@ -42,7 +43,7 @@ func _ready() -> void:
 		centre /= Game.targets.size()
 		Game.resolve_strike("dive_bomber", centre, 90)
 		_check(Game.targets_alive() == 0, "a real strike resolves training targets in lesson %d" % (stage + 1))
-		_check(Game.radio.transmit_problem().contains("New orders"), "a fresh call cannot block the handoff after a training target is destroyed")
+		_check(not bool(TestSession.instruct(Game.radio, "order", "251-152", 90).accepted), "a fresh call cannot block the handoff after a training target is destroyed")
 		Game.tick(0.1)
 		if stage < 2:
 			Game.tick(4.0)
@@ -55,7 +56,7 @@ func _ready() -> void:
 			_check(Game.targets_alive() > 0 and main.valley.get("_unit_nodes").size() == Game.targets.size() + Game.friendlies.size(), "the valley renders each new training target group")
 			_check(main.player.global_transform.is_equal_approx(player_pose), "lesson transitions never move the observer")
 			_check(Game.recorded_entries.size() == note_count and Game.field_notes_text.contains("between lessons"), "the handboard remains intact across lessons")
-			_check(Game.radio.generator_on and Game.radio.warm >= 1 and is_equal_approx(Game.radio.freq, saved_frequency), "new orders retain power, warmth and manual tuning")
+			_check(Game.radio.generator_on and Game.radio.warm >= 1 and is_equal_approx(float(Game.radio.presets.R1.frequency), saved_frequency), "new orders retain power, warmth and manual tuning")
 			_check(Game.tutorial_hint().contains("Drag a bearing"), "each new target asks for a fresh plot instead of reusing the previous grid")
 		else:
 			Game.tick(Game.END_DELAY + 0.1)

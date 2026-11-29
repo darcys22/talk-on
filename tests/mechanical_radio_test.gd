@@ -55,13 +55,28 @@ func _run() -> void:
 	_radio = MechanicalRadio.new()
 	add_child(_radio)
 	_radio.setup(model)
-	if not _check(_radio.binding_errors.is_empty(), "all authored mechanical radio pivots bind: " + str(_radio.binding_errors)):
-		return
-	_check(ImportedAssets.first_mesh(model.find_child("CoarseTuneWheel", true, false)) != null, "coarse wheel contains imported mesh geometry")
-	_check(ImportedAssets.first_mesh(model.find_child("FineTuneWheel", true, false)) != null, "fine wheel is a separate imported mesh")
-	_check(_radio.controls.GridDigitWheel1.owner == model and _radio.controls.TransmitButton.owner == model, "grid, transmit and tuning controls belong to one authored cabinet")
-	_check(not _radio.controls.has("SetPowerLever") and not _radio.controls.has("MarkLever"), "station exposes one power action and no unsupported mark switch")
-	_check(_radio.get_child_count() == 0, "controller creates no runtime geometry or Control overlays")
+	if not _check(_radio.binding_errors.is_empty(), "all finished authored radio pivots bind: " + str(_radio.binding_errors)): return
+	for id: String in ["CoarseTuneWheel", "FineTuneWheel", "VolumeWheelA", "VolumeWheelB", "SquelchLeverA", "SquelchLeverB", "TxSelectorLever", "Handset"]:
+		_check(ImportedAssets.first_mesh(model.find_child(id, true, false)) != null, id + " contains independent imported geometry")
+	for obsolete: String in ["GridDigitWheel1", "HeadingCoarseWheel", "HeadingFineWheel", "ConfirmButton", "RepeatButton", "ClearLever", "AbortLever", "Radio1Lamp", "SetPowerLever", "ReadFrequency"]:
+		_check(not _radio.controls.has(obsolete) and model.find_child(obsolete, true, false) == null, "obsolete fire-control actuator is removed: " + obsolete)
+	for binary: String in ["TxSelectorLever", "SquelchLeverA", "SquelchLeverB"]:
+		_check(str(_radio.controls[binary].kind) == "lever", "binary radio selection is an actual lever: " + binary)
+	for obsolete: String in ["TxSelectorWheel", "SquelchWheelA", "SquelchWheelB"]:
+		_check(model.find_child(obsolete, true, false) == null, "binary-control knob is absent: " + obsolete)
+	var manual := ImportedAssets.make("radio_manual")
+	add_child(manual)
+	for side: String in ["Left", "Right"]:
+		var page := manual.find_child("Manual%sPage" % side, true, false) as Node3D
+		var paper := manual.find_child("Manual%sPaper" % side, true, false) as MeshInstance3D
+		_check(page != null and paper != null, "authored manual retains independent page anchor and paper: " + side)
+		if page != null:
+			_check(is_equal_approx(page.position.x, -.106 if side == "Left" else .106) and is_equal_approx(page.position.z, .014), "manual print anchor matches its finished page: " + side)
+		if paper != null:
+			_check(not (paper.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] as PackedVector2Array).is_empty(), "manual paper has full editable print UVs: " + side)
+	_check(manual.find_child("ManualGripAnchor", true, false) != null, "finished held manual retains its supporting-hand anchor")
+	manual.queue_free()
+	_check(_radio.get_child_count() == 0, "controller creates no runtime substitute geometry or Control overlays")
 	_camera = Camera3D.new()
 	_camera.near = 0.05
 	_camera.fov = 50
@@ -73,139 +88,128 @@ func _run() -> void:
 	_move(cancel_point)
 	_button(cancel_point, MOUSE_BUTTON_LEFT, true)
 	_check(_radio.is_dragging(), "pressing a handwheel begins a captured drag")
-	_radio.cancel_drag() # Same boundary used when the real game opens a menu.
+	_radio.cancel_drag()
 	_button(cancel_point, MOUSE_BUTTON_LEFT, false)
-	_check(not _radio.is_dragging() and is_equal_approx(Game.radio.freq, 124.0), "cancelling a held wheel prevents a later release from tuning it")
-	var lever: Node3D = _radio.controls.GeneratorLever.pivot
-	var off_pose := lever.transform
-	Game.radio.toggle_set_power("R3")
+	_check(not _radio.is_dragging() and is_equal_approx(float(Game.radio.presets.R1.frequency), 124.0), "cancelled wheel cannot tune on a later release")
+	var power: Node3D = _radio.controls.GeneratorLever.pivot
+	var power_pose := power.transform
 	await _click("GeneratorLever")
-	_check(Game.radio.generator_on and not lever.transform.is_equal_approx(off_pose), "single MAIN POWER lever moves and starts the station")
-	_check(bool(Game.radio.sets.R3.power), "MAIN POWER also supplies receiver sets without a second switch")
+	_check(Game.radio.generator_on and not power.transform.is_equal_approx(power_pose), "single MAIN POWER lever moves and starts the station")
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
 	var coarse: Node3D = _radio.controls.CoarseTuneWheel.pivot
 	var coarse_pose := coarse.transform
 	await _wheel("CoarseTuneWheel", 1)
-	_check(is_equal_approx(Game.radio.freq, 125.0), "coarse handwheel advances one MHz")
-	_check(not coarse.transform.is_equal_approx(coarse_pose), "authored coarse wheel actually rotates")
+	_check(is_equal_approx(float(Game.radio.presets.R1.frequency), 125.0) and not coarse.transform.is_equal_approx(coarse_pose), "coarse wheel rotates and advances one MHz")
 	await _wheel("CoarseTuneWheel", -1)
 	var fine: Node3D = _radio.controls.FineTuneWheel.pivot
 	var fine_pose := fine.transform
 	await _wheel("FineTuneWheel", 1)
-	_check(is_equal_approx(Game.radio.freq, 124.025) and not fine.transform.is_equal_approx(fine_pose), "authored fine wheel tunes25kHz and rotates independently")
+	_check(is_equal_approx(float(Game.radio.presets.R1.frequency), 124.025) and not fine.transform.is_equal_approx(fine_pose), "fine wheel rotates independently at25kHz")
 	await _tune_to(float(Game.radio.air_nets[0].frequency))
-	_check(is_equal_approx(Game.radio.freq, float(Game.radio.air_nets[0].frequency)), "coarse and fine wheels reach the randomized AIR channel")
-	_check(str((_radio.readouts.frequency as Label3D).text).contains("%.3f" % float(Game.radio.air_nets[0].frequency)), "frequency readout above the handwheel follows tuning")
-	_check(Game.radio.contact_flight() == "dive_bomber", "manually tuned net contacts Anvil without a reference card")
+	await _click("AssignAButton")
+	_check(Game.radio.receivers.A.preset == "R1", "physical LOAD A assigns the programmed memory")
+	_check(str((_radio.readouts.frequency as Label3D).text).contains("%.3f" % float(Game.radio.air_nets[0].frequency)), "program frequency window follows the tuned memory")
+	var anvil := float(Game.radio.presets.R1.frequency)
+	await _wheel("RadioSelectWheel", 1)
+	await _tune_to(float(Game.radio.air_nets[1].frequency))
+	await _click("AssignBButton")
+	_check(Game.radio.receivers.B.preset == "R2" and is_equal_approx(float(Game.radio.presets.R1.frequency), anvil), "B loads a different aircraft without retuning A")
+	var magpie := float(Game.radio.presets.R2.frequency)
+	await _wheel("RadioSelectWheel", 1)
+	_check(Game.radio.program_memory == "R3" and Game.radio.tx_slot == "A", "side programming selector never changes transmit selection")
+	await _wheel("TypeWheel", -1)
 	await _tune_to(124.35)
 	await _held_pull_regression()
-	await _tune_to(float(Game.radio.air_nets[0].frequency))
-	await _wheel("RadioSelectWheel", 1)
-	_check(Game.radio.active_radio == "R2" and Game.radio.active_type() == "VHF", "numbered memory wheel selects another independent VHF radio")
-	var second: Dictionary = Game.mission.air_nets[1]
-	await _tune_to(float(second.frequency))
-	var second_frequency := Game.radio.freq
-	_check(Game.radio.contact_flight() == "fighter", "R2 can hold Magpie while R1 holds Anvil")
-	await _wheel("RadioSelectWheel", -1)
-	_check(Game.radio.active_radio == "R1" and is_equal_approx(Game.radio.freq, float(Game.radio.air_nets[0].frequency)), "R1 restores its own Anvil channel without retuning")
-	await _wheel("TypeWheel", 1)
-	_check(Game.radio.active_type() == "UHF" and Game.radio.active_radio == "R1" and is_equal_approx(float(Game.radio.sets.R2.frequency), second_frequency), "type cog programs only the currently selected memory")
-	await _wheel("TypeWheel", -1)
-	await _tune_to(float(Game.radio.air_nets[0].frequency))
-	Game.radio.toggle_set_power("R5")
-	await _wheel("RadioSelectWheel", -1)
-	_check(bool(Game.radio.sets.R5.power), "selecting a radio supplies its power automatically")
-	await _wheel("ModeWheel", 1)
-	await _wheel("FineTuneWheel", 1)
-	_check(Game.radio.active_radio == "R5" and Game.radio.active_type() == "HF" and str(Game.radio.sets.R5.mode) == "LSB" and is_equal_approx(Game.radio.freq, 5.001), "mode and1kHz fine control work on the selected HF memory")
-	await _wheel("RadioSelectWheel", 1)
-	await _check_memory_lamps()
-	await _wheel("VolumeWheel", -1)
-	_check(is_equal_approx(Game.radio.volume, 0.70), "physical volume wheel changes receiver volume")
-	await _wheel("VolumeWheel", 1)
-
-	var target_digits := "251152"
-	for index in 6:
-		for increment in target_digits.substr(index, 1).to_int():
-			await _wheel("GridDigitWheel%d" % (index + 1), 1)
-	_check(str(Game.target_order.grid) == "251-152", "six physical digit wheels enter the manual target grid")
-	var digit: Label3D = _radio.readouts.digit0
-	var digit_top := digit.to_global(Vector3(0, digit.font_size * digit.pixel_size, 0))
-	_check(_camera.unproject_position(digit_top).distance_to(_camera.unproject_position(digit.global_position)) >= 20, "grid numerals remain large at the operator viewing distance")
-	for detent in 12:
-		await _wheel("HeadingCoarseWheel", 1)
-	for detent in 7:
-		await _wheel("HeadingFineWheel", 1)
-	_check(int(Game.target_order.heading) == 127, "separate heading handwheels select a precise127degree attack")
-	_check(Game.printed_card.is_empty() and not Game.card_inserted, "there is no data card attached before transmission")
-	await _click("TransmitButton")
-	_check(Game.radio.current_conversation().phase == Radio.Phase.SENDING, "large cabinet TRANSMIT button sends without card gating")
-	_check(str(Game.radio.current_conversation().pending.get("grid", "")) == "251-152" and int(Game.radio.current_conversation().pending.get("heading", -1)) == 127, "packet snapshots the manually entered grid and exact heading")
-	_check(is_equal_approx(float(Game.radio.current_conversation().pending.get("frequency", 0)), float(Game.radio.air_nets[0].frequency)), "packet snapshots the selected AIR channel")
-	await _wheel("HeadingFineWheel", 1)
-	await _wheel("GridDigitWheel6", 1)
-	_check(int(Game.target_order.heading) == 128 and str(Game.target_order.grid) == "251-153", "operator may prepare the next manual settings")
-	_check(int(Game.radio.current_conversation().pending.heading) == 127 and str(Game.radio.current_conversation().pending.grid) == "251-152", "moving physical wheels never rewrites an active packet")
-	Game.radio.tick(Radio.SEND_TIME + 0.1)
+	_check(is_equal_approx(float(Game.radio.presets.R1.frequency), anvil) and is_equal_approx(float(Game.radio.presets.R2.frequency), magpie), "editing an unassigned memory leaves both monitored aircraft alone")
+	_check(str((_radio.readouts.frequencyA as Label3D).text).contains("%.3f" % anvil) and str((_radio.readouts.frequencyB as Label3D).text).contains("%.3f" % magpie), "front windows show A/B assignments instead of the programming memory")
+	await _click("TxSelectorLever")
+	_check(Game.radio.tx_slot == "B" and Game.radio.program_memory == "R3", "front A/B selector changes TX independently")
+	await _wheel("VolumeWheelA", -1)
+	_check(is_equal_approx(float(Game.radio.receivers.A.volume), .70) and is_equal_approx(float(Game.radio.receivers.B.volume), .75), "front volume knobs independently control A and B")
+	await _wheel("SquelchLeverB", -1)
+	_check(bool(Game.radio.receivers.B.squelch), "scrolling cannot spin a binary squelch lever")
+	await _click("SquelchLeverB")
+	_check(not bool(Game.radio.receivers.B.squelch) and bool(Game.radio.receivers.A.squelch), "front squelch independently opens receiver B")
+	await _click("SquelchLeverB")
+	_check(bool(Game.radio.receivers.B.squelch), "toggling the physical squelch lever closes its noise gate")
+	_radio.set_receive_activity("A", true)
+	_radio.set_receive_activity("B", true)
 	await _frames()
-	await _click("RepeatButton")
-	_check(Game.radio.current_conversation().phase == Radio.Phase.SENDING, "actual repeat button requests a fresh readback")
-	Game.radio.tick(Radio.SEND_TIME + 0.1)
+	for key: String in ["A", "B"]:
+		for material: BaseMaterial3D in _radio.get("_lamp_materials")[key]:
+			_check(material.emission_enabled, "both receiver lamps can illuminate together: " + key)
+	_radio.ptt_active = true
 	await _frames()
-	await _click("ConfirmButton")
-	_check(Game.radio.current_conversation().phase == Radio.Phase.INBOUND, "actual confirm button accepts the readback")
-	await _click("ClearLever")
-	_check(not Game.radio.current_conversation().cleared and Game.radio.current_conversation().phase == Radio.Phase.INBOUND, "acknowledging a readback does not clear early weapons release")
-	Game.radio.tick(maxf(Game.radio.current_conversation().timer - Radio.RUN_IN_TIME + 0.1, 0.1))
+	for material: BaseMaterial3D in _radio.get("_lamp_materials")["TX"]:
+		_check(not material.emission_enabled, "physical depression alone cannot falsely indicate live transmission")
+	var context := Game.radio.begin_transmission("mechanical-tx-lamp")
+	_check(not context.is_empty(), "tuned B channel accepts a real domain PTT context")
 	await _frames()
-	await _click("ClearLever")
-	_check(Game.radio.current_conversation().cleared, "physical clearance lever authorizes the run-in")
-	await _click("AbortLever")
-	_check(Game.radio.current_conversation().is_empty(), "physical abort lever cancels the aircraft")
-	await _click("ReadFrequency")
-	_check(is_equal_approx(float(Game.notepad.get("frequency", 0)), float(Game.radio.air_nets[0].frequency)), "clicking the instrument readout writes frequency on the handboard")
-	_check(not _radio.controls.has("CardClip") and not _radio.readouts.has("reference"), "one portable-card renderer owns paper, without a duplicate embedded reference")
-	for hidden_readout: String in ["contact", "status", "desk_contact", "desk_status", "desk_channel"]:
-		_check(not _radio.readouts.has(hidden_readout), "radio cabinet has no conversation or countdown display: " + hidden_readout)
-	_check(str(Game.radio_log.back().text).contains("Aborting"), "pilot response is recorded in the wall log")
+	for material: BaseMaterial3D in _radio.get("_lamp_materials")["TX"]:
+		_check(material.emission_enabled, "TX lamp follows an accepted held transmission")
+	for material: BaseMaterial3D in _radio.get("_lamp_materials")["B"]:
+		_check(not material.emission_enabled, "transmitting receiver's RX lamp is suppressed")
+	for material: BaseMaterial3D in _radio.get("_lamp_materials")["A"]:
+		_check(material.emission_enabled, "other receiver remains monitored during transmission")
+	Game.radio.cancel_transmission(context)
+	_radio.ptt_active = false
+	await _click("NoteR1")
+	_check(Game.notepad.has("radio_memory_R1"), "clicking the actual side R-label retains the reference-note workflow")
+	await _test_push_to_talk()
+	var needle := model.find_child("MicrophoneNeedle", true, false) as Node3D
+	var resting := needle.transform
+	_radio.microphone_level = .8
+	await _frames()
+	_check(not needle.transform.is_equal_approx(resting), "real microphone needle responds to capture level")
+	for hidden: String in ["status", "contact", "heading", "digit0", "reference"]:
+		_check(not _radio.readouts.has(hidden), "cabinet has no pilot text or obsolete manual-order readout: " + hidden)
 
 
 func _test_panel_faces() -> void:
 	var marker: Node3D = _radio.controls.FineTuneWheel.hit
 	_camera.global_position = marker.global_position + _radio.model.global_basis.z.normalized() * 2.8
 	_camera.look_at(marker.global_position)
-	var point := _camera.unproject_position(marker.global_position)
-	_check(str(_radio.hit_test(_camera, point).get("id", "")) != "FineTuneWheel", "front-facing pointer cannot operate the cabinet's side-facing tuning wheel")
-	_camera_owner = null
+	_check(str(_radio.hit_test(_camera, _camera.unproject_position(marker.global_position)).get("id", "")) != "FineTuneWheel", "front-facing ray cannot operate perpendicular side tuning")
 	_point("RadioSelectWheel")
-	_check(_radio.controls.RadioSelectWheel.hit.global_basis.z.normalized().dot(_radio.controls.FineTuneWheel.hit.global_basis.z.normalized()) > 0.99, "memory selector and tuning controls share the actual right-hand receiver face")
-	_check(not _radio.controls.RadioSelectWheel.pivot.is_ancestor_of(_radio.model.find_child("Radio1Lamp", true, false)), "front indicators remain independent of the side selector")
+	_check(_radio.controls.RadioSelectWheel.hit.global_basis.z.normalized().dot(marker.global_basis.z.normalized()) > .99, "memory programming and tuning occupy the real side face")
+	_check(absf(_radio.controls.VolumeWheelA.hit.global_basis.z.normalized().dot(marker.global_basis.z.normalized())) < .01, "volume has physically moved to the front")
 	_camera_owner = null
 
 
 func _tune_to(frequency: float) -> void:
-	var coarse_step := 0.1 if Game.radio.active_type() == "HF" else 1.0
-	var coarse := int((frequency - Game.radio.freq) / coarse_step)
-	for tick in absi(coarse):
-		await _wheel("CoarseTuneWheel", signi(coarse))
-	var fine := roundi((frequency - Game.radio.freq) / float(Game.radio.sets[Game.radio.active_radio].step))
-	for tick in absi(fine):
-		await _wheel("FineTuneWheel", signi(fine))
+	var definition: Dictionary = Game.radio.presets[Game.radio.program_memory]
+	var coarse_step := .1 if definition.type == "HF" else 1.0
+	var coarse := int((frequency - float(definition.frequency)) / coarse_step)
+	for tick in absi(coarse): await _wheel("CoarseTuneWheel", signi(coarse))
+	var fine := roundi((frequency - float(definition.frequency)) / float(definition.step))
+	for tick in absi(fine): await _wheel("FineTuneWheel", signi(fine))
 
 
-func _check_memory_lamps() -> void:
-	var states: Dictionary = Game.radio.sets.duplicate(true)
-	var materials: Dictionary = _radio.get("_lamp_materials")
-	_check(materials.size() == 5, "five authored memory indicator lenses bind")
-	for radio_id: String in Radio.RADIO_IDS:
-		_check(Game.radio.active_radio == radio_id and Game.radio.sets[radio_id] == states[radio_id], "real memory wheel retains the programmed controls for " + radio_id)
-		_check(str((_radio.readouts.radio as Label3D).text) == radio_id, "selected memory readout follows " + radio_id)
-		for lamp_id: String in Radio.RADIO_IDS:
-			_check(materials.has(lamp_id) and (materials.get(lamp_id, []) as Array).size() >= 2, "front and side indicator lenses both bind: " + lamp_id)
-			for material: BaseMaterial3D in materials.get(lamp_id, []):
-				_check(material.emission_enabled == (lamp_id == radio_id), "only selected radio's numbered lamp is illuminated")
-		await _wheel("RadioSelectWheel", 1)
-	_check(Game.radio.active_radio == "R1" and Game.radio.sets == states, "cycling all five memories does not alter their state")
+func _test_push_to_talk() -> void:
+	var events := {"down": 0, "up": 0, "cancel": 0}
+	_radio.ptt_pressed.connect(func(): events.down += 1)
+	_radio.ptt_released.connect(func(): events.up += 1)
+	_radio.ptt_cancelled.connect(func(): events.cancel += 1)
+	var point := _point("TransmitButton")
+	var pivot: Node3D = _radio.controls.TransmitButton.pivot
+	var rest := pivot.transform
+	_move(point)
+	_button(point, MOUSE_BUTTON_LEFT, true)
+	await _frames()
+	_check(_radio.ptt_active and _radio.is_dragging() and events.down == 1, "PTT press captures and signals one recording start")
+	_check(not pivot.transform.is_equal_approx(rest), "held push-to-talk visibly depresses its authored button")
+	var outside := point + Vector2(250, -180)
+	_move(outside, MOUSE_BUTTON_MASK_LEFT)
+	_button(outside, MOUSE_BUTTON_LEFT, false)
+	await _frames()
+	_check(not _radio.ptt_active and not _radio.is_dragging() and events.up == 1, "releasing outside the button completes the same recording once")
+	point = _point("Handset")
+	_move(point)
+	_button(point, MOUSE_BUTTON_LEFT, true)
+	_radio.cancel_drag()
+	_button(point, MOUSE_BUTTON_LEFT, false)
+	_check(events.down == 2 and events.cancel == 1 and events.up == 1, "cancelled handset capture never commits partial audio on a later mouse-up")
+	_check(Game.radio.active_conversations().is_empty(), "holding a microphone actuator never invents a target order")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -246,14 +250,15 @@ func _wheel(id: String, direction: int) -> void:
 
 
 func _held_pull_regression() -> void:
-	var baseline := Game.radio.freq
+	var definition: Dictionary = Game.radio.presets[Game.radio.program_memory]
+	var baseline := float(definition.frequency)
 	await _drag("FineTuneWheel", Vector2(0, -24))
-	var centre_change := Game.radio.freq - baseline
+	var centre_change := float(definition.frequency) - baseline
 	_check(is_equal_approx(centre_change, 0.05), "pulling upward from a wheel centre advances two fine detents")
 	await _wheel("FineTuneWheel", -1)
 	await _wheel("FineTuneWheel", -1)
 	await _drag("FineTuneWheel", Vector2(0, -24), Vector2(0.7, 0))
-	_check(is_equal_approx(Game.radio.freq - baseline, centre_change), "the same upward pull on the wheel rim has the same amount and direction")
+	_check(is_equal_approx(float(definition.frequency) - baseline, centre_change), "the same upward pull on the wheel rim has the same amount and direction")
 	await _wheel("FineTuneWheel", -1)
 	await _wheel("FineTuneWheel", -1)
 	var start := _point("FineTuneWheel")
@@ -265,12 +270,12 @@ func _held_pull_regression() -> void:
 	_check(_radio.is_dragging(), "held wheel stays captured after the pointer leaves its mesh")
 	_button(over_type, MOUSE_BUTTON_LEFT, false)
 	await _frames()
-	_check(Game.radio.active_type() == "VHF" and Game.radio.active_radio == "R1", "pulling across another control never retargets the held wheel")
-	_check(is_equal_approx(Game.radio.freq, baseline + detents * 0.025), "captured pull continues tuning the original wheel outside its geometry")
-	var restore_detents := int(round((baseline - Game.radio.freq) / 0.025))
+	_check(definition.type == "VHF" and Game.radio.program_memory == "R3", "pulling across another control never retargets the held wheel")
+	_check(is_equal_approx(float(definition.frequency), baseline + detents * 0.025), "captured pull continues tuning the original wheel outside its geometry")
+	var restore_detents := int(round((baseline - float(definition.frequency)) / 0.025))
 	for detent in absi(restore_detents):
 		await _wheel("FineTuneWheel", signi(restore_detents))
-	_check(not _radio.is_dragging() and is_equal_approx(Game.radio.freq, baseline), "release ends the held pull and fine wheel can restore its channel")
+	_check(not _radio.is_dragging() and is_equal_approx(float(definition.frequency), baseline), "release ends the held pull and fine wheel can restore its channel")
 
 
 func _drag(id: String, movement: Vector2, grab_fraction: Vector2 = Vector2.ZERO) -> void:

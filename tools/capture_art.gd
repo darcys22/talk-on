@@ -40,6 +40,7 @@ func _capture() -> void:
 		tree.quit(1)
 		return
 	var main: Node = load("res://scenes/main.tscn").instantiate()
+	main.voice_persistent = false
 	tree.root.add_child(main)
 	await tree.process_frame
 	TestSession.start(0, main)

@@ -19,7 +19,7 @@ echo "== Importing project =="
 "$GODOT" --headless --path . --import 2>&1 | tee "$log_dir/import.log"
 check_errors "$log_dir/import.log"
 
-for suite in campaign post_environment menu smoke procedure concurrent_radio mouse mechanical_radio card_drag radio_card workshop roof tutorial effects log_notes instruments audio; do
+for suite in campaign post_environment menu smoke procedure concurrent_radio mouse mechanical_radio card_drag radio_card workshop roof tutorial effects log_notes instruments audio voice_provider voice_ui manual; do
   echo "== Running $suite test =="
   set +e
   "$GODOT" --headless --max-fps 100 --quit-after 6000 --path . "res://tests/${suite}_test.tscn" 2>&1 | tee "$log_dir/$suite.log"
@@ -35,3 +35,6 @@ for suite in campaign post_environment menu smoke procedure concurrent_radio mou
     exit "$status"
   fi
 done
+
+echo "== Checking browser voice primitives =="
+node --test tests/voice_browser_test.mjs

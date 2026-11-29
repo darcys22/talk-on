@@ -43,6 +43,7 @@ func _key(code: int) -> void:
 
 func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await _frames()
 	TestSession.start(0, _main)

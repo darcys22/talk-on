@@ -10,18 +10,22 @@ single-aircraft implementation or index-based mission launcher.
 | Module | Owns | Does not own |
 | --- | --- | --- |
 | `Campaign` | Post/mission catalog, prerequisites, deterministic assignment generation, resolved tutorial lessons, local completion records | Live units, camera movement, radio calls |
-| `Game` autoload | Current assignment/profile, scenario clocks, units/damage/score, manual target order, notebook and reference-card registry; domain events | Rendering controls or choosing a radio on the player's behalf |
-| `Radio` | Five stored receiver configurations and one conversation registry keyed by aircraft | Printed references, aircraft meshes, audio players |
+| `Game` autoload | Current assignment/profile, scenario clocks, units/damage/score, notebook and reference-card registry; domain events | Rendering controls or choosing a radio on the player's behalf |
+| `Radio` | Five channel presets, two receivers, issued PTT transactions and one conversation registry keyed by aircraft | Printed references, aircraft meshes, audio players |
 | `Main` | Scene composition, menus/session entry, input routing and choosing the nearest visible interaction | Campaign generation, radio timing or prop construction |
 | `Tower` | Imported room/equipment, post-local navigation/roof geometry, wall paper and instrument anchors | Mission policy or target-order values |
 | `Valley` | Rebuildable terrain/scenery, live units, independent identified planes and temporary/persistent strike visuals | Radio confirmation or scoring rules |
 | `Player` | Walking/look, camera, held compass/map/handboard/watch | Station teleports or aircraft control |
 | `RangingTool` | Portable instrument state, tripod placement/reach, retained world aim, optical readings and real adjustment parts | Moving the observer to the instrument |
-| `MechanicalRadio` | Imported knobs/levers/drums/readouts and pointer-to-radio operations | A second copy of radio state |
+| `MechanicalRadio` | Imported knobs/levers/meters/readouts and pointer-to-radio operations | A second copy of radio state |
 | `WorkshopControls` | Drafting-deck hinge/clamps and FIELD/RADIOS printer selector | Plot calculations or card snapshots |
 | `WorldSurface` | Camera rays and native input mapped onto a paper SubViewport | A full-screen station mode |
-| `MapView` / `HandboardView` | Paper drawing and note editing | Entering the manual radio grid |
+| `MapView` / `HandboardView` / `RadioManualView` | Plotting, note editing and facing manual pages | Entering the manual radio grid |
 | `CardDrag` | One authored physical card per registry serial, printed-face viewports, placement/drag/discard | Mutating the printed snapshot |
+| `VoiceRadioController` | Voice settings, PTT/provider orchestration, bounded speech queues and comparison | Aircraft state or hidden objective truth |
+| `RadioInterpreter` | Strict transcript-to-instruction schema | Plot correction, channel selection or game mutations |
+| `VoiceRecognition` / `VoiceSynthesis` | Provider protocols for one bounded utterance | Domain validation or UI |
+| `VoiceDevice` / `VoiceVault` | Microphone/playback and automatic local encrypted credentials | Channel/call scheduling |
 | `Sound` | Room channels, bounded identified spatial voices and finite-effect deadlines | A separate aircraft conversation state machine |
 
 Original GLBs, textures and audio are assets. Blender/Python generators run
@@ -76,38 +80,86 @@ The map uses that definition's chart bounds, river endpoints and global landmark
 Every assignment has a grid origin. Post 09 retains its original origin for the
 introductory chart; rotated/generated sectors choose an origin below their chart
 bounds. Grid conversion and printed chart labels use `Game.grid_origin`, keeping
-all playable locations representable by the radio's three-digit east/north drums.
+all playable locations representable by spoken three-digit east/north grid groups.
 Do not rotate a bearing value to make a visual appear correct: fix the frame
 conversion at the owner boundary.
 
 ## Radio and aircraft
 
-`Radio.sets` holds R1–R5 configuration. These are receiver memories, not five
-extra aircraft. `Radio.conversations` holds one call per flight. A call stores an
-identified run ID, phase/timer, frozen target packet, heard readback, clearance
-and go-around count. The packet contains the contacted flight, original grid and
-heading, channel/type/mode and originating memory. It contains no reference card.
+`Radio.presets` stores R1–R5 type/mode/frequency; `receivers.A/B` stores assigned
+preset, volume, squelch and RX activity. `program_memory` is the side panel's edit
+selection; `tx_slot` is the front's transmission choice. Station power/warm-up is
+shared. No caller temporarily changes a selected memory to answer a domain query.
 
-`current_conversation()` identifies the tuned net even during temporary power
-loss. Operator methods separately require working contact. `active_conversations()`
-and `has_active_calls()` are the global scheduling queries. Callers must name the
-specific/tuned conversation rather than asking for a fallback global phase.
+`begin_transmission(id)` issues an immutable context. `finish_transmission` commits
+it on release. `submit_instruction(context, parsed)` is the sole operator-command
+path. `cancel_pending_transmissions` invalidates network work while preserving
+ongoing aircraft calls; session stop also retires those calls. Contexts carry a
+session generation, sequence, channel, flight, call ID and pass, and are consumed
+once. A delayed callback cannot target the currently selected channel by accident.
 
-The phases are sending, readback, inbound and run-in. All calls tick independently.
-The same flight cannot be duplicated through another memory. A readback expires
-after 90 seconds without acknowledgement; an uncleared flight gets one go-around.
-Timeout, abort, return and session stop retire that aircraft's call.
+`Radio.conversations` remains keyed by flight. Per-contact `drafts` accumulate
+explicitly spoken fields; there is no `Game.target_order`. Readback confirmation,
+repeat, correction, clearance and abort are typed instructions using the same
+validation path. No provider can create a plane or execute a method name chosen
+by a model. Grid syntax/state/contact checks belong to Radio, not a prompt.
 
-`aircraft_run_started(call_id, flight, aim, heading, duration)` starts an identified
-visual/sound run. `aircraft_run_cancelled(call_id)` cancels that run only. Valley
-uses a model registry; Sound uses a bounded pool. Neither infers plane identity
-from the currently selected receiver.
+`Radio.traffic` carries identified operator/pilot messages including net, flight,
+call/pass, recipients and priority. Game bridges this once to printed ink and
+`radio_traffic`; Voice consumes only pilot traffic. System/instructor notices use
+ordinary `say` and are not automatically spoken. Unmonitored pilot traffic does
+not magically appear on the printer. Both receivers independently filter the net;
+same-net monitoring deduplicates playback. Retuning/power loss cancels affected
+playback, and message validity rejects stale queued approach speech.
 
-## Paper, manual orders and interaction
+The approach cue has a bounded 8-second delivery allowance followed by a 30-second
+run. `speech_delivered` is successful on-air completion, never cancellation or a
+muted callback. An absolute per-pass cap prevents network delay/repeats extending
+an approach. `aircraft_run_started(call_id,flight,aim,heading,duration)` uses the
+actual run duration; Valley and Sound do not infer it from the current receiver.
 
-`Game.target_order` contains only the manually entered grid and attack heading.
-The contacted aircraft comes from tuning. Notebook readings and printed cards
-never write that draft.
+## Voice providers, devices and credentials
+
+`VoiceRadioController` composes device capture, provider recognition, the shared
+OpenAI interpreter and prepared pilot synthesis. Its instruction-ready signal is
+applied by Main through Radio. Provider output never mutates Game. The interpreter
+receives only the transcript and minimal contact context, not unit coordinates,
+notes, cards or a hidden correct answer. Schema output is validated again locally.
+
+The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
+Cartesia uses manual streaming recognition/finalize plus Sonic speech; OpenAI uses
+live transcription/commit and prepared Realtime speech. HTTP/WebSocket wrappers
+own deadlines, sanitized errors and cancellation. Speech is buffered, bounded and
+checked before playback, with explicit stop deadlines on both platform backends.
+
+Browser `assets/voice/local_voice.js` supplies getUserMedia, Web Crypto/IndexedDB,
+resampling and Web Audio playback through JavaScriptBridge. This bypasses the
+single-threaded Web sample backend's missing capture/effect features. Native uses
+AudioStreamMicrophone/AudioEffectCapture on a muted capture bus and finite WAV
+playback. Microphone input is never routed audibly back into the room. Focus loss,
+pause, device loss and session exits cancel capture and discard late results.
+
+Browser credentials are encrypted with a generated non-exportable AES-GCM key,
+with a unique nonce per save and a stable IndexedDB name across versioned URLs.
+Desktop credentials use automatically generated local encryption in app-data,
+outside the repository. No unlock passphrase, shared API key or server is used.
+`persist_settings=false` is an explicit host option set before constructing test
+scenes; fixtures cannot load/save real user credentials or preferences.
+
+Comparison retains only the latest clip in memory and replays both routes without
+domain application. Reports contain configuration/transcripts/latencies/usage,
+never credentials or raw audio. Provider tests replace the transport/device seam;
+production has no test mode or hidden command facade.
+
+## Paper and interaction
+
+RadioManualView renders `data/radio_manual.json` onto the authored book pages
+through the same WorldSurface boundary. Main owns the current spread; Player
+owns the held pose/visibility and cover occlusion. It can coexist with notes
+without switching input or camera modes.
+
+Notebook readings and printed cards never write spoken drafts. A target order
+comes only from what the operator transmitted and what the interpreter extracted.
 
 Recorded notebook rows carry stable IDs and text/value snapshots. Printed radio
 rows also carry source/continuation IDs, and their click regions use the visible

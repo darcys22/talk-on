@@ -10,6 +10,7 @@ func _ready() -> void:
 	Game.campaign = Campaign.new("", false)
 	Game.campaign.record_result("post09", "first_light", {"success": true, "reason": "Training complete", "lessons_completed": 3, "score": 100})
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await get_tree().process_frame
 	var colors: Array[Color] = []

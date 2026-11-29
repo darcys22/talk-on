@@ -1,7 +1,7 @@
 name: Build
 
 # Every push and pull request: import the project, run gameplay, pointer,
-# radio, card, effects and audio checks, then export Windows, Linux and HTML.
+# radio, card, voice, browser-crypto, effects and audio checks, then export Windows, Linux and HTML.
 # The HTML build is also deployed to GitHub Pages on pushes to main.
 # Pushing a tag like v0.1.0 also publishes the builds as a GitHub release.
 

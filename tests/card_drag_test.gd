@@ -45,6 +45,7 @@ func _frames(count: int = 3) -> void:
 
 func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await _frames()
 	TestSession.start(0, _main)
@@ -52,9 +53,8 @@ func _run() -> void:
 	await _frames()
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
 	Game.set_field_notes("Keep this printed snapshot.")
-	Game.set_target_grid("321-654")
-	Game.set_attack_heading(127)
-	var original_frequency: float = Game.radio.freq
+	var spoken_drafts := Game.radio.drafts.duplicate(true)
+	var original_frequency: float = float(Game.radio.presets[Game.radio.program_memory].frequency)
 	var print_station: Dictionary = {}
 	for station: Dictionary in _main.tower.stations:
 		if str(station.id) == "card_print":
@@ -116,7 +116,7 @@ func _run() -> void:
 	await _frames()
 	_check(Game.printed_card == snapshot and Game.printed_card_stale, "dragging or editing notes never changes the immutable printed snapshot")
 	_check(Game.card_mount == "handboard", "a stale printed reference remains physically mounted")
-	_check(str(Game.target_order.grid) == "321-654" and int(Game.target_order.heading) == 127 and is_equal_approx(Game.radio.freq, original_frequency), "all card transfers preserve manual radio grid, heading and tuning")
+	_check(Game.radio.drafts == spoken_drafts and is_equal_approx(float(Game.radio.presets[Game.radio.program_memory].frequency), original_frequency), "all card transfers preserve spoken instructions and tuning")
 	_main._open_tool("binoculars")
 	await _frames()
 	_check(not _main.card_drag.card.is_visible_in_tree() and _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(_main.card_drag.card_position())).is_empty(), "hidden reference cards never intercept optical-view input")
@@ -143,7 +143,7 @@ func _run() -> void:
 	_check(Game.recorded_entries.size() == records and Game.field_notes_text == written_notes, "discarding a card never erases the recorded row or writing below it")
 	var empty_hit: Dictionary = _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(_main.card_drag.card_position()))
 	_check(empty_hit.is_empty() and not _main.card_drag.is_dragging(), "discarded paper cannot be picked up or dragged")
-	_check(str(Game.target_order.grid) == "321-654" and int(Game.target_order.heading) == 127 and is_equal_approx(Game.radio.freq, original_frequency), "discarding paper preserves all manual radio settings")
+	_check(Game.radio.drafts == spoken_drafts and is_equal_approx(float(Game.radio.presets[Game.radio.program_memory].frequency), original_frequency), "discarding paper preserves spoken instructions and tuning")
 	_check(Game.print_reference_card() and int(Game.printed_card.serial) == old_serial + 1 and Game.card_mount == "printer", "discarding allows a fresh print without resetting its serial number")
 	await _coexisting_cards()
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "card dragging preserves the visible pointer")
@@ -157,11 +157,11 @@ func _coexisting_cards() -> void:
 	await _raise_board()
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.23)), field_serial)
 	var net: Dictionary = Game.radio.air_nets[1]
-	Game.radio.select_radio("R2")
+	Game.radio.select_memory("R2")
 	Game.radio.set_type(str(net.set_id))
 	Game.radio.set_mode(str(net.mode))
 	Game.radio.set_frequency(float(net.frequency))
-	Game.radio.select_radio("R1")
+	Game.radio.select_memory("R1")
 	Game.note_radio_memory("R2")
 	Game.reference_card_kind = "radio"
 	_check(Game.print_reference_card(), "a radio-only reference prints alongside the mounted field card")

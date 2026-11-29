@@ -42,15 +42,15 @@ func _frames(count: int = 4) -> void:
 
 func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await _frames()
 	TestSession.start(0, _main)
 	_main.valley.set_process(false)
 	await _frames()
-	Game.set_target_grid("321-654")
-	Game.set_attack_heading(270)
-	var radio_settings: Dictionary = Game.radio.sets.duplicate(true)
-	var active_radio := Game.radio.active_radio
+	var spoken_drafts := Game.radio.drafts.duplicate(true)
+	var radio_settings: Dictionary = Game.radio.presets.duplicate(true)
+	var active_radio := Game.radio.program_memory
 	_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.3), Vector3(0, Tower.FLOOR_Y + 1.7, 3.55), 65)
 	Game.say("ANVIL", "HEADING 126.\nREADBACK GRID 251-152. Holding until the observer confirms this complete readback.")
 	await _frames()
@@ -63,7 +63,7 @@ func _run() -> void:
 	if not _check(not Game.recorded_entries.is_empty(), "clicking printed ink creates a field-note entry"): return
 	var recorded: Dictionary = Game.recorded_entries.back().duplicate(true)
 	_check(str(recorded.text) == str(target.displayed_text) and int(recorded.values.radio_log_source) == int(target.source_id), "native pointer click copies the exact displayed row and its stable source ID")
-	_check(int(Game.target_order.heading) == 270 and str(Game.target_order.grid) == "321-654" and Game.radio.sets == radio_settings and Game.radio.active_radio == active_radio, "copying a readback never changes heading, grid, selected radio or tuning")
+	_check(Game.radio.drafts == spoken_drafts and Game.radio.presets == radio_settings and Game.radio.program_memory == active_radio, "copying a readback never changes spoken instructions, selected memory or tuning")
 	var outside := label.to_global(Vector3(bounds.end.x + 0.025, bounds.get_center().y, 0))
 	_check(str(_main._hovered_station(_main.player.camera.unproject_position(outside)).get("id", "")) != "radio_log_note", "blank paper outside printed glyph bounds is not a log-line hotspot")
 	Game.say("HORNET", "A different line printed after the copied readback. HEADING 240.")

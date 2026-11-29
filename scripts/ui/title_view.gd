@@ -8,6 +8,7 @@ const ATLAS_RECT := Rect2(38, 150, 738, 505)
 var selected_post := "post09"
 var selected_mission := "first_light"
 var selected_seed := -1
+var voice_ready := false
 var launch_button: Button
 var _pins: Dictionary = {}
 var _mission_buttons: Array[Button] = []
@@ -53,9 +54,11 @@ func _build() -> void:
 	launch_button.add_theme_font_override("font", display_font())
 	_random = make_button("SELECT GENERATED POST", Rect2(963, 684, 256, 43), func() -> void: select_post("random"), Color("405b50"))
 	_random.name = "RandomAssignmentButton"
-	make_button("EXIT", Rect2(38, 771, 115, 31), func() -> void: action_requested.emit("quit"), STEEL, true)
-	var guide_button := make_button("OPERATOR'S GUIDE", Rect2(165, 771, 191, 31), func() -> void: _guide.show(), STEEL, true)
+	make_button("EXIT", Rect2(38, 771, 85, 31), func() -> void: action_requested.emit("quit"), STEEL, true)
+	var guide_button := make_button("OPERATOR'S GUIDE", Rect2(135, 771, 191, 31), func() -> void: _guide.show(), STEEL, true)
 	guide_button.name = "OperatorGuideButton"
+	var settings_button := make_button("VOICE SETTINGS", Rect2(338, 771, 167, 31), func() -> void: action_requested.emit("voice_settings"), STEEL, true)
+	settings_button.name = "VoiceSettingsButton"
 	_build_guide()
 	select_post(selected_post)
 
@@ -87,7 +90,7 @@ func _build_guide() -> void:
 	text.add_theme_font_override("normal_font", mono_font())
 	text.add_theme_font_size_override("normal_font_size", 20)
 	text.add_theme_color_override("default_color", PAPER)
-	text.text = "OPERATOR'S BRIEF\n\nFirst light is an untimed, three-lesson introduction. Finish it to open the other posts.\n\n1. Read the orders. Click AIR frequencies and the clock to note them.\n2. Walk upstairs. B observes; C raises a sighting compass.\n3. R carries the rangefinder; P places it and opens its sight.\n   R leaves it; click the numeric readings to note bearing and range.\n4. At the large table, drag bearing lines and range circles. Mark the fix.\n5. Power the radio, tune a flight, enter grid and heading, then transmit.\n6. Read the wall log. Confirm a correct readback; REPEAT a wrong one.\n7. Return to the right channel and use CLEARED HOT on approach.\n   ABORT cancels before release. Separate flights can run together.\n\nWASD walk / RIGHT-DRAG look / TAB notes / M map / Q watch\nOperate controls on the objects. Click log lines to copy their text."
+	text.text = "OPERATOR'S BRIEF\n\nFirst light is an untimed, three-lesson introduction. Finish it to open the other posts.\n\n1. Read the orders. Click AIR frequencies and the clock to note them.\n2. Walk upstairs. B observes; C raises a sighting compass.\n3. R carries the rangefinder; P places it and opens its sight.\n   R leaves it; click the numeric readings to note bearing and range.\n4. At the large table, drag bearing lines and range circles. Mark the fix.\n5. Power the radio. Program R1-R5 and assign flight channels to A/B.\n6. Near the radio, hold T. Say callsign, grid and heading; release to send.\n7. Listen and check the wall log. Say READBACK CORRECT, SAY AGAIN or CORRECTION.\n8. X switches transmit A/B. Say CLEARED HOT on approach; ABORT cancels.\n   Both receivers listen. Separate flights can run together.\n\nWASD walk / RIGHT-DRAG look / TAB notes / M map / Q watch\nN opens the radio manual beside TAB notes. Turn pages on the book.\nOperate controls on the objects. Click log lines to copy their text."
 	_guide.add_child(text)
 	var close := Button.new()
 	close.text = "BACK TO THE ATLAS"
@@ -233,5 +236,6 @@ func _draw() -> void:
 	plate(Rect2(38, 670, 1203, 77), Color("263d34"), 4)
 	legend("RANDOM FIELD ASSIGNMENT", Vector2(59, 701), 23, AMBER)
 	legend("A different tower facing, terrain, wind and target challenge." if Game.campaign.tutorial_complete() else "Complete First light to open generated posts and operational assignments.", Vector2(61, 728), 14, PAPER)
-	legend("WASD WALK / RIGHT-DRAG LOOK / B BINOCULARS / C COMPASS / Q WATCH / TAB NOTES", Vector2(378, 791), 12, PAPER.darkened(0.05))
+	legend("KEYS SAVED / CHECK YOUR MICROPHONE IN VOICE SETTINGS" if voice_ready else "SET UP YOUR MICROPHONE AND API KEYS IN VOICE SETTINGS", Vector2(527, 766), 11, AMBER)
+	legend("HOLD T: TALK / X: A-B / N: MANUAL / TAB: NOTES", Vector2(527, 791), 12, PAPER.darkened(0.05))
 	for at: Vector2 in [Vector2(17, 17), Vector2(1263, 17), Vector2(17, 803), Vector2(1263, 803)]: screw(at)

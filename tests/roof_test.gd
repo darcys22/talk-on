@@ -191,6 +191,7 @@ func _check_roof_occlusion() -> void:
 
 func _run() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	add_child(_main)
 	await get_tree().process_frame
 	await get_tree().process_frame

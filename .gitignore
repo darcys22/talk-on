@@ -14,3 +14,6 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+__pycache__/
+# Documentation screenshots are not runtime resources.
+docs/images/*.import

@@ -20,11 +20,16 @@ var compass_raised := false
 var handboard_raised := false
 var map_raised := false
 var watch_raised := false
+var manual_raised := false
 var text_entry_active := false
 var focus_fov := FOV_NORMAL
 var handboard_surface_anchor: Node3D
 var reference_map_surface_anchor: Node3D
 var reference_map_paper: MeshInstance3D
+var manual_left_anchor: Node3D
+var manual_right_anchor: Node3D
+var manual_left_paper: MeshInstance3D
+var manual_right_paper: MeshInstance3D
 
 var _pitch := 0.0
 var _shake := 0.0
@@ -38,6 +43,7 @@ var _handboard_rig: Node3D
 var _map_rig: Node3D
 var _watch_rig: Node3D
 var _watch_face: Node3D
+var _manual_rig: Node3D
 var _watch_hands: Array[Node3D] = []
 
 
@@ -68,6 +74,12 @@ func _ready() -> void:
 	if _map_rig != null:
 		reference_map_surface_anchor = _map_rig.find_child("ReferenceMapAnchor", true, false) as Node3D
 		reference_map_paper = _map_rig.find_child("ReferenceMapPaper", true, false) as MeshInstance3D
+	_manual_rig = _load_tool("res://assets/models/radio_manual.glb", Vector3(-0.12, -0.02, -0.36), Vector3.ZERO)
+	if _manual_rig != null:
+		manual_left_anchor = _manual_rig.find_child("ManualLeftPage", true, false) as Node3D
+		manual_right_anchor = _manual_rig.find_child("ManualRightPage", true, false) as Node3D
+		manual_left_paper = _manual_rig.find_child("ManualLeftPaper", true, false) as MeshInstance3D
+		manual_right_paper = _manual_rig.find_child("ManualRightPaper", true, false) as MeshInstance3D
 	_watch_rig = _load_tool("res://assets/models/wristwatch.glb", Vector3(-0.10, -0.055, -0.25), Vector3.ZERO)
 	if _watch_rig != null:
 		_watch_face = _watch_rig.find_child("WatchFaceAnchor", true, false) as Node3D
@@ -147,6 +159,17 @@ func watch_occlusion_distance(pointer: Vector2) -> float:
 	return distance if distance > 0 and Rect2(-0.045, -0.23, 0.09, 0.40).has_point(Vector2(at.x, at.y)) else INF
 
 
+func manual_occlusion_distance(pointer: Vector2) -> float:
+	if not manual_raised or _manual_rig == null or not _manual_rig.is_visible_in_tree(): return INF
+	var inverse := _manual_rig.global_transform.affine_inverse()
+	var origin := inverse * camera.project_ray_origin(pointer)
+	var direction := inverse.basis * camera.project_ray_normal(pointer)
+	if absf(direction.z) < 0.00001: return INF
+	var distance := (0.014 - origin.z) / direction.z
+	var at := origin + direction * distance
+	return distance if distance > 0 and Rect2(-0.22, -0.28, 0.44, 0.45).has_point(Vector2(at.x, at.y)) else INF
+
+
 func reset_post() -> void:
 	global_position = post.post_to_world(post.spawn_local) if post != null else Vector3(2.35, Tower.FLOOR_Y, 0.95)
 	camera.position.y = EYE_HEIGHT
@@ -155,6 +178,7 @@ func reset_post() -> void:
 	handboard_raised = false
 	map_raised = false
 	watch_raised = false
+	manual_raised = false
 	focus_fov = FOV_NORMAL
 	camera.fov = FOV_NORMAL
 
@@ -226,6 +250,8 @@ func _process(delta: float) -> void:
 		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.54, -0.26, -0.72)
 	if _map_rig != null:
 		_map_rig.visible = tool_mode == "walk" and map_raised and not optics_active
+	if _manual_rig != null:
+		_manual_rig.visible = tool_mode == "walk" and manual_raised and not optics_active
 	if _shake > 0.001:
 		camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.05
 		camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.05

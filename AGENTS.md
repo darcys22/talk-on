@@ -26,6 +26,9 @@ finished implementation for this scope, with duplicated and obsolete paths remov
 - The rangefinder retains world aim and has its own magnetic bearing and range
   windows. Q raises a worn watch with the same time-of-day clock as the wall clock.
   Clicking instrument readings records snapshots on the handboard.
+- N opens the authored radio manual. Its two facing pages turn on the book; it
+  remains usable beside Tab notes and during held PTT. It must occlude controls
+  behind it, preserve page position, and never move the observer.
 - M raises a read-only held map. Plot on the physical 4.2 m drafting deck: drag rays,
   circles or measured lines, adjust them and mark intersections. Side clamps tilt
   the deck 15–55°; paper, marks and cards follow while the base stays upright.
@@ -35,17 +38,33 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   Tab raises them, including beside the radio and plotting table.
 - Reference cards are small, movable, optional snapshots. FIELD/RADIOS is a real
   printer selector. Several cards coexist and can be moved/discarded independently.
-  They never fill or gate the manual target order. Do not add a card-required step.
-- The radio is one authored cabinet: large manual grid/heading and primary actions
-  on the front, tuning/type/signal/secondary audio controls on its right side.
-  R1–R5 selector is on the right; matching numbered lamps are on both faces.
-  Clicking an R-number notes its saved channel without selecting or changing it.
-  Use one MAIN POWER action. Keep pilot chatter and countdowns off the cabinet.
+  They never fill or gate the spoken target order. Do not add a card-required step.
+- The radio is one authored dual-watch cabinet. Front: held PTT/handset, A/B
+  two-position transmit lever, separate receiver volume/squelch toggles, frequency windows and RX/TX
+  lamps. Side: program R1–R5 type/mode/frequency and assign memories to A/B. One
+  MAIN POWER action. Grid/heading drums and confirm/repeat/clear/abort buttons are
+  removed: instructions are spoken. Pilot chatter/countdowns belong on the log.
+- Five channel memories are distinct from two receivers. Programming selection
+  must not change TX selection. Monitor A and B independently; same-net aliases
+  must not duplicate a pilot or call. Capture an immutable net/call/pass context
+  on PTT down; never route an asynchronous result using the current selector.
+- Voice supports Cartesia STT/TTS + OpenAI interpretation and OpenAI-only through
+  one instruction schema. AI extracts what was spoken; deterministic Radio rules
+  validate it. Never send hidden target positions or silently fix/fill numbers
+  from notes, cards or mission truth. Partial recognition cannot trigger actions.
+- API credentials are user supplied and local only. Generate an encryption key
+  automatically; no passphrase or unlock prompt. Browser keys use Web Crypto /
+  IndexedDB, desktop app-data encryption. No credentials in repo, exports, logs,
+  comparison reports or test fixtures. Tests explicitly disable persistence.
+- T is held PTT, X switches A/B by default; settings allow rebinding. Operate only
+  near the radio. Release/focus loss/pause/device loss must end capture. Late or
+  duplicate results cannot act after a cancelled call, pass or session. No global
+  battlefield pause for network latency; use the bounded voice approach window.
 - Each aircraft has its own call and run. Responses/confirmation/clearance/abort
   require the correctly tuned channel; aliases of one flight are not more planes.
   Other channels remain usable. Every lifecycle exit must release calls and runs.
-- The wall drill teaches machine operation from power through checked readback
-  and run-in clearance. The opening guide teaches the general mission. Radio-log
+- The wall drill teaches machine operation from power and A/B programming through spoken grid/heading, checked readback
+  and spoken run-in clearance. The opening guide teaches the general mission. Radio-log
   paper under the clock is the conversation/strike-progress display.
 - Stairs climb continuously to the roof; no floor/optic teleport. Floor heights,
   roof shaft, authored treads and navigation must agree. Retain clear aisles at all
@@ -68,13 +87,16 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   abandoning must not award progress. Menus return to the atlas after debrief.
 - `Radio` owns receiver memories and one conversations registry keyed by aircraft.
   Query the current or explicitly named call; never add a shared fallback phase.
-  `target_order` is manual grid/heading, separate from notebook/reference cards.
+  Per-contact spoken drafts are separate from notebook/reference cards; there is
+  no legacy spoken target order or button-command path.
 - `Tower` owns post-local room/navigation transforms and anchors. `Valley` renders
   the installed geography. Keep EN/global north consistent through compass,
   wind, map, orders and strike geometry. Use the shared transform helpers.
 - `Main` composes and routes input; controllers own their instruments. Use native
   WorldSurface input on paper and actual authored hit anchors on mechanisms.
   Preserve capture/release and foreground/deck occlusion.
+- Voice providers/capture/playback are under `scripts/voice`; Main orchestrates
+  domain contexts and structured radio traffic. No provider mutates Game/Radio.
 - `Sound` has one identified spatial-flight path. Do not retain parallel legacy
   voices, timers, invented primary-aircraft state or fixture-only runtime adapters.
 - Tests use isolated Campaign profiles and `tests/support/test_session.gd` through the

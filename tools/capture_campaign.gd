@@ -21,6 +21,7 @@ func _capture() -> void:
 		get_tree().quit(1)
 		return
 	_main = load("res://scenes/main.tscn").instantiate()
+	_main.voice_persistent = false
 	get_tree().root.add_child(_main)
 	await get_tree().process_frame
 	var home := _main.views.title as TitleView

@@ -1,11 +1,12 @@
 extends Node
-## Global game state, autoloaded as "Game": assignments, target orders,
+## Global game state, autoloaded as "Game": assignments, observations,
 ## units on the ground, exposure and scoring. Scenes only listen to its signals.
 ##
 ## Coordinates: "EN" is a Vector2 of metres east (x) and north (y) of the tower.
 ## In the 3D world north is -Z, so EN (e, n) sits at Vector3(e, 0, -n).
 
 signal log_line(who: String, text: String)
+signal radio_traffic(message: Dictionary)
 signal mission_started(assignment: Dictionary)
 signal post_changed(post_id: String)
 signal objectives_changed
@@ -57,7 +58,6 @@ var wind_speed := 0.0
 var flights_left: Array = []
 var targets: Array = []
 var friendlies: Array = []
-var target_order: Dictionary = {"grid": "", "heading": 0}
 var notepad: Dictionary = {}
 var recorded_entries: Array[Dictionary] = []
 var field_notes_text := ""
@@ -102,6 +102,7 @@ func _ready() -> void:
 	valley = campaign.default_valley()
 	landmarks = valley.get("landmarks", [])
 	radio = Radio.new(self)
+	radio.traffic.connect(_on_radio_traffic)
 	_reset_reference_cards()
 
 
@@ -165,6 +166,15 @@ func say(who: String, text: String) -> void:
 	log_line.emit(who, text)
 
 
+func _on_radio_traffic(message: Dictionary) -> void:
+	# Printed ink and speech share one identified transmission. Generic system
+	# notices keep using say() and cannot accidentally become a pilot's voice.
+	if str(message.get("kind", "")) == "pilot" and (message.get("receivers", []) as Array).is_empty(): return
+	say(str(message.get("speaker", "RADIO")), str(message.get("text", "")))
+	if not radio_log.is_empty(): radio_log.back().merge({"traffic": message.duplicate(true)})
+	radio_traffic.emit(message)
+
+
 func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bool:
 	var bundle := campaign.launch(post_id, mission_id, seed)
 	if bundle.is_empty(): return false
@@ -213,7 +223,6 @@ func _begin_mission() -> void:
 	recorded_entries.clear()
 	_next_note_id = 0
 	field_notes_text = ""
-	target_order = {"grid": "", "heading": 0}
 	_reset_reference_cards()
 	radio.reset(mission.get("air_nets", []),
 		float(mission.get("ground_frequency", 47.3)),
@@ -293,22 +302,21 @@ func tutorial_hint() -> String:
 	var selected_call := radio.current_conversation()
 	match int(selected_call.get("phase", Radio.Phase.IDLE)):
 		Radio.Phase.SENDING: return prefix + "Listen for the pilot's readback."
-		Radio.Phase.READBACK: return prefix + "Compare the readback with your grid. READBACK CORRECT if it matches; REPEAT if wrong."
+		Radio.Phase.READBACK: return prefix + "Check the readback. Hold T: 'readback correct' if it matches; 'correction, grid...' if wrong; 'say again' if unclear."
 		Radio.Phase.INBOUND: return prefix + "Flight inbound. Watch the valley and wait for the run-in call."
-		Radio.Phase.RUN_IN: return prefix + "CLEARED HOT authorises release. ABORT cancels before weapons release."
+		Radio.Phase.APPROACH, Radio.Phase.RUN_IN: return prefix + "Hold T and say the callsign, then 'cleared hot' to authorise release, or 'abort' before weapons release."
 	if targets_alive() == 0:
 		if radio.has_active_calls():
 			return prefix + "Other aircraft are still active. Return to their saved channels; check the wall log and complete or ABORT their calls."
 		return prefix + "Target destroyed. Stay at your post for the next orders."
 	if not notepad.has("bearing") or not notepad.has("range"):
-		return prefix + "Walk upstairs for a clear view. B observes; C sights bearings. R carries RF; P places it; R leaves the sight. Click readings to note."
+		return prefix + "Walk upstairs. B: binoculars; C: compass; R/P: rangefinder. Click readings to note. N: radio manual."
 	var current_plot := recorded_entries.any(func(entry: Dictionary) -> bool: return int(entry.id) > _lesson_note_start and entry.kind == "plot")
 	if not current_plot:
 		return prefix + "Drag a bearing line and distance circle on the table; mark their crossing to note the grid."
 	if not radio.is_ready(): return prefix + "Walk to MAIN POWER, pull its lever and let the receivers warm."
-	if radio.contact_data().is_empty(): return prefix + "Read the new VHF AIR channel on the wall. Select a numbered radio, then tune its side dials."
-	if not is_valid_grid(str(target_order.grid)): return prefix + "Enter the handboard grid using the radio's six digit wheels, then key the handset."
-	return prefix + "Check the target grid and attack heading, then press TRANSMIT. Practice sorties are unlimited."
+	if radio.contact_data().is_empty(): return prefix + "Program a memory on the side panel, assign it to A or B, then select that receiver with X."
+	return prefix + "Near the radio, hold T: callsign, grid, attack heading. Release to send. N opens the call examples beside Tab notes."
 
 
 func targets_alive() -> int:
@@ -403,14 +411,6 @@ func _reset_reference_cards() -> void:
 	data_card_changed.emit()
 
 
-func set_target_grid(grid: String) -> void:
-	grid = grid.strip_edges()
-	if str(target_order.grid) == grid:
-		return
-	target_order.grid = grid
-	_invalidate_printed_card()
-
-
 func note_bearing(value: float) -> void:
 	if is_nan(value) or is_inf(value):
 		return
@@ -433,7 +433,7 @@ func note_frequency(value: float, set_id: String, mode: String = "") -> void:
 	set_id = set_id.strip_edges().to_upper()
 	if is_nan(value) or is_inf(value) or not Radio.TYPE_DEFINITIONS.has(set_id):
 		return
-	var selected_mode := radio.default_mode_for(set_id) if mode == "" else mode.to_upper()
+	var selected_mode := str(Radio.TYPE_DEFINITIONS[set_id].mode) if mode == "" else mode.to_upper()
 	if selected_mode not in Radio.TYPE_DEFINITIONS[set_id].modes:
 		return
 	if notepad.get("frequency", -1.0) == value and notepad.get("radio_set", "") == set_id and notepad.get("mode", "") == selected_mode:
@@ -603,7 +603,7 @@ func print_card_problem() -> String:
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
 		return "Record a positive range from the rangefinder."
-	if not is_valid_grid(str(notepad.get("grid", target_order.grid))):
+	if not is_valid_grid(str(notepad.get("grid", ""))):
 		return "Plot the recorded bearing and range on the map, then pencil the grid."
 	return ""
 
@@ -619,7 +619,7 @@ func print_reference_card() -> bool:
 	if reference_card_kind == "radio":
 		snapshot.memories = recorded_radio_memories()
 	else:
-		var reference_grid := str(notepad.get("grid", target_order.grid))
+		var reference_grid := str(notepad.get("grid", ""))
 		snapshot.merge({
 			"grid": reference_grid, "bearing": float(notepad.bearing),
 			"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
@@ -628,7 +628,7 @@ func print_reference_card() -> bool:
 			"plot_start": notepad.get("plot_start", Vector2.ZERO),
 			"plot_end": notepad.get("plot_end", en_of_grid(reference_grid)),
 			"entries": recorded_entries.duplicate(true), "readings": notepad.duplicate(true),
-			"heading": int(target_order.heading), "notes": field_notes_text,
+			"notes": field_notes_text,
 		})
 	_card_order += 1
 	reference_cards[_print_serial] = {"snapshot": snapshot, "mount": "printer",
@@ -725,15 +725,6 @@ func _invalidate_printed_card() -> void:
 	if changed:
 		card_status = "Notes changed. Physical cards retain their printed readings."
 		data_card_changed.emit()
-
-
-func set_attack_heading(degrees: float) -> void:
-	if is_nan(degrees) or is_inf(degrees):
-		return
-	var heading := posmod(int(round(fposmod(degrees, 360.0))), 360)
-	if int(target_order.heading) == heading:
-		return
-	target_order.heading = heading
 
 
 func consume_flight(flight_id: String) -> void:

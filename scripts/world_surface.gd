@@ -46,7 +46,7 @@ func setup(id: String, control: StationView, dimensions: Vector2, pixels: Vector
 
 
 func use_authored_paper(paper_mesh: MeshInstance3D) -> void:
-	assert(paper_mesh != null, "The handheld map needs its authored paper mesh.")
+	assert(paper_mesh != null, "A paper surface needs its authored paper mesh.")
 	var material := (mesh.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED

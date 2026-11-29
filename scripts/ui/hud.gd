@@ -13,11 +13,17 @@ var audio_muted := false
 var rangefinder_available := false
 var rangefinder_deployed := false
 var rangefinder_optics := false
+var radio_available := false
+var transmitting := false
+var transmit_slot := "A"
+var ptt_binding := "T"
+var ab_binding := "X"
 
 var _prompt_label: Label
 var _tools: GridContainer
 var _audio_button: Button
 var _card_label: Label
+var _radio_label: Label
 
 
 func _ready() -> void:
@@ -38,9 +44,9 @@ func _ready() -> void:
 	_tools.add_theme_constant_override("h_separation", 8)
 	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "watch", "deploy"]:
+	for item: String in ["map", "compass", "handboard", "binoculars", "rangefinder", "watch", "manual", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [R]", "binoculars": "BINOCULARS [B]", "watch": "WATCH [Q]", "deploy": "PLACE [P]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [R]", "binoculars": "BINOCULARS [B]", "watch": "WATCH [Q]", "manual": "MANUAL [N]", "deploy": "PLACE [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
 		button.custom_minimum_size = Vector2(132, 30)
@@ -63,6 +69,12 @@ func _ready() -> void:
 	_card_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_card_label.offset_left = 24
 	_card_label.offset_bottom = -156
+	_radio_label = _make_label(14)
+	_radio_label.offset_left = 24
+	_radio_label.offset_top = 24
+	_radio_label.offset_right = -160
+	_radio_label.offset_bottom = 48
+	_radio_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 
 
 func _style_tool(button: Button) -> void:
@@ -112,3 +124,5 @@ func _process(_delta: float) -> void:
 	_audio_button.text = "UNMUTE" if audio_muted else "MUTE"
 	_audio_button.tooltip_text = "Enable game sound" if audio_muted else "Mute game sound"
 	_card_label.visible = show_tools and card_in_hand
+	_radio_label.visible = show_tools and (radio_available or transmitting)
+	_radio_label.text = "TRANSMITTING %s — RELEASE %s TO SEND" % [transmit_slot, ptt_binding] if transmitting else "RADIO %s / HOLD %s TO TALK / %s SWITCH A-B" % [transmit_slot, ptt_binding, ab_binding]
