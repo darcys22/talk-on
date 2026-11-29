@@ -62,4 +62,21 @@ if ! grep -q "MOUSE TEST PASSED" /tmp/talkon_mouse.log; then
   echo "Mouse interaction test did not pass."
   exit 1
 fi
+if [ "$status" -ne 0 ]; then
+  exit "$status"
+fi
+
+echo "== Running mechanical radio test =="
+set +e
+"$GODOT" --headless --path . res://tests/mechanical_radio_test.tscn 2>&1 | tee /tmp/talkon_mechanical.log
+status=${PIPESTATUS[0]}
+set -e
+if grep -E "SCRIPT ERROR|Parse Error|^ERROR:" /tmp/talkon_mechanical.log; then
+  echo "Mechanical radio test reported errors."
+  exit 1
+fi
+if ! grep -q "MECHANICAL RADIO TEST PASSED" /tmp/talkon_mechanical.log; then
+  echo "Mechanical radio test did not pass."
+  exit 1
+fi
 exit "$status"

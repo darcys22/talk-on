@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ce584nqflcf2g"
-path="res://.godot/imported/scope_console.glb-5fc1eef1aefa774e94ae83fad1c08762.scn"
+uid="uid://dneuvju3x5ego"
+path="res://.godot/imported/binoculars.glb-eb7f6f998a416625d82b78ac6fcf4950.scn"
 
 [deps]
 
-source_file="res://assets/models/scope_console.glb"
-dest_files=["res://.godot/imported/scope_console.glb-5fc1eef1aefa774e94ae83fad1c08762.scn"]
+source_file="res://assets/models/binoculars.glb"
+dest_files=["res://.godot/imported/binoculars.glb-eb7f6f998a416625d82b78ac6fcf4950.scn"]
 
 [params]
 

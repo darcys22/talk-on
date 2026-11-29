@@ -23,7 +23,7 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 ## The strike loop
 
 1. Take the request (teleprinter or ground unit).
-2. Find the target (binoculars, then the tripod scope).
+2. Find the target with handheld binoculars or the portable stereo rangefinder.
 3. Copy the compass bearing and rangefinder distance to the handboard.
 4. Read the air (wind vane, anemometer, light).
 5. Read the available flight channels on the wall orders.
@@ -47,11 +47,11 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 | --- | --- | --- |
 | Tower room | 9×8m imported room, tall windows, larger wall typewriters/text, live world controls | Further mechanical animation and environmental detail |
 | Binoculars | Hold B; right mouse remains look/erase | Sway, focus |
-| Scope and rangefinder | Optical image on the real bench, traversing image/range cog, mounted magnetic compass, click readings | True split-image optics and animated physical cranks |
-| Compass and handboard | Always-visible physical notes beside equipment, click-to-record history, right-click erase, pencil text | Pencil animation and richer handwriting |
+| Portable optics | Authored binocular/rangefinder props, engraved optical reticles, handheld or deploy/pickup tripod, separate coarse/fine mechanisms | More optical distortion and weather effects |
+| Compass and handboard | Handheld compass only; visible notes beside equipment, click-to-record history, right-click erase, pencil text | Hands/pencil animation and richer handwriting |
 | Map table | Arbitrary two-point lines with bearing/metres, endpoint grid copied to notes, optional pinned reference | Multiple sheets, grease-pencil colors, wipe |
 | Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
-| Radio | Five independent sets, type/frequency cogs, generator lever, signal/contact display, manually entered grid, tuned channel selects flight | Ground-net conversations, antenna/fuse faults, jamming |
+| Radio | Authored moving wheels/levers, coarse/fine tuning and heading, six manual digit drums, five sets, live mechanical readouts, tuned channel selects flight | Ground-net conversations, antenna/fuse faults, jamming |
 | Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Smoke | Red smoke that drifts with wind | Colours, flares at dusk |
@@ -74,7 +74,7 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 
 ## Suggested next steps in code
 
-- Animate more imported controls alongside their interactive physical faces.
+- Add operator hand animations around the existing moving prop controls.
 - Add a guided first strike and test the workflow with new players.
 - Add pilot voice fragments over the existing radio/static soundscape.
 - Let the player give corrections from the smoke mark.

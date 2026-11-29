@@ -1,0 +1,362 @@
+class_name RangingTool
+extends Node3D
+## Portable stereo optics. Every visible control is part of an authored prop.
+
+var player: Player
+var equipped := ""
+var deployed := false
+var optics_active := false
+var enabled := false
+var yaw := 0.0
+var pitch := -1.5
+var drum := 1000.0
+var binocular_range := 1000.0
+var status := "Carry the rangefinder, then place it on clear floor."
+var view_camera: Camera3D
+var body: Node3D
+var tripod: Node3D
+var binocular_model: Node3D
+var _held: Node3D
+var _binocular_rig: Node3D
+var _pan: Node3D
+var _elevation: Node3D
+var _base_heading := 0.0
+var _drag := ""
+var _last_hit: Dictionary = {}
+var _readouts: Dictionary = {}
+var _drag_angle := 0.0
+var _angular_drag := false
+var _drag_center := Vector2.ZERO
+var _opaque_meshes: Array[MeshInstance3D] = []
+
+
+func setup(owner_player: Player) -> void:
+	player = owner_player
+	_held = Node3D.new()
+	_held.position = Vector3(0, -0.17, -0.75)
+	player.camera.add_child(_held)
+	body = ImportedAssets.make("portable_rangefinder")
+	_held.add_child(body)
+	_set_layer(body, 2)
+	_binocular_rig = Node3D.new()
+	_binocular_rig.position = Vector3(-0.05, -0.16, -0.58)
+	player.camera.add_child(_binocular_rig)
+	binocular_model = ImportedAssets.make("binoculars")
+	_binocular_rig.add_child(binocular_model)
+	_set_layer(binocular_model, 2)
+	tripod = ImportedAssets.make("rangefinder_tripod")
+	add_child(tripod)
+	_set_layer(tripod, 8)
+	_pan = tripod.find_child("PanPivot", true, false)
+	_elevation = tripod.find_child("ElevationPivot", true, false)
+	view_camera = Camera3D.new()
+	view_camera.near = 0.25
+	view_camera.far = 9000
+	view_camera.cull_mask = 1
+	add_child(view_camera)
+	_make_readout(body, "RangeReadout", "range")
+	_make_readout(tripod, "PanCoarseWheelReadout", "pan")
+	_make_readout(tripod, "ElevationCoarseWheelReadout", "elevation")
+	_collect_meshes(body)
+	_collect_meshes(tripod)
+	_collect_meshes(binocular_model)
+	reset_equipment()
+
+
+func _collect_meshes(node: Node) -> void:
+	if node is MeshInstance3D: _opaque_meshes.append(node)
+	for child in node.get_children(): _collect_meshes(child)
+
+
+func occlusion_distance(camera: Camera3D, pointer: Vector2) -> float:
+	if not enabled or optics_active: return INF
+	var origin := camera.project_ray_origin(pointer)
+	var ray := camera.project_ray_normal(pointer)
+	var nearest := INF
+	for part in _opaque_meshes:
+		if not part.is_visible_in_tree(): continue
+		var inverse := part.global_transform.affine_inverse()
+		var intersection: Variant = part.get_aabb().intersects_ray(inverse * origin, inverse.basis * ray)
+		if intersection is Vector3:
+			nearest = minf(nearest, origin.distance_to(part.global_transform * intersection))
+	return nearest
+
+
+func _set_layer(node: Node, layer: int) -> void:
+	if node is VisualInstance3D: node.layers = layer
+	for child in node.get_children(): _set_layer(child, layer)
+
+
+func _make_readout(model: Node3D, anchor_name: String, id: String) -> void:
+	var anchor := model.find_child(anchor_name, true, false) as Node3D
+	if anchor == null: return
+	var label := Label3D.new()
+	label.font = StationView.mono_font()
+	label.font_size = 44
+	label.pixel_size = 0.0008
+	label.outline_size = 0
+	label.modulate = Color("eadbb2")
+	label.layers = 8 if model == tripod else 2
+	anchor.add_child(label)
+	_readouts[id] = label
+
+
+func reset_equipment() -> void:
+	if deployed:
+		lower_optics()
+		body.reparent(_held, false)
+		body.transform = Transform3D.IDENTITY
+		_set_layer(body, 2)
+		deployed = false
+	equipped = ""
+	optics_active = false
+	drum = 1000
+	binocular_range = 1000
+	yaw = 0
+	pitch = -1.5
+	_drag = ""
+	tripod.hide()
+	_held.hide()
+	_binocular_rig.hide()
+
+
+func toggle_binoculars() -> void:
+	if optics_active: lower_optics()
+	equipped = "" if equipped == "binoculars" else "binoculars"
+	Sound.paper()
+
+
+func toggle_rangefinder() -> void:
+	if optics_active: lower_optics()
+	if deployed:
+		pick_up()
+	else:
+		equipped = "" if equipped == "rangefinder" else "rangefinder"
+	Sound.paper()
+
+
+func toggle_optics() -> void:
+	if optics_active:
+		lower_optics()
+		return
+	if equipped == "" and not deployed: return
+	if deployed and equipped != "binoculars" and player.global_position.distance_to(tripod.global_position) > 2.8: return
+	if deployed and equipped != "binoculars": equipped = "rangefinder"
+	optics_active = true
+	player.optics_active = true
+	_update_camera()
+	view_camera.make_current()
+	Sound.click()
+
+
+func lower_optics() -> void:
+	if optics_active and deployed and equipped == "rangefinder":
+		player.look_heading(yaw, pitch)
+	optics_active = false
+	player.optics_active = false
+	player.camera.make_current()
+
+
+func deploy() -> bool:
+	if deployed: return pick_up()
+	if equipped != "rangefinder": return false
+	lower_optics()
+	var forward := -player.global_transform.basis.z
+	var at := player.global_position + forward * 0.9
+	at.x = clampf(at.x, -3.7, 3.7)
+	at.z = clampf(at.z, -3.1, 3.1)
+	at.y = Tower.FLOOR_Y
+	var floor_point := Vector2(at.x, at.z)
+	var furniture: Array[Rect2] = [Rect2(-1.5, -2.0, 3.0, 2.5).grow(0.4), Rect2(-3.25, -1.35, 1.25, 1.7).grow(0.4), Rect2(-4.3, 2.75, 8.6, 1.25)]
+	for footprint in furniture:
+		if footprint.has_point(floor_point):
+			status = "No clear floor in front. Step away from the furniture before placing the tripod."
+			return false
+	tripod.global_position = at
+	_base_heading = fposmod(-rad_to_deg(player.rotation.y), 360)
+	yaw = _base_heading
+	pitch = clampf(rad_to_deg(player.camera.rotation.x), -35, 20)
+	_pan.rotation.y = -deg_to_rad(yaw)
+	_elevation.rotation.x = deg_to_rad(pitch)
+	body.reparent(_elevation, false)
+	body.transform = Transform3D.IDENTITY
+	_set_layer(body, 8)
+	deployed = true
+	tripod.show()
+	_held.hide()
+	Sound.click()
+	return true
+
+
+func pick_up() -> bool:
+	if not deployed: return false
+	if Vector2(player.global_position.x - tripod.global_position.x, player.global_position.z - tripod.global_position.z).length() > 2.8:
+		status = "Approach the tripod to pick up the rangefinder."
+		return false
+	lower_optics()
+	body.reparent(_held, false)
+	body.transform = Transform3D.IDENTITY
+	_set_layer(body, 2)
+	deployed = false
+	equipped = "rangefinder"
+	tripod.hide()
+	_held.show()
+	Sound.paper()
+	return true
+
+
+func note_range() -> void:
+	if equipped == "binoculars":
+		Game.note_reading("estimated_range", binocular_range, "Binocular estimate", "m")
+	else:
+		Game.note_range(snappedf(drum, 1.0))
+	Sound.paper()
+
+
+func true_range() -> float:
+	var origin := view_camera.global_position
+	var direction := -view_camera.global_transform.basis.z
+	if direction.y >= -0.0001: return INF
+	var point := origin + direction * (origin.y / -direction.y)
+	return Vector2(point.x, point.z).length()
+
+
+func split_offset() -> float:
+	var actual := true_range()
+	return clampf(250000.0 * (1.0 / drum - (0.0 if is_inf(actual) else 1.0 / actual)), -210, 210)
+
+
+func aim_mouse(event: InputEventMouseMotion) -> void:
+	var fine := 0.007 if event.shift_pressed else 0.035
+	if deployed and equipped == "rangefinder":
+		yaw = fposmod(yaw + event.relative.x * fine, 360)
+		pitch = clampf(pitch - event.relative.y * fine, -35, 20)
+		_sync_tripod()
+	else:
+		player.look_heading(fposmod(-rad_to_deg(player.rotation.y) + event.relative.x * fine, 360), clampf(rad_to_deg(player.camera.rotation.x) - event.relative.y * fine, -60, 60))
+	_update_camera()
+
+
+func optical_input(event: InputEventMouse) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			note_range()
+		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
+			if equipped == "binoculars": binocular_range = clampf(binocular_range + direction * 50, 100, 4000)
+			else: _adjust("RangeFineWheel" if event.shift_pressed else "RangeCoarseWheel", direction)
+
+
+func _process(_delta: float) -> void:
+	if player == null: return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): _drag = ""
+	if not enabled and optics_active: lower_optics()
+	_held.visible = enabled and equipped == "rangefinder" and not deployed and not optics_active
+	_binocular_rig.visible = enabled and equipped == "binoculars" and not optics_active
+	if deployed: body.visible = true
+	player.optics_active = enabled and optics_active
+	if optics_active:
+		_update_camera()
+		view_camera.make_current()
+	if _readouts.has("range"): (_readouts.range as Label3D).text = "%04d m" % int(drum)
+	if _readouts.has("pan"): (_readouts.pan as Label3D).text = "%+06.1f" % wrapf(yaw - _base_heading, -180, 180)
+	if _readouts.has("elevation"): (_readouts.elevation as Label3D).text = "%+05.1f" % pitch
+
+
+func _update_camera() -> void:
+	if deployed and equipped == "rangefinder":
+		view_camera.global_transform = body.global_transform
+		view_camera.global_position += -body.global_transform.basis.z * 0.50
+	else:
+		view_camera.global_transform = player.camera.global_transform
+		yaw = fposmod(-rad_to_deg(player.rotation.y), 360)
+		pitch = rad_to_deg(player.camera.rotation.x)
+	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else 4.0
+
+
+func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:
+	if not enabled or optics_active: return {}
+	if allow_outside and _drag != "": return _last_hit
+	var best: Dictionary = {}
+	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "Eyepiece", "CarryHandle"]
+	var roots: Array[Node3D] = []
+	if deployed or equipped == "rangefinder": roots.append(body)
+	if deployed:
+		names.append_array(["PanCoarseWheel", "PanFineWheel", "ElevationCoarseWheel", "ElevationFineWheel"])
+		roots.append(tripod)
+	if equipped == "binoculars": roots.append(binocular_model)
+	for model in roots:
+		for id: String in names:
+			var marker := model.find_child(id + "Hit", true, false) as Node3D
+			if marker == null: continue
+			var radius := 0.08 if "Coarse" in id else 0.045
+			if id == "Eyepiece": radius = 0.11 if model == binocular_model else 0.085
+			var origin := camera.project_ray_origin(pointer)
+			var ray := camera.project_ray_normal(pointer)
+			if id != "CarryHandle" and ray.dot(marker.global_transform.basis.z) >= 0: continue
+			var offset := origin - marker.global_position
+			var b := ray.dot(offset)
+			var discriminant := b * b - (offset.length_squared() - radius * radius)
+			if discriminant < 0: continue
+			var distance := -b - sqrt(discriminant)
+			var perpendicular := maxf(offset.length_squared() - b * b, 0.0)
+			var score := perpendicular / (radius * radius)
+			var preferred := best.is_empty() or distance < float(best.distance) - 0.15
+			if not best.is_empty() and absf(distance - float(best.distance)) <= 0.15:
+				preferred = score < float(best.score)
+			if distance > 0 and distance < 3.2 and preferred:
+				var prompt: String = str({"Eyepiece": "Look through the eyepiece", "MeasureButton": "Record the range reading", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
+				best = {"id": id, "position": pointer, "distance": distance, "score": score, "model": model, "screen_center": camera.unproject_position(marker.global_position), "prompt": prompt}
+	return best
+
+
+func handle_pointer(event: InputEventMouse, hit: Dictionary) -> void:
+	var id := str(hit.get("id", _drag))
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if not event.pressed:
+				_drag = ""
+				return
+			match id:
+				"Eyepiece": toggle_optics()
+				"CarryHandle":
+					if deployed: pick_up()
+				"MeasureButton": note_range()
+				_:
+					_drag = id
+					_last_hit = hit
+					_drag_center = hit.get("screen_center", event.position)
+					var offset := event.position - _drag_center
+					_angular_drag = offset.length() > 8.0
+					_drag_angle = offset.angle()
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_adjust(id, 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
+	elif event is InputEventMouseMotion and _drag != "":
+		if _angular_drag:
+			var next_angle := (event.position - _drag_center).angle()
+			_adjust(_drag, angle_difference(_drag_angle, next_angle) / TAU * 24.0)
+			_drag_angle = next_angle
+		else:
+			_adjust(_drag, (event.relative.x - event.relative.y) * 0.06)
+
+
+func is_dragging() -> bool:
+	return _drag != ""
+
+
+func _adjust(id: String, amount: float) -> void:
+	var fine := "Fine" in id
+	match id:
+		"RangeCoarseWheel", "RangeFineWheel": drum = clampf(drum + amount * (1.0 if fine else 25.0), 100, 4000)
+		"PanCoarseWheel", "PanFineWheel": yaw = fposmod(yaw + amount * (0.1 if fine else 5.0), 360)
+		"ElevationCoarseWheel", "ElevationFineWheel": pitch = clampf(pitch + amount * (0.1 if fine else 3.0), -35, 20)
+	var pivot := body.find_child(id, true, false) as Node3D
+	if pivot == null: pivot = tripod.find_child(id, true, false) as Node3D
+	if pivot != null: pivot.rotation.z += amount * 0.25
+	if deployed: _sync_tripod()
+	Sound.click()
+
+
+func _sync_tripod() -> void:
+	_pan.rotation.y = -deg_to_rad(yaw)
+	_elevation.rotation.x = deg_to_rad(pitch)

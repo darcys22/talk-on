@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bmdgjvaw5m1qp"
-path="res://.godot/imported/rangefinder.glb-31f594a73ff7370dc96fdae25899a36e.scn"
+uid="uid://d36ogc02ujm8k"
+path="res://.godot/imported/rangefinder_tripod.glb-40ea7ff2d9a31372243d90d0a889017c.scn"
 
 [deps]
 
-source_file="res://assets/models/rangefinder.glb"
-dest_files=["res://.godot/imported/rangefinder.glb-31f594a73ff7370dc96fdae25899a36e.scn"]
+source_file="res://assets/models/rangefinder_tripod.glb"
+dest_files=["res://.godot/imported/rangefinder_tripod.glb-40ea7ff2d9a31372243d90d0a889017c.scn"]
 
 [params]
 

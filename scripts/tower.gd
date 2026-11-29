@@ -12,7 +12,7 @@ const LINTEL := 2.65
 const THICK := 0.3
 
 var stations: Array = []
-var scope_camera: Camera3D
+var radio_model: Node3D
 var _orders_label: Label3D
 var _orders_anchor: Node3D
 var _control_surfaces: Array[Dictionary] = []
@@ -20,14 +20,8 @@ var _log_label: Label3D
 var _clock_label: Label3D
 var _wind_needle: Node3D
 var _speed_needle: Node3D
-var _signal_needle: Node3D
-var _signal_lens: MeshInstance3D
-var _lamp_material: StandardMaterial3D
 var _printed_card: Node3D
-var _clipped_card: Node3D
 var _printed_card_label: Label3D
-var _clipped_card_label: Label3D
-var _radio_displays: Array[Label3D] = []
 var _refresh := 0.0
 
 
@@ -74,42 +68,13 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	# Keep the rear eyecup behind the physical control glass at Z=-3.10.
-	_place("rangefinder", Vector3(0, FLOOR_Y, -3.63))
-	_place("scope_console", Vector3(0, FLOOR_Y, -3.22))
-	_add_station("scope", Vector3(0, FLOOR_Y + 1.47, -3.10), 0.85, "Optical rangefinder")
-	_control_surface("scope", Vector3(0, FLOOR_Y + 1.47, -3.10), Vector2(1.55, 0.871875))
-	scope_camera = Camera3D.new()
-	scope_camera.position = Vector3(0, FLOOR_Y + 1.6, -4.35)
-	scope_camera.near = 0.5
-	scope_camera.far = 9000.0
-	scope_camera.fov = 4.0
-	add_child(scope_camera)
 	var table := _place("map_table", Vector3(0, FLOOR_Y, -0.8))
 	table.scale = Vector3(1.6, 1.0, 2.1)
 	_add_station("map", Vector3(0, FLOOR_Y + 1.005, -0.8), 1.2, "Plotting table")
 	_control_surface("map", Vector3(0, FLOOR_Y + 1.005, -0.8), Vector2(2.24, 2.24 * 900.0 / 1240.0), Vector3(-PI * 0.5, 0, 0))
-	var radio := _place("radio", Vector3(0, FLOOR_Y, 3.60), PI)
-	radio.scale = Vector3.ONE * 1.4
+	radio_model = _place("radio", Vector3(0, FLOOR_Y, 3.60), PI)
+	radio_model.scale = Vector3.ONE * 1.15
 	_add_station("radio", Vector3(0, FLOOR_Y + 1.19, 2.81), 1.3, "Radio rack")
-	_control_surface("radio", Vector3(0, FLOOR_Y + 1.19, 2.81), Vector2(2.6, 2.6 * 680.0 / 1120.0), Vector3(0, PI, 0))
-	_signal_needle = radio.find_child("SignalNeedle", true, false) as Node3D
-	_signal_lens = radio.find_child("SignalLens", true, false) as MeshInstance3D
-	if _signal_lens != null:
-		_lamp_material = (_signal_lens.get_active_material(0) as StandardMaterial3D).duplicate()
-		_lamp_material.emission_enabled = true
-		_signal_lens.material_override = _lamp_material
-	_clipped_card = radio.find_child("ClippedStrikeCard", true, false) as Node3D
-	if _clipped_card != null:
-		_clipped_card_label = _paper(_clipped_card.find_child("CardTextAnchor", true, false), 20, 0.00042, 700)
-	for index in 5:
-		var anchor := radio.find_child("RadioSet%dDisplay" % (index + 1), true, false) as Node3D
-		if anchor != null:
-			var display := _paper(anchor, 21, 0.00078, 500)
-			display.modulate = Color(0.82, 0.63, 0.27)
-			display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			display.shaded = false
-			_radio_displays.append(display)
 	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
 	orders.scale = Vector3.ONE * 1.35
 	_orders_anchor = orders.find_child("PaperTextAnchor", true, false) as Node3D
@@ -138,7 +103,7 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. DRAG BIG COG OR SCROLL TO TUNE\n   CLICK COARSE / FINE SWITCH\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. ENTER GRID / KEY HANDSET / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
+	instructions.text = "1. RECORD READINGS / WRITE NOTES AS NEEDED\n2. MAP: CLICK TWO POINTS TO MEASURE\n3. OPTIONAL: PRINT, TAKE AND PIN A DATA CARD\n4. RADIO: TYPE COG / MODE / POWER LEVER\n5. TURN THE COARSE TUNING HANDWHEEL\n   TRIM WITH THE SEPARATE FINE HANDWHEEL\n6. THE TUNED AIR NET SELECTS THE AIRCRAFT\n7. ENTER GRID / KEY HANDSET / CHECK READBACK\n8. WAIT FOR RUN-IN / CLEAR OR ABORT"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_label = _paper(clock.find_child("ClockTextAnchor", true, false), 50, 0.00155, 500)
 	_clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -176,22 +141,9 @@ func _process(delta: float) -> void:
 		_wind_needle.rotation.z = -deg_to_rad(Game.wind_from + sin(Time.get_ticks_msec() * 0.001) * 3.0)
 	if _speed_needle != null:
 		_speed_needle.rotation.z = deg_to_rad(115.0 - minf(Game.wind_speed, 20.0) * 11.5)
-	var strength: float = Game.radio.signal_strength()
-	if _signal_needle != null:
-		_signal_needle.rotation.z = deg_to_rad(110.0 - strength * 220.0)
-	if _lamp_material != null:
-		var color := Color(0.08, 0.055, 0.025)
-		if Game.radio.generator_on:
-			color = Color(0.85, 0.25, 0.055).lerp(Color(0.22, 0.73, 0.20), strength)
-		_lamp_material.albedo_color = color
-		_lamp_material.emission = color
 	var seconds := int(ceil(Game.time_left))
 	_clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 	_update_paper()
-	var set_ids := ["VHF", "UHF", "FM1", "FM2", "HF"]
-	for index in _radio_displays.size():
-		var set_state: Dictionary = Game.radio.sets[set_ids[index]]
-		_radio_displays[index].text = "%07.3f  %s" % [float(set_state.frequency), str(set_state.mode)] if Game.radio.generator_on and bool(set_state.power) else "-- OFF --"
 
 
 func _update_paper() -> void:
@@ -240,8 +192,6 @@ func _update_paper() -> void:
 	var printed: Dictionary = Game.printed_card
 	if _printed_card != null:
 		_printed_card.visible = not printed.is_empty() and Game.card_mount == "printer"
-	if _clipped_card != null:
-		_clipped_card.visible = Game.card_inserted and not printed.is_empty()
 	var card_text := "DATA CARD / NOT PRINTED"
 	if not printed.is_empty():
 		var snapshot: PackedStringArray = ["DATA CARD %03d" % int(printed.get("serial", 0)),
@@ -257,8 +207,6 @@ func _update_paper() -> void:
 		card_text = "\n".join(snapshot)
 	if _printed_card_label != null:
 		_printed_card_label.text = card_text
-	if _clipped_card_label != null:
-		_clipped_card_label.text = card_text
 
 
 func _wrap_ink(text: String, columns: int) -> PackedStringArray:

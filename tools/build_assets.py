@@ -494,58 +494,252 @@ def knob(parent, name, at, radius=0.065):
     return root
 
 
+def readout_pod(parent, name, at, width=0.45, height=0.09):
+    x, y, z = at
+    box(parent, "Bolted counting-drum housing", (width + 0.085, height + 0.065, 0.10), (x, y, z - 0.055), OLIVE, 0.020)
+    box(parent, "Deep black counting-drum recess", (width, height, 0.016), (x, y, z - 0.003), BAKELITE, 0.008)
+    for side in (-1, 1):
+        rod(parent, "Counting-drum end bearing", (x + side * width * 0.47, y - height * 0.24, z - 0.018), (x + side * width * 0.47, y + height * 0.24, z - 0.018), height * 0.20, BRASS, 16)
+    bolts(parent, (x, y, 0), width + 0.046, height + 0.027, z + 0.001, 0.009)
+    group(name, parent, (x, y, z + 0.014))
+
+
+def cast_control_wheel(parent, name, at, radius=0.15, palette=RED, readout=None):
+    x, y, z = at
+    # A fixed pillow-block bearing and shaft stand proud of the case.
+    box(parent, "Cast pillow-block foot", (radius * 1.55, radius * 1.5, 0.09), (x, y, z - 0.17), OLIVE, 0.022)
+    bolts(parent, (x, y, 0), radius * 1.25, radius * 1.20, z - 0.115, 0.009)
+    rod(parent, "Machined worm-drive housing", (x, y, z - 0.15), (x, y, z - 0.05), radius * 0.48, IRON, 32)
+    torus(parent, "Bearing oil-seal rim", (x, y, z - 0.048), radius * 0.39, radius * 0.045, BRASS)
+    wheel = group(name, parent, at, True)
+    rod(wheel, "Long polished control shaft", (0, 0, -0.15), (0, 0, 0.028), radius * 0.17, STEEL, 24)
+    # Edited five-sided cast rim profile: painted crown and worn bevels.
+    profile = [(radius * 0.86, -0.012), (radius * 0.97, -0.023), (radius * 1.045, -0.008), (radius * 1.045, 0.013), (radius * 0.91, 0.029)]
+    vertices = [(math.cos(i * math.tau / 64) * r, math.sin(i * math.tau / 64) * r, depth) for i in range(64) for r, depth in profile]
+    faces = [(i * 5 + k, ((i + 1) % 64) * 5 + k, ((i + 1) % 64) * 5 + (k + 1) % 5, i * 5 + (k + 1) % 5) for i in range(64) for k in range(5)]
+    mesh(wheel, "Edited cast handwheel rim", vertices, faces, palette, 0.002)
+    # Three broad curved spokes, with an actual extruded web and radiused edges.
+    for i in range(3):
+        angle = i * math.tau / 3
+        outline = [(radius * 0.17, -radius * 0.10), (radius * 0.53, -radius * 0.02), (radius * 0.91, radius * 0.13), (radius * 0.89, radius * 0.26), (radius * 0.49, radius * 0.14), (radius * 0.17, radius * 0.11)]
+        outline = [(math.cos(angle) * u - math.sin(angle) * v, math.sin(angle) * u + math.cos(angle) * v) for u, v in outline]
+        vertices = [(u, v, depth) for depth in (-0.014, 0.014) for u, v in outline]
+        faces = [tuple(range(5, -1, -1)), tuple(range(6, 12))] + [(j, (j + 1) % 6, (j + 1) % 6 + 6, j + 6) for j in range(6)]
+        mesh(wheel, "Curved cast handwheel spoke", vertices, faces, IRON, 0.004)
+    rod(wheel, "Bakelite hub cap", (0, 0, 0.010), (0, 0, 0.043), radius * 0.24, BAKELITE, 32)
+    for i in range(3):
+        angle = i * math.tau / 3
+        rod(wheel, "Hub fastening bolt", (math.cos(angle) * radius * 0.32, math.sin(angle) * radius * 0.32, 0.014), (math.cos(angle) * radius * 0.32, math.sin(angle) * radius * 0.32, 0.029), 0.007, STEEL, 6)
+    # Offset crank is visibly separate from the rim, like a machine-tool wheel.
+    crank = (-radius * 0.68, radius * 0.58)
+    rod(wheel, "Offset rotating crank spindle", (*crank, 0.006), (*crank, 0.105), radius * 0.085, STEEL, 20)
+    rod(wheel, "Contoured bakelite crank grip", (*crank, 0.060), (*crank, 0.145), radius * 0.135, BAKELITE, 24, radius * 0.10)
+    ball(wheel, "Red crank grip end", (*crank, 0.145), (radius * 0.14, radius * 0.14, radius * 0.09), palette, 20)
+    # The hit marker sits on the wheel face, not on a decorative casing.
+    group(name + "Hit", wheel, (0, 0, 0.055))
+    if readout is not None:
+        readout_pod(parent, name + "Readout", readout, radius * 2.05, 0.066)
+    return wheel
+
+
+def control_lever(parent, name, at, title, palette=RED, readout=None):
+    x, y, z = at
+    box(parent, "Lever quadrant mounting flange", (0.15, 0.20, 0.075), (x, y, z - 0.10), IRON, 0.018)
+    bolts(parent, (x, y, 0), 0.12, 0.16, z - 0.055, 0.007)
+    rod(parent, "Lever hinge axle", (x - 0.065, y, z), (x + 0.065, y, z), 0.025, BRASS, 24)
+    lever = group(name, parent, at, True)
+    rod(lever, "Forged control lever", (0, 0, 0), (0, 0.14, 0.10), 0.016, STEEL, 20)
+    rod(lever, "Insulated lever grip", (0, 0.115, 0.083), (0, 0.185, 0.13), 0.031, palette, 24)
+    group(name + "Hit", lever, (0, 0.155, 0.13))
+    plaque(parent, title, (x, y - 0.13, z - 0.035), 0.27, 0.045)
+    if readout is not None:
+        readout_pod(parent, name + "Readout", readout, 0.29, 0.062)
+    return lever
+
+
+def control_button(parent, name, at, title, palette=CREAM, radius=0.045):
+    x, y, z = at
+    rod(parent, "Button threaded bezel", (x, y, z - 0.038), (x, y, z + 0.006), radius * 1.25, BRASS, 32)
+    button = group(name, parent, at, True)
+    rod(button, "Spring-loaded push-button", (0, 0, 0), (0, 0, 0.038), radius, palette, 32, radius * 0.88)
+    group(name + "Hit", button, (0, 0, 0.045))
+    plaque(parent, title, (x, y - radius - 0.055, z - 0.015), 0.23, 0.045)
+    group(name + "Readout", parent, (x, y + radius + 0.065, z + 0.02))
+    return button
+
+
 def build_radio():
-    root = group("FieldTransmitter")
-    box(root, "Radiused cast steel transmitter case", (2.18, 1.33, 0.61), (0, 0.85, 0), OLIVE, 0.055)
-    box(root, "Recessed front service panel", (2.03, 1.13, 0.045), (0, 0.87, 0.324), IRON, 0.025)
-    box(root, "Enamel instrument faceplate", (1.95, 1.07, 0.035), (0, 0.87, 0.355), OLIVE, 0.012)
-    for x in (-0.85, 0.85):
-        box(root, "Isolated mounting foot", (0.19, 0.22, 0.48), (x, 0.12, 0), IRON, 0.025)
-        rod(root, "Reinforced carrying handle", (x, 1.48, -0.14), (x, 1.48, 0.13), 0.025, IRON)
-    for x in (-0.99, 0.99):
-        for y in (0.37, 0.87, 1.37):
-            bolts(root, (x, y, 0), 0.015, 0.015, 0.384, 0.008)
-    plaque(root, "TOWER NINE / FIELD TRANSMITTER", (0.13, 1.31, 0.391), 1.39, 0.09)
-    gauge(root, "Signal", (-0.48, 1.02, 0.409), 0.18, 0, "SignalNeedle")
-    # Five independently labelled receiver/transmitter modules, with a shared
-    # handset and tuning controller. Readout anchors receive live Godot text.
-    for index, title in enumerate(("VHF / AM", "UHF / AM", "FM 1", "FM 2", "HF / AM USB LSB")):
-        y = 1.15 - index * 0.185
-        box(root, "Cast radio module " + title, (1.02, 0.163, 0.045), (0.41, y, 0.401), IRON, 0.012)
-        box(root, "Receiver module window", (0.68, 0.108, 0.018), (0.30, y, 0.433), BAKELITE, 0.006)
-        label(root, title, (0.28, y + 0.038, 0.447), 0.023, CREAM)
-        group("RadioSet%dDisplay" % (index + 1), root, (0.28, y - 0.022, 0.451))
-        knob(root, "RadioSet%dKnob" % (index + 1), (0.81, y, 0.429), 0.048)
-        bolts(root, (0.41, y, 0), 0.96, 0.12, 0.441, 0.005)
-    handwheel(root, "MainTuningWheel", (-0.44, 0.61, 0.43), 0.15, BAKELITE)
-    plaque(root, "TUNING / Mc/s", (-0.44, 0.405, 0.409), 0.47, 0.055)
-    card_socket = group("CardSocket", root, (-0.40, 0.255, 0.455))
-    box(card_socket, "Strike card mounting board", (0.38, 0.20, 0.012), (0, 0, 0), WOOD, 0.009)
-    clipped = group("ClippedStrikeCard", card_socket, (0, 0, 0.010), True)
-    box(clipped, "Clipped paper strike card", (0.34, 0.16, 0.002), (0, 0, 0), PAPER, 0.001)
-    group("CardTextAnchor", clipped, (0, 0.070, 0.004))
-    box(card_socket, "Spring card clip", (0.07, 0.025, 0.016), (0, 0.095, 0.022), BRASS, 0.004)
-    for x in (-1.064, 1.064):
-        for i in range(12):
-            box(root, "Louvered ventilation channel", (0.009, 0.024, 0.31), (x, 0.59 + i * 0.051, 0), IRON, 0.003)
-    # Mounted handset with a shaped handle and a genuinely coiled cable.
-    tube(root, "Curved handset", [(-0.84, 1.14, 0.48), (-0.90, 1.04, 0.50), (-0.91, 0.80, 0.50), (-0.87, 0.68, 0.48)], 0.045, BAKELITE)
-    for y in (1.17, 0.66):
-        ball(root, "Handset earpiece", (-0.85, y, 0.49), (0.085, 0.066, 0.055), BAKELITE)
-        torus(root, "Handset ear cushion", (-0.85, y, 0.535), 0.056, 0.009, RUBBER)
-    points = [(-0.85 + math.sin(i * 0.55) * 0.017, 0.60 - i * 0.004, 0.47 + math.cos(i * 0.55) * 0.017) for i in range(95)]
-    points += [(-0.80, 0.17, 0.38), (-0.64, 0.20, 0.35)]
-    tube(root, "Spiral handset cord", points, 0.006, RUBBER)
-    rod(root, "Generator toggle stem", (0.80, 0.26, 0.41), (0.80, 0.31, 0.47), 0.012, STEEL)
-    ball(root, "Red generator switch cap", (0.80, 0.32, 0.48), (0.023, 0.023, 0.032), RED)
-    plaque(root, "GENERATOR", (0.72, 0.19, 0.409), 0.38, 0.05)
-    lamp = ball(root, "SignalLens", (-0.42, 1.24, 0.426), (0.035, 0.035, 0.02), CREAM)
+    root = group("MechanicalFieldTransmitter")
+    box(root, "Heavy radiused cast transmitter cabinet", (2.65, 1.98, 0.70), (0, 1.13, 0), OLIVE, 0.060)
+    box(root, "Recessed machine-tool face casting", (2.49, 1.83, 0.065), (0, 1.14, 0.37), IRON, 0.030)
+    # Discrete bolted castings divide the mechanism, not a flat screen surface.
+    for x, width in ((-0.96, 0.62), (-0.12, 1.02), (0.88, 0.73)):
+        box(root, "Individually cast service module", (width, 1.68, 0.075), (x, 1.15, 0.407), OLIVE, 0.032)
+        bolts(root, (x, 1.15, 0), width - 0.075, 1.57, 0.455, 0.012)
+    for x in (-1.05, 1.05):
+        box(root, "Isolated transmitter mounting foot", (0.21, 0.22, 0.53), (x, 0.12, 0), IRON, 0.025)
+        tube(root, "Heavy lifting handle", [(x - 0.09, 2.13, -0.14), (x - 0.09, 2.21, -0.14), (x + 0.09, 2.21, -0.14), (x + 0.09, 2.13, -0.14)], 0.023, IRON)
+    for x in (-1.335, 1.335):
+        for y in range(18):
+            box(root, "Recessed louvered case ventilation", (0.012, 0.026, 0.34), (x, 0.46 + y * 0.070, 0), IRON, 0.004)
+    plaque(root, "TOWER NINE / FIELD TRANSMITTER No.09", (-0.10, 0.99, 0.473), 1.05, 0.057)
+    readout_pod(root, "ContactReadoutAnchor", (-0.76, 1.96, 0.50), 0.75, 0.20)
+    readout_pod(root, "StatusReadoutAnchor", (0.38, 1.98, 0.50), 0.90, 0.12)
+    readout_pod(root, "TypeWheelReadout", (-0.90, 1.73, 0.50), 0.37, 0.085)
+    readout_pod(root, "FrequencyReadoutAnchor", (-0.12, 1.73, 0.50), 0.65, 0.09)
+    group("CoarseTuneWheelReadout", root, (-0.12, 1.73, 0.514))
+    cast_control_wheel(root, "TypeWheel", (-0.90, 1.38, 0.55), 0.16, RED)
+    cast_control_wheel(root, "CoarseTuneWheel", (-0.20, 1.32, 0.58), 0.23, RED)
+    cast_control_wheel(root, "FineTuneWheel", (0.40, 1.27, 0.58), 0.115, BAKELITE, (0.40, 1.52, 0.50))
+    plaque(root, "COARSE / Mc/s", (-0.20, 1.05, 0.47), 0.44, 0.046)
+    plaque(root, "FINE", (0.40, 1.10, 0.47), 0.25, 0.046)
+    gauge(root, "Signal", (0.85, 1.49, 0.485), 0.14, 0, "SignalNeedle")
+    group("SignalNeedleReadout", root, (0.85, 1.69, 0.50))
+    cast_control_wheel(root, "ModeWheel", (0.94, 1.05, 0.53), 0.098, IRON, (0.94, 1.24, 0.50))
+    cast_control_wheel(root, "VolumeWheel", (0.66, 1.05, 0.53), 0.078, BAKELITE, (0.66, 1.23, 0.50))
+    control_lever(root, "GeneratorLever", (-0.97, 0.81, 0.54), "GENERATOR", RED, (-0.97, 1.11, 0.50))
+    control_lever(root, "SetPowerLever", (1.13, 1.81, 0.54), "SET POWER", RED, (1.08, 2.04, 0.50))
+    control_lever(root, "SquelchLever", (0.69, 0.70, 0.54), "SQUELCH", BAKELITE)
+    group("SquelchLeverReadout", root, (0.69, 0.92, 0.51))
+    cast_control_wheel(root, "HeadingCoarseWheel", (-0.43, 0.64, 0.56), 0.14, RED)
+    cast_control_wheel(root, "HeadingFineWheel", (-0.07, 0.64, 0.56), 0.085, BAKELITE)
+    readout_pod(root, "HeadingReadoutAnchor", (-0.23, 0.91, 0.50), 0.56, 0.08)
+    group("HeadingCoarseWheelReadout", root, (-0.23, 0.91, 0.514))
+    group("HeadingFineWheelReadout", root, (-0.07, 0.80, 0.51))
+    plaque(root, "HEADING / COARSE", (-0.43, 0.45, 0.47), 0.40, 0.043)
+    plaque(root, "FINE", (-0.07, 0.50, 0.47), 0.21, 0.039)
+    control_lever(root, "MarkLever", (0.34, 0.64, 0.54), "SMOKE MARK", RED, (0.34, 0.91, 0.50))
+    control_button(root, "ConfirmButton", (1.10, 0.67, 0.54), "CONFIRM", OLIVE, 0.056)
+    control_button(root, "RepeatButton", (0.88, 0.53, 0.54), "REPEAT", CREAM, 0.046)
+    control_lever(root, "ClearLever", (1.08, 0.24, 0.56), "CLEAR HOT", RED, (1.08, 0.49, 0.51))
+    control_lever(root, "AbortLever", (-1.06, 0.23, 0.56), "ABORT", RED)
+    group("AbortLeverReadout", root, (-1.06, 0.46, 0.51))
+    # Six independent thumbwheels with their own mechanical counter windows.
+    for i, x in enumerate((-0.75, -0.48, -0.21, 0.16, 0.43, 0.70)):
+        name = "GridDigitWheel%d" % (i + 1)
+        cast_control_wheel(root, name, (x, 0.23, 0.55), 0.055, BAKELITE)
+        readout_pod(root, name + "Readout", (x, 0.395, 0.50), 0.12, 0.075)
+    group("GridReadoutAnchor", root, (0, 0.52, 0.51))
+    plaque(root, "EASTING       NORTHING", (-0.02, 0.105, 0.47), 1.70, 0.041)
+    # Handset is an independent shaped prop with a fully coiled cable.
+    handset = group("Handset", root, (-1.20, 1.29, 0.57), True)
+    tube(handset, "Curved bakelite handset", [(0, 0.22, 0.02), (-0.035, 0.13, 0.035), (-0.035, -0.14, 0.035), (0, -0.22, 0.02)], 0.032, BAKELITE)
+    for y in (-0.24, 0.24):
+        ball(handset, "Handset receiver shell", (0, y, 0.02), (0.065, 0.053, 0.050), BAKELITE, 24)
+        torus(handset, "Soft receiver cushion", (0, y, 0.065), 0.045, 0.008, RUBBER)
+    group("HandsetHit", handset, (0, 0, 0.08))
+    group("HandsetReadout", root, (-1.20, 1.65, 0.51))
+    cable = [(-1.20 + math.sin(i * 0.55) * 0.015, 1.02 - i * 0.003, 0.60 + math.cos(i * 0.55) * 0.015) for i in range(100)]
+    cable += [(-1.15, 0.68, 0.50), (-1.04, 0.67, 0.47)]
+    tube(root, "Spiral armoured handset cord", cable, 0.0055, RUBBER)
+    socket = group("CardSocket", root, (-1.04, 0.50, 0.49))
+    box(socket, "Optional reference card backboard", (0.34, 0.20, 0.014), (0, 0, 0), WOOD, 0.009)
+    card = group("ClippedStrikeCard", socket, (0, 0, 0.015), True)
+    box(card, "Pinned paper data card", (0.31, 0.17, 0.002), (0, 0, 0), PAPER, 0.001)
+    group("ReferenceCardTextAnchor", card, (0, 0.075, 0.004))
+    group("CardTextAnchor", card, (0, 0.075, 0.004))
+    control_button(root, "CardClip", (-1.04, 0.66, 0.54), "PIN / TAKE", BRASS, 0.030)
+    lamp = ball(root, "SignalLens", (-0.23, 1.98, 0.52), (0.018, 0.018, 0.015), CREAM)
     lamp.data.materials.clear()
     lamp.data.materials.append(GLOW)
     del lamp["atlas_palette"]
     lamp["dynamic_part"] = True
-    rod(root, "Antenna base", (0.90, 1.49, -0.12), (0.90, 1.59, -0.12), 0.045, BRASS)
-    rod(root, "Insulated antenna lead", (0.90, 1.59, -0.12), (0.90, 2.17, -0.12), 0.012, RUBBER)
+    tube(root, "External screened tuning conduit", [(0.18, 1.75, 0.26), (0.18, 1.85, 0.24), (0.72, 1.85, 0.24), (0.72, 1.49, 0.24)], 0.019, BRASS)
+    rod(root, "Antenna insulator", (1.15, 2.13, -0.13), (1.15, 2.29, -0.13), 0.032, BAKELITE)
+    return root
+
+
+def build_portable_rangefinder():
+    root = group("PortableCoincidenceRangefinder")
+    box(root, "Radiused optical bridge housing", (0.60, 0.18, 0.24), (0, 0.015, 0), OLIVE, 0.045)
+    box(root, "Rear measuring-control casting", (0.28, 0.15, 0.24), (0, -0.085, 0.11), OLIVE, 0.018)
+    for side in (-1, 1):
+        x = side * 0.27
+        rod(root, "Objective optical barrel", (x, 0.015, -0.18), (x, 0.015, 0.08), 0.083, OLIVE, 40)
+        for z in (-0.19, -0.12, 0.065):
+            torus(root, "Machined objective collar", (x, 0.015, z), 0.084, 0.008, BRASS)
+        rod(root, "Recessed blue objective glass", (x, 0.015, -0.193), (x, 0.015, -0.196), 0.070, BLUE, 40)
+        torus(root, "Deep objective sunshade", (x, 0.015, -0.207), 0.076, 0.013, IRON)
+    eyepiece = group("Eyepiece", root, (0, -0.012, 0.16))
+    for x in (-0.048, 0.048):
+        rod(eyepiece, "Binocular eyepiece tube", (x, 0, 0), (x, 0, 0.095), 0.033, BAKELITE, 32)
+        torus(eyepiece, "Soft optical eyecup", (x, 0, 0.095), 0.034, 0.008, RUBBER)
+        rod(eyepiece, "Eyepiece exit pupil glass", (x, 0, 0.09), (x, 0, 0.092), 0.024, BLUE, 32)
+    group("EyepieceHit", eyepiece, (0, 0, 0.105))
+    handle = group("CarryHandle", root, (0, 0.13, 0))
+    tube(handle, "Arched leather carrying handle", [(-0.17, 0, 0), (-0.17, 0.065, 0), (-0.10, 0.09, 0), (0.10, 0.09, 0), (0.17, 0.065, 0), (0.17, 0, 0)], 0.016, LEATHER)
+    for x in (-0.17, 0.17):
+        box(handle, "Handle hinge foot", (0.05, 0.025, 0.05), (x, -0.004, 0), STEEL, 0.004)
+    group("CarryHandleHit", handle, (0, 0.09, 0))
+    cast_control_wheel(root, "RangeCoarseWheel", (-0.21, -0.008, 0.215), 0.066, RED)
+    cast_control_wheel(root, "RangeFineWheel", (0.21, -0.008, 0.215), 0.042, BAKELITE)
+    readout_pod(root, "RangeReadout", (0, 0.118, 0.202), 0.25, 0.052)
+    group("RangeReadoutAnchor", root, (0, 0.118, 0.216))
+    group("RangeCoarseWheelReadout", root, (-0.21, 0.095, 0.24))
+    group("RangeFineWheelReadout", root, (0.21, 0.095, 0.24))
+    control_button(root, "MeasureButton", (0, -0.058, 0.226), "NOTE", CREAM, 0.022)
+    box(root, "Quick-release tripod dovetail", (0.16, 0.035, 0.16), (0, -0.108, -0.015), IRON, 0.007)
+    group("TripodMount", root, (0, -0.125, -0.015))
+    brand = group("ForwardMakerPlate", root, (0, 0.03, -0.132))
+    brand.rotation_euler.z = math.pi
+    plaque(brand, "COINCIDENCE / Mk.IV", (0, 0, 0), 0.28, 0.04)
+    return root
+
+
+def build_rangefinder_tripod():
+    root = group("DeployableOpticalTripod")
+    for i in range(3):
+        a = i * math.tau / 3 + math.pi / 6
+        foot = (math.cos(a) * 0.48, 0.03, math.sin(a) * 0.48)
+        knee = (math.cos(a) * 0.18, 0.88, math.sin(a) * 0.18)
+        rod(root, "Telescoping lower tripod leg", foot, knee, 0.023, BRASS, 20)
+        rod(root, "Cast upper tripod leg", knee, (0, 1.15, 0), 0.037, OLIVE, 24)
+        rod(root, "Tripod spreader brace", (0, 0.53, 0), (foot[0] * 0.72, 0.39, foot[2] * 0.72), 0.012, IRON, 12)
+        ball(root, "Anti-slip tripod foot", foot, (0.065, 0.027, 0.065), RUBBER, 20)
+        rod(root, "Leg clamp wing screw", (knee[0] - 0.04, knee[1], knee[2]), (knee[0] + 0.04, knee[1], knee[2]), 0.014, STEEL, 16)
+    rod(root, "Oil-sealed traverse pedestal", (0, 1.06, 0), (0, 1.21, 0), 0.10, IRON, 40)
+    torus(root, "Graduated pan bearing", (0, 1.19, 0), 0.115, 0.017, BRASS, "y")
+    pan = group("PanPivot", root, (0, 1.20, 0), True)
+    box(pan, "Worm-drive traverse saddle", (0.52, 0.16, 0.35), (0, -0.01, 0), OLIVE, 0.028)
+    for x in (-0.18, 0.18):
+        box(pan, "Elevation trunnion cheek", (0.05, 0.21, 0.20), (x, 0.10, 0), IRON, 0.014)
+        rod(pan, "Elevation trunnion bearing", (x - 0.027, 0.15, 0), (x + 0.027, 0.15, 0), 0.055, BRASS, 28)
+    elevation = group("ElevationPivot", pan, (0, 0.15, 0), True)
+    box(elevation, "Optics mounting cradle", (0.28, 0.035, 0.22), (0, -0.11, 0), OLIVE, 0.008)
+    group("RangefinderMount", elevation, (0, 0, 0))
+    cast_control_wheel(pan, "PanCoarseWheel", (-0.25, -0.13, 0.23), 0.095, RED, (-0.25, 0.045, 0.255))
+    cast_control_wheel(pan, "PanFineWheel", (-0.10, -0.28, 0.25), 0.052, BAKELITE, (-0.10, -0.16, 0.28))
+    cast_control_wheel(pan, "ElevationCoarseWheel", (0.25, -0.13, 0.23), 0.095, RED, (0.25, 0.045, 0.255))
+    cast_control_wheel(pan, "ElevationFineWheel", (0.10, -0.28, 0.25), 0.052, BAKELITE, (0.10, -0.16, 0.28))
+    plaque(pan, "PAN", (-0.25, 0.13, 0.20), 0.18, 0.035)
+    plaque(pan, "ELEVATION", (0.25, 0.13, 0.20), 0.24, 0.035)
+    group("PickupHandle", root, (0, 1.05, -0.13))
+    group("PickupHandleHit", root, (0, 1.05, -0.13))
+    return root
+
+
+def build_binoculars():
+    root = group("FieldPrismaticBinoculars")
+    for side in (-1, 1):
+        x = side * 0.068
+        rod(root, "Tapered binocular objective body", (x, -0.005, -0.16), (x, 0.005, 0.08), 0.054, BAKELITE, 36, 0.037)
+        box(root, "Prism shoulder casing", (0.092, 0.09, 0.12), (x, 0.015, -0.006), OLIVE, 0.025)
+        torus(root, "Objective brass lens rim", (x, -0.005, -0.165), 0.049, 0.005, BRASS)
+        rod(root, "Deep binocular objective glass", (x, -0.005, -0.166), (x, -0.005, -0.168), 0.043, BLUE, 36)
+        for i in range(12):
+            a = i * math.tau / 12
+            rod(root, "Objective grip fluting", (x + math.cos(a) * 0.053, -0.005 + math.sin(a) * 0.053, -0.13), (x + math.cos(a) * 0.050, -0.005 + math.sin(a) * 0.050, -0.10), 0.002, IRON, 6)
+    rod(root, "Articulated binocular bridge", (-0.065, 0.035, 0.025), (0.065, 0.035, 0.025), 0.013, BRASS, 24)
+    knob(root, "BinocularFocusWheel", (0, 0.048, 0.036), 0.023)
+    eyepiece = group("Eyepiece", root, (0, 0.005, 0.10))
+    for x in (-0.068, 0.068):
+        rod(eyepiece, "Adjustable ocular tube", (x, 0, -0.01), (x, 0, 0.047), 0.031, BAKELITE, 28)
+        torus(eyepiece, "Soft binocular eyecup", (x, 0, 0.050), 0.031, 0.006, RUBBER)
+    group("EyepieceHit", eyepiece, (0, 0, 0.055))
+    handle = group("CarryHandle", root, (0, 0.06, -0.01))
+    tube(handle, "Stitched binocular neck strap", [(-0.115, -0.03, 0), (-0.14, 0.05, 0.01), (-0.08, 0.10, 0.02), (0.08, 0.10, 0.02), (0.14, 0.05, 0.01), (0.115, -0.03, 0)], 0.008, LEATHER)
+    group("CarryHandleHit", handle, (0, 0.10, 0.02))
+    group("SimpleRangeReadout", root, (0, 0.08, 0.10))
     return root
 
 
@@ -770,25 +964,6 @@ def build_board():
     box(root, "Painted instruction field", (1.32, 0.70, 0.008), (0, 0, 0.028), PAPER, 0.003)
     group("InstructionTextAnchor", root, (0, 0.32, 0.036))
     bolts(root, (0, 0, 0), 1.32, 0.68, 0.038, 0.009)
-    return root
-
-
-def build_scope_console():
-    root = group("OpticalRangefinderBench")
-    # A physical, machined optical bench surrounds the live optical image.
-    for x in (-0.81, 0.81):
-        rod(root, "Optics bench cast support", (x, 0.12, -0.08), (x, 1.47, -0.08), 0.045, IRON, 16)
-        box(root, "Broad bolted bench foot", (0.24, 0.10, 0.52), (x, 0.05, -0.08), OLIVE, 0.025)
-        rod(root, "Bench height clamp", (x, 0.72, -0.10), (x, 0.83, -0.10), 0.068, BRASS, 24)
-    box(root, "Recessed optics backplate", (1.76, 1.08, 0.14), (0, 1.47, 0), IRON, 0.045)
-    box(root, "Dark optical display glass", (1.59, 0.92, 0.012), (0, 1.47, 0.078), BAKELITE, 0.018)
-    for x in (-0.84, 0.84):
-        box(root, "Machined optics frame side", (0.10, 1.03, 0.055), (x, 1.47, 0.083), OLIVE, 0.022)
-    for y in (0.965, 1.975):
-        box(root, "Optical bench frame crossrail", (1.77, 0.10, 0.055), (0, y, 0.083), OLIVE, 0.022)
-    bolts(root, (0, 1.47, 0), 1.67, 0.94, 0.116, 0.013)
-    plaque(root, "OPTICAL RANGEFINDER / FIELD VIEW", (0, 2.075, 0.085), 1.1, 0.08)
-    tube(root, "Armoured optical coupling", [(-0.84, 0.96, -0.07), (-0.94, 0.75, -0.17), (-0.60, 0.33, -0.36), (-0.34, 0.28, -0.42)], 0.022, RUBBER)
     return root
 
 
@@ -1297,10 +1472,11 @@ def main():
     make_textures()
     make_materials()
     builders = {
-        "radio": build_radio, "rangefinder": build_scope, "map_table": build_table,
+        "radio": build_radio, "map_table": build_table,
+        "portable_rangefinder": build_portable_rangefinder, "rangefinder_tripod": build_rangefinder_tripod, "binoculars": build_binoculars,
         "wall_teleprinter": build_printer, "card_printer": build_card_printer, "wind_instruments": build_wind,
         "compass": build_compass, "handboard": build_handboard, "smoke_projector": build_launcher,
-        "mission_clock": build_clock, "radio_procedure_board": build_board, "scope_console": build_scope_console,
+        "mission_clock": build_clock, "radio_procedure_board": build_board,
         "tower_room": build_room, "barn": build_barn, "church": build_church,
         "bridge": build_bridge, "water_tower": build_water_tower,
         "factory": build_factory, "farm": build_farm, "truck": build_truck,

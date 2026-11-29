@@ -8,6 +8,9 @@ var valley: Valley
 var hud: Hud
 var views: Dictionary = {}
 var surfaces: Dictionary = {}
+var mechanical_radio: MechanicalRadio
+var ranging: RangingTool
+var _drag_mechanism: Node
 var _last_result: Dictionary = {}
 var _notice := ""
 var _notice_time := 0.0
@@ -23,9 +26,6 @@ var _focus_id := ""
 var _saved_position := Vector3.ZERO
 var _saved_heading := 0.0
 var _saved_pitch := 0.0
-var _optic_compass: Node3D
-var _optic_card: Node3D
-var _optic_needle: Node3D
 
 
 func _ready() -> void:
@@ -36,7 +36,11 @@ func _ready() -> void:
 	add_child(tower)
 	player = Player.new()
 	add_child(player)
-	player.walked.connect(func() -> void: _focus_id = "")
+	player.walked.connect(func() -> void:
+		_focus_id = ""
+		if ranging != null and ranging.deployed and ranging.optics_active and ranging.equipped == "rangefinder":
+			ranging.lower_optics()
+	)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	for entry: Array in [["title", TitleView.new()], ["pause", PauseView.new()], ["debrief", DebriefView.new()]]:
@@ -44,31 +48,20 @@ func _ready() -> void:
 		layer.add_child(entry[1])
 		(entry[1] as StationView).action_requested.connect(_on_station_action)
 		(entry[1] as StationView).exit_requested.connect(func() -> void: set_mode("walk"))
-	var controls := {"map": MapView.new(), "radio": RadioView.new(), "scope": ScopeView.new()}
+	var controls := {"map": MapView.new()}
 	for definition: Dictionary in tower.get_control_surfaces():
 		var id := str(definition.id)
-		var pixels := Vector2i(1240, 900) if id == "map" else (Vector2i(1120, 680) if id == "radio" else Vector2i(1280, 720))
-		_add_surface(id, controls[id], definition.anchor, definition.size, pixels)
+		if id == "map": _add_surface(id, controls[id], definition.anchor, definition.size, Vector2i(1240, 900))
 	_add_surface("handboard", HandboardView.new(), player.handboard_surface_anchor, Vector2(0.216, 0.2904), Vector2i(900, 1210))
-	var optical: WorldSurface = surfaces.scope
-	optical.viewport.disable_3d = false
-	optical.viewport.world_3d = get_viewport().world_3d
-	var scope_camera := tower.scope_camera
-	var scope_transform := scope_camera.global_transform
-	scope_camera.reparent(optical.viewport, false)
-	scope_camera.transform = scope_transform
-	scope_camera.cull_mask = 1
-	scope_camera.make_current()
-	(views.scope as ScopeView).camera = scope_camera
-	(views.scope as ScopeView).opened()
-	_optic_compass = ImportedAssets.make("compass")
-	_optic_compass.name = "RangefinderCompass"
-	_optic_compass.position = Vector3(1.05, Tower.FLOOR_Y + 1.95, -3.0)
-	_optic_compass.rotation_degrees.x = 90
-	_optic_compass.scale = Vector3.ONE * 2.2
-	add_child(_optic_compass)
-	_optic_card = _optic_compass.find_child("CompassCard", true, false)
-	_optic_needle = _optic_compass.find_child("CompassNeedle", true, false)
+	mechanical_radio = MechanicalRadio.new()
+	add_child(mechanical_radio)
+	mechanical_radio.setup(tower.radio_model)
+	ranging = RangingTool.new()
+	add_child(ranging)
+	ranging.setup(player)
+	var optics := RangingOverlay.new()
+	optics.tool = ranging
+	layer.add_child(optics)
 	hud = Hud.new()
 	layer.add_child(hud)
 	hud.tool_requested.connect(_open_tool)
@@ -92,10 +85,7 @@ func _add_surface(id: String, view: StationView, anchor: Node3D, dimensions: Vec
 func _process(delta: float) -> void:
 	_notice_time = maxf(_notice_time - delta, 0.0)
 	player.text_entry_active = _text_entry_has_focus()
-	var optical_bearing := deg_to_rad((views.scope as ScopeView).bearing())
-	_optic_card.rotation.y = optical_bearing
-	_optic_needle.rotation.y = optical_bearing
-	hud.binoculars = mode == "walk" and player.binoculars
+	hud.binoculars = false
 	hud.show_crosshair = false
 	hud.show_tools = mode == "walk"
 	hud.card_in_hand = Game.card_carried
@@ -103,10 +93,18 @@ func _process(delta: float) -> void:
 	hud.interaction_hot = false
 	hud.prompt = ""
 	if mode == "walk":
+		if ranging.optics_active:
+			hud.prompt = ""
+			return
 		var pointer := get_viewport().get_mouse_position()
-		var hit := surface_at(pointer)
+		if not get_viewport().get_visible_rect().has_point(pointer):
+			hud.prompt = _notice if _notice_time > 0 else ""
+			Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+			return
+		var hit := interactable_at(pointer)
 		if not hit.is_empty():
 			hud.interaction_hot = true
+			hud.prompt = str(hit.get("prompt", ""))
 		else:
 			var station := _hovered_station(pointer)
 			if not station.is_empty():
@@ -144,6 +142,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_TAB: _open_tool("handboard")
 				KEY_M: _open_tool("map")
 				KEY_R: focus_station("radio")
+				KEY_B: _open_tool("binoculars")
+				KEY_F: _open_tool("rangefinder")
+				KEY_V: _open_tool("optics")
+				KEY_P: _open_tool("deploy")
 		"pause":
 			if key == KEY_ESCAPE: set_mode("walk")
 			elif key == KEY_R: start_mission(Game.mission_index)
@@ -153,6 +155,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _route_pointer(event: InputEventMouse) -> void:
+	if ranging.optics_active:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+			_right_look = event.pressed
+		elif event is InputEventMouseMotion and _right_look:
+			ranging.aim_mouse(event)
+		else:
+			ranging.optical_input(event)
+		get_viewport().set_input_as_handled()
+		return
 	if _right_pending != null and event is InputEventMouseMotion:
 		_right_travel += event.relative.length()
 		if _right_travel > 5.0:
@@ -193,6 +204,32 @@ func _route_pointer(event: InputEventMouse) -> void:
 	if event is InputEventMouseMotion and _right_look:
 		player.handle_mouse(event)
 		return
+	var mechanism_hit: Dictionary = {}
+	var mechanism: Node
+	if _drag_mechanism != null:
+		mechanism = _drag_mechanism
+		mechanism_hit = mechanism.hit_test(player.camera, event.position, true)
+	else:
+		mechanism_hit = mechanism_at(event.position)
+		mechanism = mechanism_hit.get("mechanism")
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _drag_mechanism == null and _drag_surface == null:
+		var foreground := _hovered_station(event.position)
+		var paper := surface_at(event.position)
+		var nearer_than_hardware := mechanism_hit.is_empty() or player.camera.global_position.distance_to(foreground.get("pos", Vector3.INF)) < float(mechanism_hit.distance)
+		var nearer_than_paper := paper.is_empty() or player.camera.global_position.distance_to(foreground.get("pos", Vector3.INF)) < float(paper.distance)
+		if not foreground.is_empty() and nearer_than_hardware and nearer_than_paper:
+			_release_text_focus()
+			_use_station(foreground)
+			get_viewport().set_input_as_handled()
+			return
+	if mechanism != null:
+		var paper_hit := surface_at(event.position)
+		if _drag_mechanism != null or paper_hit.is_empty() or float(mechanism_hit.distance) < float(paper_hit.distance):
+			mechanism.handle_pointer(event, mechanism_hit)
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+				_drag_mechanism = mechanism if event.pressed and mechanism.is_dragging() else null
+			get_viewport().set_input_as_handled()
+			return
 	var hit: Dictionary = {}
 	if _drag_surface != null:
 		hit = _drag_surface.hit_test(player.camera, event.position, true)
@@ -227,12 +264,32 @@ func _route_pointer(event: InputEventMouse) -> void:
 
 func surface_at(pointer: Vector2) -> Dictionary:
 	var best: Dictionary = {}
+	var obstruction := ranging.occlusion_distance(player.camera, pointer) if ranging != null else INF
 	for surface: WorldSurface in surfaces.values():
 		var hit := surface.hit_test(player.camera, pointer)
+		if not hit.is_empty() and obstruction + 0.03 < float(hit.distance): continue
 		if not hit.is_empty() and (best.is_empty() or float(hit.distance) < float(best.distance)):
 			best = hit
 			best["surface"] = surface
 	return best
+
+
+func mechanism_at(pointer: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var obstruction := ranging.occlusion_distance(player.camera, pointer)
+	for mechanism: Node in [mechanical_radio, ranging]:
+		var hit: Dictionary = mechanism.hit_test(player.camera, pointer)
+		if mechanism != ranging and not hit.is_empty() and obstruction + 0.03 < float(hit.distance): continue
+		if not hit.is_empty() and (best.is_empty() or float(hit.distance) < float(best.distance)):
+			best = hit
+			best["mechanism"] = mechanism
+	return best
+
+
+func interactable_at(pointer: Vector2) -> Dictionary:
+	var paper := surface_at(pointer)
+	var hardware := mechanism_at(pointer)
+	return hardware if not hardware.is_empty() and (paper.is_empty() or float(hardware.distance) < float(paper.distance)) else paper
 
 
 func _text_entry_has_focus() -> bool:
@@ -252,13 +309,14 @@ func start_mission(index: int) -> void:
 	_notice_time = 0.0
 	_focus_id = ""
 	player.reset_post()
+	ranging.reset_equipment()
 	Game.start_mission(index)
 	Sound.start_session()
 	set_mode("walk")
 
 
 func set_mode(new_mode: String) -> void:
-	if new_mode in ["map", "radio", "scope"]:
+	if new_mode in ["map", "radio"]:
 		if mode != "walk": set_mode("walk")
 		focus_station(new_mode)
 		return
@@ -270,11 +328,15 @@ func set_mode(new_mode: String) -> void:
 		(views[key] as Control).visible = key == mode
 	player.active = mode == "walk"
 	player.tool_mode = mode
+	ranging.enabled = mode == "walk"
+	if mode != "walk": ranging.lower_optics()
 	player.camera.make_current()
 	_right_look = false
 	_right_pending = null
 	_right_surface = null
 	_drag_surface = null
+	_drag_mechanism = null
+	mechanical_radio.cancel_drag()
 	_release_text_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Game.paused = mode != "walk"
@@ -282,7 +344,7 @@ func set_mode(new_mode: String) -> void:
 
 
 func focus_station(id: String) -> void:
-	if not surfaces.has(id): return
+	if not surfaces.has(id) and id != "radio": return
 	_release_text_focus()
 	if _focus_id == id:
 		player.position = _saved_position
@@ -299,7 +361,6 @@ func focus_station(id: String) -> void:
 	match id:
 		"map": player.focus_at(Vector3(0, Tower.FLOOR_Y + 1.10, 0.30), Vector3(0.42, Tower.FLOOR_Y + 1.0, -0.80), 70.0)
 		"radio": player.focus_at(Vector3(0, Tower.FLOOR_Y, 0.70), Vector3(-0.35, Tower.FLOOR_Y + 1.19, 3.0), 68.0)
-		"scope": player.focus_at(Vector3(0, Tower.FLOOR_Y, -1.20), Vector3(0.25, Tower.FLOOR_Y + 1.47, -3.1), 62.0)
 	player.handboard_raised = false
 	Sound.paper()
 
@@ -307,10 +368,16 @@ func focus_station(id: String) -> void:
 func _open_tool(which: String) -> void:
 	if mode != "walk": return
 	_release_text_focus()
+	if ranging.optics_active and which in ["compass", "handboard", "map"]: ranging.lower_optics()
 	match which:
 		"compass": player.compass_raised = not player.compass_raised
 		"handboard": player.handboard_raised = not player.handboard_raised
 		"map": focus_station("map")
+		"binoculars": ranging.toggle_binoculars()
+		"rangefinder": ranging.toggle_rangefinder()
+		"optics": ranging.toggle_optics()
+		"deploy":
+			if not ranging.deploy(): _show_notice(ranging.status)
 	Sound.paper()
 
 
@@ -331,9 +398,6 @@ func _use_station(station: Dictionary) -> void:
 		"compass_note":
 			Game.note_bearing(snappedf(fposmod(-rad_to_deg(player.rotation.y), 360.0), 0.5))
 			_show_notice("Compass bearing written on your handboard.")
-		"scope_bearing":
-			Game.note_bearing(snappedf((views.scope as ScopeView).bearing(), 0.5))
-			_show_notice("Rangefinder compass bearing written on your handboard.")
 		"card_print":
 			Game.print_strike_card()
 			_show_notice(Game.card_status)
@@ -361,7 +425,6 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var best: Dictionary = {}
 	var best_distance := INF
 	var targets: Array = tower.stations.duplicate()
-	targets.append({"id": "scope_bearing", "pos": _optic_compass.global_position, "radius": 0.18, "prompt": "Write rangefinder compass bearing"})
 	if player.compass_raised:
 		targets.append({"id": "compass_note", "pos": player.compass_position(), "radius": 0.083, "prompt": "Write compass bearing"})
 	for station: Dictionary in targets:
@@ -407,8 +470,7 @@ func _on_station_action(action: String) -> void:
 		"quit":
 			Game.running = false
 			set_mode("title")
-		"handboard", "compass", "map": _open_tool(action)
-		"scope": focus_station("scope")
+		"handboard", "compass", "map", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
 		"write_bearing": _use_station({"id": "compass_note"})
 		"mute": _toggle_audio()
 

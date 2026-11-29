@@ -35,15 +35,21 @@ Or download a ready-made build from the **Actions** tab of this repository
 | Step | Where | What you do |
 | --- | --- | --- |
 | 1 | Orders printer | Read the large wall paper. Each available flight has a callsign, radio type and assigned working frequency. Click a printed AIR line to jot it down. |
-| 2 | Optical bench | Drag the optical image to find the target. Turn the range drum until the split lines meet, then click the range readout or **NOTE RANGE**. Click the bench's magnetic compass to record its sighted bearing. |
-| 3 | Handboard | Recorded readings appear as a flowing observation list. Right-click a row to remove it; write additional notes in the pencil area. The board remains beside you while plotting and using the radio. |
-| 4 | Map table | Click a start point and end point to draw a measured line. The map shows its bearing and distance in metres. Select a line or click **RECORD GRID** to copy bearing, range and endpoint grid to the handboard. **NEW LINE** starts another; right-click a line erases it. |
-| 5 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
-| 6 | Radio rack | Turn the type cog, pull the generator lever and let the valves warm. Tune the big cog to a printed flight channel; the signal meter and callsign show which flight you have reached. No separate aircraft selector is needed. |
-| 7 | Radio | Enter the target grid, set heading and smoke mark, then key the handset. A reference card is optional and never fills the controls or tunes the radio. |
-| 8 | Radio | Check the pilot's readback against your entered grid and notes; click **CORRECT** or **SAY AGAIN**. |
-| 9 | Radio | During run-in, use **CLEARED HOT** or **ABORT**. If you switched nets, return to that flight's channel first. |
-| 10 | Optical bench | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
+| 2 | Portable optics | **B** equips the binoculars; **F** equips the stereo rangefinder. **V** looks through or lowers the eyepiece. Binoculars have a mil scale and coarse range estimate. The rangefinder has actual coarse/fine focus wheels and a split reticle; align the lines and click to note its drum reading. |
+| 3 | Handheld compass | **C** raises your compass. Read the fixed red index and click its face to record your sightline. The compass stays in your hand. |
+| 4 | Handboard | Recorded readings appear as a flowing observation list. Right-click a row to remove it; write additional notes in the pencil area. The board remains beside you while plotting and using the radio. |
+| 5 | Map table | Click a start point and end point to draw a measured line. The map shows its bearing and distance in metres. Select a line or click **RECORD GRID** to copy bearing, range and endpoint grid to the handboard. **NEW LINE** starts another; right-click a line erases it. Plotting never fills the radio's digit drums. |
+| 6 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
+| 7 | Radio rack | Turn the real type wheel, pull the generator lever and let the valves warm. Use the large coarse tuning handwheel, then the separate fine wheel to reach a flight channel. Read the frequency above the wheels; the signal needle and callsign identify contact. |
+| 8 | Radio | Turn the six grid digit wheels to enter your target. The paired heading wheels provide 10° / 1° adjustment. Set the smoke lever, then key the physical handset. Neither plotting nor attaching a reference card fills these controls. |
+| 9 | Radio | Check the pilot's readback against your entered grid and notes; press **CORRECT** or **SAY AGAIN**. During run-in use the **CLEARED HOT** or **ABORT** lever. Return to that flight's channel if you switched nets. |
+| 10 | Optics | Watch the strike and assess the result. The second wall typewriter logs the conversation below the procedure board. |
+
+With the rangefinder carried, **P** places its tripod on clear floor in front
+of you. Its pan and elevation mounts have separate coarse and fine handwheels.
+Use its eyepiece to observe, lower it to read your handheld compass, then click
+the carry handle or press **P** nearby to pick it up and move it. Furniture
+blocks placement; step into a clear aisle first.
 
 The large wind instruments are high on the west wall near the roof. Click a
 dial to record it. Smoke is optional: the east-wall
@@ -61,17 +67,22 @@ mortars find you. Friendly troops show yellow ground panels.
 | Right drag | Look around; never captures the pointer |
 | Left click | Operate the pointed control or record a reading |
 | Right click | Erase a handboard observation or map line |
-| B (hold) | Binoculars |
+| B / BINOCULARS | Equip or stow the binocular prop |
+| F / RANGEFINDER | Equip or stow the rangefinder; pick it up when nearby |
+| V / LOOK THROUGH | Look through or lower the equipped optic |
+| P / PLACE / PICK UP | Deploy the carried rangefinder on its tripod, or pick it up nearby |
 | Esc | Pause; when typing, first release the text field |
 | C / COMPASS | Raise or lower your handheld compass; click its face to record |
 | Tab / HANDBOARD | Raise or lower the readable handboard |
 | M / MAP | Look over the actual plotting table; repeat to return |
 | R | Look at the actual radio rack |
-| Rangefinder: left drag | Traverse and elevate; Shift gives finer movement |
-| Rangefinder: wheel / knob drag | Turn range drum; Shift gives finer movement |
+| Rangefinder: wheel rim drag / scroll | Turn the physical coarse or fine range wheel |
+| Tripod: separate pan/elevation wheels | Coarse and fine angular adjustment |
+| Optics: right drag / wheel / click | Aim, adjust range drum (Shift for fine), record reading |
 | Map: two left clicks | Draw a line between arbitrary start and end locations |
-| Radio: type cog drag / wheel | Choose VHF, UHF, FM1, FM2 or HF |
-| Radio: knob drag / wheel | Tune selected set; Shift wheel moves one channel |
+| Radio: type wheel | Choose VHF, UHF, FM1, FM2 or HF |
+| Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
+| Radio: six digit wheels | Enter the operating grid independently of map notes |
 
 There are five independent sets, inspired by the radio complement documented
 in the [official DCS AH-64D manual](https://www.digitalcombatsimulator.com/upload/iblock/c22/hyhtbs5kqjyjauapanut3az7bbs3p3b1/DCS_AH-64D_Quick_Start_Manual_EN.pdf).
@@ -104,6 +115,8 @@ scripts/radio.gd         Radio state machine and the pilot conversation
 scripts/strike.gd        Pure maths for where weapons land
 scripts/main.gd          Builds the world, routes input between views
 scripts/world_surface.gd Projects cursor rays into controls on physical objects
+scripts/mechanical_radio.gd  Animates and operates authored radio mechanisms
+scripts/ranging_tool.gd  Portable optics, tripod deployment and coarse/fine wheels
 scripts/player.gd        First-person body and binoculars
 scripts/tower.gd         The tower room and its stations
 scripts/valley.gd        Ground, landmarks, units, strike effects
@@ -134,6 +147,10 @@ casings, rivets, hand wheels, recessed instruments, cabling and mechanical
 assemblies. The room, equipment, handheld tools, landmarks, vehicles and
 aircraft are authored in Blender and imported as GLB scenes. Live paper,
 radio displays and moving needles are connected to the game in Godot.
+Machinery uses independently animated model parts: spoked handwheels with
+crank handles, shafts, levers, digit drums and recessed readout housings. The
+radio and optics have no flat station-control panels. The project asset
+requirements are recorded in `AGENTS.md`.
 
 Rebuild original art with `uv run tools/build_assets.py`; it writes the GLBs,
 textures and editable `art_source/talk_on_workshop.blend` gallery. Rebuild the

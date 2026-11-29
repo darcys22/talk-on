@@ -36,11 +36,12 @@ func _draw() -> void:
 		legend(work[i], Vector2(67, 286 + i * 36), 16, INK)
 	var controls := [
 		"W A S D walk   RIGHT DRAG look",
-		"Work directly on the equipment.",
 		"M map   C compass   TAB notes",
+		"F rangefinder   B binoculars",
+		"V eyepiece   P place / pick up",
+		"Turn the coarse and fine wheels.",
 		"Click readings to jot them down.",
 		"Right-click a note to erase it.",
-		"Reference cards are optional.",
 	]
 	for i in controls.size():
 		legend(controls[i], Vector2(552, 280 + i * 30), 13, INK)

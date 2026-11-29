@@ -1,12 +1,12 @@
 extends Node
-## Review the live UI on actual equipment through the one player camera.
+## Review authored equipment and moving mechanisms in the actual game.
 ## godot --path . --rendering-method gl_compatibility \
-##   res://tools/capture_world.tscn -- --output-dir=/tmp/talk-on-world
+##   res://tools/capture_world.tscn -- --output-dir=/tmp/talk-on-mechanical
 
 const SIZES: Array[Vector2i] = [Vector2i(1440, 900), Vector2i(960, 600)]
 
 var _main: Node
-var _output := "/tmp/talk-on-world"
+var _output := "/tmp/talk-on-mechanical"
 var _suffix := ""
 var _muted := false
 
@@ -21,16 +21,12 @@ func _capture() -> void:
 		if argument.begins_with("--output-dir="):
 			_output = argument.trim_prefix("--output-dir=")
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
-		push_error("Cannot create world-review directory: " + _output)
+		push_error("Cannot create mechanical-review directory: " + _output)
 		await _finish(1)
 		return
 	_main = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(_main)
 	await get_tree().process_frame
-	if not _main.has_method("focus_station"):
-		push_error("World captures require main.focus_station and the live world surfaces.")
-		await _finish(1)
-		return
 	for dimensions: Vector2i in SIZES:
 		get_window().size = dimensions
 		get_window().content_scale_size = dimensions
@@ -38,108 +34,130 @@ func _capture() -> void:
 		_main.start_mission(0)
 		Sound.set_muted(true)
 		_main.valley.set_process(false)
-		_freeze()
-		await _save("01_room")
-		var map: MapView = _main.views.map
-		_draw_line(map, Vector2.ZERO, Vector2(510, 1020))
-		_draw_line(map, Vector2(-600, 1500), Vector2(900, 1700))
-		map.selected_line = 0
-		map._commit()
-		Game.note_frequency(124.350, "VHF", "AM")
-		Game.note_reading("wind_direction", 240.0, "Wind from", "deg")
-		Game.note_reading("wind_speed", 4.5, "Wind speed", "m/s")
-		Game.set_field_notes("Truck column east of the red barn.\nOwn troops hold the south end of bridge.\nCheck pilot grid before clearance.")
-		Game.print_strike_card()
-		Game.take_data_card()
-		Game.attach_data_card("map")
+		await _save("01_room_equipment")
+		_prepare_map()
 		_main.focus_station("map")
-		_freeze()
-		await _save("02_map_lines_and_card")
-		map._begin_new_line()
-		_surface_click(map, map.point_for_en(Vector2.ZERO))
-		var preview := InputEventMouseMotion.new()
-		preview.position = map.point_for_en(Vector2(-400, 1800))
-		map.handle_mouse(preview)
-		await _save("03_map_line_preview")
-		map._cancel_line()
+		await _save("02_map_and_reference")
 		_main.focus_station("radio")
-		_freeze()
-		await _save("04_radio_manual_controls")
-		Game.take_data_card()
-		Game.attach_data_card("radio")
-		Game.radio.select_set("VHF")
-		Game.radio.set_frequency(124.350)
+		await _save("03_radio_cold_mechanisms")
 		Game.radio.toggle_generator()
 		Game.radio.tick(Radio.WARM_TIME + 0.1)
-		Game.cycle_heading(2)
-		await _save("05_radio_tuned_reference")
+		Game.radio.select_set("VHF")
+		Game.radio.set_frequency(124.350)
+		Game.set_card_grid("251-152") # Fixture for the six manually operated drums.
+		Game.set_attack_heading(127)
+		Game.take_data_card()
+		Game.attach_data_card("radio")
+		await _save("04_radio_tuned_mechanisms")
+		_main.player.focus_at(Vector3(-0.2, Tower.FLOOR_Y, 1.25), Vector3(0.0, Tower.FLOOR_Y + 1.75, 3.0), 54)
+		await _save("05_cast_handwheels_closeup")
+		_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 0.70), Vector3(-0.35, Tower.FLOOR_Y + 1.19, 3.0), 68)
 		Game.radio.transmit_card()
 		Game.radio.tick(Radio.SEND_TIME + 0.1)
-		await _save("06_radio_readback")
+		await _save("06_radio_pilot_readback")
 		_main._open_tool("handboard")
-		_freeze()
-		await _save("07_handboard_recorded_notes")
+		await _save("07_handwritten_notes")
 		_main._open_tool("handboard")
+		Game.radio.abort()
 		_main.player.look_heading(45, 0)
 		_main._open_tool("compass")
-		_freeze()
-		await _save("08_compass_in_room")
+		await _save("08_handheld_compass")
 		_main._open_tool("compass")
-		_main.focus_station("scope")
-		_freeze()
-		await _save("09_rangefinder_in_room")
-		_look_at_station("card_print")
-		await _save("10_card_printing_table")
+
+		# Carry, look through, deploy, rotate and move the same authored optics.
+		_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 2), Vector3(0, Tower.FLOOR_Y + 1.50, -4.1), 65)
+		_main._open_tool("rangefinder")
+		await _save("09_rangefinder_carried")
+		_main.player.look_heading(26.5, -1.6)
+		_main._open_tool("optics")
+		await _save("10_rangefinder_eyepiece")
+		_main._open_tool("optics")
+		_main.player.reset_post()
+		_main.player.position.x = -0.35
+		_main.player.look_heading(26.5, -1.6)
+		_main._open_tool("deploy")
+		if not _main.ranging.deployed:
+			push_error("First capture rangefinder deployment failed: " + str(_main.ranging.status))
+			await _finish(1)
+			return
+		await _save("11_rangefinder_deployed")
+		var tripod: Node3D = _main.ranging.tripod
+		var body: Node3D = _main.ranging.body
+		var foot := tripod.global_position + Vector3(0.78, 0, 0.95)
+		foot.y = Tower.FLOOR_Y
+		_main.player.focus_at(foot, body.global_position + Vector3(0, -0.12, 0), 58)
+		await _save("12_tripod_handwheels_closeup")
+		_main._open_tool("optics")
+		await _save("13_deployed_observer_view")
+		_main._open_tool("optics")
+		_main._open_tool("deploy")
+		_main.player.focus_at(Vector3(2, Tower.FLOOR_Y, -0.8), Vector3(2, Tower.FLOOR_Y + 1.5, -4.1), 65)
+		_main._open_tool("deploy")
+		if not _main.ranging.deployed:
+			push_error("Second capture rangefinder deployment failed: " + str(_main.ranging.status))
+			await _finish(1)
+			return
+		await _save("14_rangefinder_moved")
+		_main._open_tool("deploy")
+		_main._open_tool("rangefinder")
+		_main.player.look_heading(26.5, -1.6)
+		_main._open_tool("binoculars")
+		await _save("15_binoculars_carried")
+		_main._open_tool("optics")
+		await _save("16_binocular_observer_view")
+		_main._open_tool("binoculars")
+		_main.player.focus_at(Vector3(-2.65, Tower.FLOOR_Y, 0.9), Vector3(-2.65, Tower.FLOOR_Y + 1.1, -0.35))
+		await _save("17_card_printing_table")
 		_look_at_station("frequency_note")
-		await _save("11_wall_orders")
+		await _save("18_wall_orders")
 		_main.player.focus_at(Vector3(-2.75, Tower.FLOOR_Y, -1.65), Vector3(-4.42, Tower.FLOOR_Y + 2.97, -1.6), 50)
-		await _save("12_wind_dials")
+		await _save("19_wind_instruments")
 	print("WORLD REVIEW COMPLETE")
 	await _finish(0)
 
 
+func _prepare_map() -> void:
+	var map: MapView = _main.views.map
+	_draw_line(map, Vector2.ZERO, Vector2(510, 1020))
+	_draw_line(map, Vector2(-600, 1500), Vector2(900, 1700))
+	map.selected_line = 0
+	map._commit()
+	Game.note_frequency(124.350, "VHF", "AM")
+	Game.note_reading("wind_direction", 240, "Wind from", "deg")
+	Game.note_reading("wind_speed", 4.5, "Wind speed", "m/s")
+	Game.set_field_notes("Truck column east of the red barn.\nOwn troops hold the south end of bridge.\nCheck pilot grid before clearance.")
+	Game.print_strike_card()
+	Game.take_data_card()
+	Game.attach_data_card("map")
+
+
 func _draw_line(map: MapView, start: Vector2, end: Vector2) -> void:
 	map._begin_new_line()
-	_surface_click(map, map.point_for_en(start))
-	_surface_click(map, map.point_for_en(end))
+	for point: Vector2 in [start, end]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = true
+		event.position = map.point_for_en(point)
+		map.handle_mouse(event)
 
 
-func _surface_click(map: MapView, point: Vector2) -> void:
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.pressed = true
-	event.position = point
-	map.handle_mouse(event)
-
-
-func _look_at_station(station_id: String) -> void:
-	if station_id in ["card_print", "card_take"]:
-		_main.player.focus_at(Vector3(-2.65, Tower.FLOOR_Y, 0.9), Vector3(-2.65, Tower.FLOOR_Y + 1.1, -0.35))
-		_freeze()
-		return
+func _look_at_station(id: String) -> void:
 	for station: Dictionary in _main.tower.stations:
-		if str(station.id) == station_id:
+		if str(station.id) == id:
 			_main.player.focus_at(Vector3(station.pos.x, Tower.FLOOR_Y, station.pos.z - 1.1), station.pos)
-			_main.player.camera.make_current()
-			_freeze()
 			return
-	push_warning("No world-review station found: " + station_id)
-
-
-func _freeze() -> void:
-	Game.paused = true
-	_main.player.active = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _save(name: String) -> void:
 	for frame in 24:
-		_freeze()
+		Game.paused = true
+		_main.player.active = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var path := _output.path_join(name + _suffix + ".png")
 	if get_tree().root.get_texture().get_image().save_png(path) != OK:
-		push_error("Could not save world-review image: " + path)
+		push_error("Could not save mechanical-review image: " + path)
 		await _finish(1)
 		return
 	print("WORLD REVIEW: " + path)

@@ -340,7 +340,6 @@ func note_plot(start_en: Vector2, end_en: Vector2) -> bool:
 		return false
 	var offset := end_en - start_en
 	var plotted_grid := grid_of(end_en)
-	card.grid = plotted_grid
 	_record_note("plot", {"bearing": fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0),
 		"range": offset.length(), "grid": plotted_grid, "plot_start": start_en, "plot_end": end_en})
 	return true
@@ -423,14 +422,11 @@ func clear_note(key: String) -> void:
 		_rebuild_notepad(key == "grid")
 
 
-func _rebuild_notepad(update_grid: bool) -> void:
-	var previous_grid := str(notepad.get("grid", ""))
+func _rebuild_notepad(_update_grid: bool) -> void:
 	notepad = {}
 	for entry in recorded_entries:
 		for key: String in entry.values:
 			notepad[key] = entry.values[key]
-	if update_grid and str(card.grid) == previous_grid:
-		card.grid = str(notepad.get("grid", ""))
 	_invalidate_printed_card()
 	notepad_changed.emit()
 
@@ -451,7 +447,7 @@ func print_card_problem() -> String:
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
 		return "Record a positive range from the scope."
-	if not is_valid_grid(str(card.grid)):
+	if not is_valid_grid(str(notepad.get("grid", card.grid))):
 		return "Plot the recorded bearing and range on the map, then pencil the grid."
 	return ""
 
@@ -463,15 +459,16 @@ func print_strike_card() -> bool:
 		printed_card_changed.emit()
 		return false
 	_print_serial += 1
+	var reference_grid := str(notepad.get("grid", card.grid))
 	printed_card = {
 		"serial": _print_serial, "revision": _draft_revision,
 		"mission_id": str(mission.get("id", mission_index)),
-		"grid": str(card.grid), "bearing": float(notepad.bearing),
+		"grid": reference_grid, "bearing": float(notepad.bearing),
 		"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
 		"radio_set": str(notepad.get("radio_set", "")), "set_id": str(notepad.get("radio_set", "")),
 		"mode": str(notepad.get("mode", "")),
 		"plot_start": notepad.get("plot_start", Vector2.ZERO),
-		"plot_end": notepad.get("plot_end", en_of_grid(str(card.grid))),
+		"plot_end": notepad.get("plot_end", en_of_grid(reference_grid)),
 		"entries": recorded_entries.duplicate(true),
 		"readings": notepad.duplicate(true),
 		"flight": str(card.flight), "heading": int(card.heading),
@@ -562,7 +559,18 @@ func cycle_flight() -> void:
 
 func cycle_heading(step: int) -> void:
 	var i := HEADINGS.find(int(card.heading))
-	card.heading = HEADINGS[posmod(i + step, HEADINGS.size())]
+	if i < 0:
+		i = posmod(int(round(float(card.heading) / 45.0)), HEADINGS.size())
+	set_attack_heading(float(HEADINGS[posmod(i + step, HEADINGS.size())]))
+
+
+func set_attack_heading(degrees: float) -> void:
+	if is_nan(degrees) or is_inf(degrees):
+		return
+	var heading := posmod(int(round(fposmod(degrees, 360.0))), 360)
+	if int(card.heading) == heading:
+		return
+	card.heading = heading
 	card_changed.emit()
 
 

@@ -16,6 +16,7 @@ const LOOK_SENSITIVITY := 0.0025
 var camera: Camera3D
 var active := false
 var binoculars := false
+var optics_active := false
 var tool_mode := "title"
 var compass_raised := false
 var handboard_raised := false
@@ -135,13 +136,13 @@ func shake(strength: float) -> void:
 
 func _process(delta: float) -> void:
 	if _compass_rig != null:
-		_compass_rig.visible = tool_mode == "walk" and compass_raised and not binoculars
+		_compass_rig.visible = tool_mode == "walk" and compass_raised and not optics_active
 		if _compass_needle != null:
 			_compass_needle.rotation.y = lerp_angle(_compass_needle.rotation.y, -rotation.y, minf(delta * 7, 1))
 		if _compass_card != null:
 			_compass_card.rotation.y = _compass_needle.rotation.y if _compass_needle != null else -rotation.y
 	if _handboard_rig != null:
-		_handboard_rig.visible = tool_mode == "walk" and not binoculars
+		_handboard_rig.visible = tool_mode == "walk" and not optics_active
 		_handboard_rig.position = Vector3(0.27, -0.01, -0.45) if handboard_raised else Vector3(0.44, -0.08, -0.66)
 	if _shake > 0.001:
 		camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.05
@@ -151,8 +152,7 @@ func _process(delta: float) -> void:
 		camera.h_offset = 0.0
 		camera.v_offset = 0.0
 
-	binoculars = active and not text_entry_active and Input.is_physical_key_pressed(KEY_B)
-	var target_fov := FOV_BINOCULARS if binoculars else focus_fov
+	var target_fov := focus_fov
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 12.0, 1.0))
 
 	if not active or text_entry_active:

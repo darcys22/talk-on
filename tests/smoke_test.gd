@@ -56,15 +56,16 @@ func _run() -> void:
 	_check(Game.running, "mission is running")
 	_check(Game.targets.size() == 4, "mission one has four targets")
 	_check(main.mode == "walk" and main.player.active and not Game.paused, "mission begins in the freely controlled room")
-	for station: String in ["scope", "map", "radio", "handboard"]:
+	for station: String in ["map", "handboard"]:
 		_check(main.surfaces.has(station), "world surface exists: " + station)
 		var surface: WorldSurface = main.surfaces[station]
 		_check(surface.view == main.views[station] and surface.view.get_parent() == surface.viewport and surface.view.in_world, "controls are attached to the object's viewport: " + station)
-	for station: String in ["scope", "map", "radio"]:
+	_check(not main.surfaces.has("scope") and not main.surfaces.has("radio"), "optics and radio are physical mechanisms rather than monitor panels")
+	_check(main.mechanical_radio.binding_errors.is_empty() and main.mechanical_radio.controls.size() >= 21, "authored radio binds its real wheels, switches and handset")
+	for station: String in ["map", "radio"]:
 		main.set_mode(station)
 		await _frames(3)
 		_check(main.mode == "walk" and main.player.active, "focusing an object preserves room movement: " + station)
-	_check(not main.surfaces.scope.viewport.disable_3d and main.tower.scope_camera.get_parent() == main.surfaces.scope.viewport and main.tower.scope_camera.current, "the rangefinder renders a real 3D camera on its eyepiece")
 	_check(get_viewport().get_camera_3d() == main.player.camera, "the room camera remains current while using physical stations")
 	main.set_mode("pause")
 	_check(Game.paused and main.mode == "pause", "pause stops the mission clock")
@@ -77,17 +78,36 @@ func _run() -> void:
 	_check(Sound.is_muted() != was_muted, "sound can be muted")
 	Sound.set_muted(was_muted)
 
-	# --- Scope and map ---
-	var scope: ScopeView = main.views.scope
-	scope.yaw = 26.5
-	scope.pitch = -1.6
-	scope.drum = 1140.0
-	main.set_mode("scope")
+	# --- Portable optics and map ---
+	var ranging: RangingTool = main.ranging
+	main.player.reset_post()
+	main.player.look_heading(26.5, -1.6)
+	ranging.toggle_rangefinder()
+	ranging.drum = 1140.0
+	_check(ranging.equipped == "rangefinder" and not ranging.deployed, "the authored rangefinder can be carried")
+	ranging.toggle_optics()
 	await _frames(2)
-	_check(not is_inf(scope.true_range()), "scope pointing at the ground has a range")
-	scope.jot()
+	_check(ranging.optics_active and get_viewport().get_camera_3d() == ranging.view_camera, "looking through held rangefinder uses its optical 3D camera")
+	_check(not is_inf(ranging.true_range()), "held optics sighted at the ground have a finite range")
+	ranging.note_range()
 	_check(not Game.notepad.has("bearing"), "rangefinder does not give away the compass bearing")
 	_check(is_equal_approx(float(Game.notepad.range), 1140.0), "rangefinder records its range on the handboard")
+	ranging.lower_optics()
+	_check(ranging.deploy() and ranging.deployed and ranging.tripod.is_ancestor_of(ranging.body), "carried rangefinder deploys onto its authored tripod")
+	ranging.toggle_optics()
+	_check(ranging.optics_active, "deployed rangefinder can be sighted")
+	ranging.lower_optics()
+	_check(ranging.pick_up() and not ranging.deployed and ranging.equipped == "rangefinder", "nearby deployed rangefinder can be picked up again")
+	ranging.toggle_binoculars()
+	await _frames(2)
+	_check(ranging.equipped == "binoculars" and not ranging.optics_active and ranging.binocular_model.is_visible_in_tree(), "equipping binoculars first shows the carried authored model")
+	ranging.toggle_optics()
+	ranging.binocular_range = 850.0
+	_check(ranging.equipped == "binoculars" and ranging.optics_active and is_equal_approx(ranging.view_camera.fov, 12.0), "binoculars are a separate carried optical tool")
+	ranging.note_range()
+	_check(is_equal_approx(float(Game.notepad.estimated_range), 850.0) and is_equal_approx(float(Game.notepad.range), 1140.0), "binocular estimate is recorded separately from the measured range")
+	ranging.toggle_binoculars()
+	_check(not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "lowering optics restores the freely controlled room camera")
 	# The handheld compass measures the observer's sightline independently.
 	main.player.look_heading(26.5, -1.6)
 	main._open_tool("compass")
@@ -110,12 +130,13 @@ func _run() -> void:
 	var map: MapView = main.views.map
 	main.set_mode("map")
 	await _frames(2)
+	Game.set_card_grid("222-111")
 	var plotted := Vector2(510, 1020)
 	_map_click(map, Vector2.ZERO)
 	_map_click(map, plotted)
 	_check(map.lines.size() == 1 and map._plot().distance_to(plotted) < 0.1, "two clicks draw a measured line from the tower to the target")
 	map.plot_button.pressed.emit()
-	_check(str(Game.card.grid) == Game.grid_of(plotted) and str(Game.notepad.grid) == Game.grid_of(plotted), "map records the endpoint grid to the handboard and operating draft")
+	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and str(Game.card.grid) == "222-111", "map records the endpoint grid on the handboard without changing manual radio digits")
 	_check(is_equal_approx(float(Game.notepad.range), plotted.length()), "map records the measured line's distance")
 
 	# --- One full strike ---
@@ -137,26 +158,34 @@ func _run() -> void:
 	_check(Game.card_mount == "map" and not Game.card_carried, "the optional reference can be pinned beside the plotting chart")
 	main.set_mode("radio")
 	_check(not Game.card_inserted and Game.card_mount == "map", "no physical reference card is attached to the radio")
-	Game.cycle_heading(2)
-	_check(int(Game.card.heading) == 90, "heading cycles to 090")
+	var mechanism: MechanicalRadio = main.mechanical_radio
+	mechanism._step("HeadingCoarseWheel", 9)
+	_check(int(Game.card.heading) == 90, "coarse physical heading wheel sets090")
+	mechanism._step("HeadingFineWheel", 1)
+	_check(int(Game.card.heading) == 91, "fine physical heading wheel moves exactly one degree")
+	mechanism._step("HeadingFineWheel", -1)
 
 	var radio: Radio = Game.radio
 	_check(not radio.transmit_card(), "cold radio refuses to transmit")
-	radio.toggle_generator()
+	_mechanism_click(mechanism, "GeneratorLever")
 	Game.tick(Radio.WARM_TIME + 0.5)
 	_check(radio.is_ready(), "valves warm up")
 	_check(radio.transmit_problem() != "", "untuned radio has no contact")
 	radio.select_set(radio.target_set)
 	radio.set_mode(radio.target_mode)
-	radio.set_frequency(radio.target_freq)
+	mechanism._step("CoarseTuneWheel", 1)
+	_check(is_equal_approx(radio.freq, 125.0), "coarse physical frequency wheel changes whole megahertz")
+	mechanism._step("CoarseTuneWheel", -1)
+	mechanism._step("FineTuneWheel", 14)
 	_check(radio.contact_flight() == "dive_bomber" and str(Game.card.flight) == "dive_bomber", "tuning the original AIR channel selects the dive bomber")
-	_check(radio.transmit_card() and not Game.card_inserted, "correct contact transmits manual target settings with no card on the radio")
+	_mechanism_click(mechanism, "Handset")
+	_check(radio.phase == Radio.Phase.SENDING and not Game.card_inserted, "physical handset transmits manual target settings with no card on the radio")
 	_check(str(radio.pending.flight) == "dive_bomber", "the tuned contact is the aircraft actually called")
 	_check(Game.transmissions == 1, "transmission is counted")
 	Game.tick(Radio.SEND_TIME + 0.1)
 	_check(radio.phase == Radio.Phase.READBACK, "pilot reads back")
 	radio.pending.heard_grid = radio.pending.grid
-	radio.confirm_readback()
+	_mechanism_click(mechanism, "ConfirmButton")
 	_check(radio.phase == Radio.Phase.INBOUND, "flight is inbound")
 	_check(not Game.flights_left.has("dive_bomber"), "flight is used up")
 	var guard := 0
@@ -164,7 +193,7 @@ func _run() -> void:
 		Game.tick(0.5)
 		guard += 1
 	_check(radio.phase == Radio.Phase.RUN_IN, "flight runs in")
-	radio.clear_hot()
+	_mechanism_click(mechanism, "ClearLever")
 	guard = 0
 	while radio.phase != Radio.Phase.IDLE and guard < 400:
 		Game.tick(0.5)
@@ -192,11 +221,17 @@ func _run() -> void:
 	_check(main.mode == "debrief", "debrief opens")
 
 	# --- Every mission starts cleanly ---
+	main.start_mission(0)
+	main.player.position = Vector3(3.7, Tower.FLOOR_Y, -2.1)
+	main.player.look_heading(0, -1.5)
+	ranging.toggle_rangefinder()
+	_check(ranging.deploy(), "rangefinder can be deployed away from the initial post")
 	for i in Game.missions.size():
 		main.start_mission(i)
 		await _frames(3)
 		_check(Game.running and not Game.targets.is_empty(), "mission %d starts" % (i + 1))
 		_check(Game.notepad.is_empty() and Game.recorded_entries.is_empty() and Game.card_mount == "", "mission %d clears notes and physical reference state" % (i + 1))
+		_check(not ranging.deployed and ranging.equipped == "" and not ranging.optics_active, "mission %d stows portable equipment" % (i + 1))
 		_check(not Game.mission.air_nets.is_empty(), "mission %d lists aircraft channels" % (i + 1))
 	main.queue_free()
 	await _frames(2)
@@ -210,6 +245,15 @@ func _map_click(map: MapView, en: Vector2) -> void:
 	map.handle_mouse(press)
 	press.pressed = false
 	map.handle_mouse(press)
+
+
+func _mechanism_click(mechanism: MechanicalRadio, id: String) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	mechanism.handle_pointer(press, {"id": id})
+	press.pressed = false
+	mechanism.handle_pointer(press, {"id": id})
 
 
 func _test_static_batch() -> void:

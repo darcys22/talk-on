@@ -21,7 +21,7 @@ var audio_muted := false
 var _prompt_label: Label
 var _log_label: Label
 var _lines: Array = []
-var _tools: HBoxContainer
+var _tools: GridContainer
 var _audio_button: Button
 var _card_label: Label
 
@@ -34,9 +34,10 @@ func _ready() -> void:
 	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_label.offset_left = 24.0
 	_prompt_label.offset_right = -24.0
-	_prompt_label.anchor_top = 0.83
-	_prompt_label.anchor_bottom = 0.83
-	_prompt_label.offset_bottom = 40.0
+	_prompt_label.anchor_top = 1.0
+	_prompt_label.anchor_bottom = 1.0
+	_prompt_label.offset_top = -148.0
+	_prompt_label.offset_bottom = -104.0
 	_log_label = _make_label(15)
 	_log_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_log_label.anchor_top = 0.55
@@ -46,16 +47,18 @@ func _ready() -> void:
 	_log_label.anchor_right = 0.6
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(func(_i: int) -> void: _lines.clear())
-	_tools = HBoxContainer.new()
+	_tools = GridContainer.new()
+	_tools.columns = 4
 	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tools.add_theme_constant_override("separation", 8)
+	_tools.add_theme_constant_override("h_separation", 8)
+	_tools.add_theme_constant_override("v_separation", 5)
 	add_child(_tools)
-	for item: String in ["map", "compass", "handboard"]:
+	for item: String in ["map", "compass", "handboard", "rangefinder", "binoculars", "optics", "deploy"]:
 		var button := Button.new()
-		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "HANDBOARD [TAB]"}[item]
+		button.text = {"map": "MAP [M]", "compass": "COMPASS [C]", "handboard": "NOTES [TAB]", "rangefinder": "RANGEFINDER [F]", "binoculars": "BINOCULARS [B]", "optics": "LOOK THROUGH [V]", "deploy": "PLACE / PICK UP [P]"}[item]
 		button.name = "Tool" + item.capitalize()
 		button.set_meta("tool_id", item)
-		button.custom_minimum_size = Vector2(178 if item == "handboard" else 144 if item == "compass" else 118, 38)
+		button.custom_minimum_size = Vector2(174, 34)
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_override("font", StationView.mono_font())
 		button.add_theme_font_size_override("font_size", 13)
@@ -75,7 +78,7 @@ func _ready() -> void:
 	_card_label.text = "REFERENCE CARD IN HAND"
 	_card_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_card_label.offset_left = 24
-	_card_label.offset_bottom = -68
+	_card_label.offset_bottom = -156
 
 
 func _style_tool(button: Button) -> void:
@@ -117,7 +120,7 @@ func _on_log_line(who: String, text: String) -> void:
 func _process(delta: float) -> void:
 	_prompt_label.text = prompt
 	_tools.visible = show_tools
-	_tools.position = Vector2(24, size.y - 56)
+	_tools.position = Vector2(24, size.y - 98)
 	_audio_button.visible = show_tools
 	_audio_button.position = Vector2(size.x - 130, size.y - 56)
 	_audio_button.size = Vector2(106, 38)

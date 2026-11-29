@@ -64,6 +64,7 @@ func _run() -> void:
 	_check(not Game.notepad.has("grid"), "drawing alone does not write observations")
 	await _surface_control("map", map.plot_button)
 	_check(str(Game.notepad.get("grid", "")) == "251-152", "RECORD GRID writes the line endpoint onto the handboard")
+	_check(str(Game.card.grid).is_empty(), "map observations never fill the six manual radio digits")
 	_check(absf(float(Game.notepad.get("range", 0)) - Vector2(510, 1020).length()) < 1, "line distance is recorded in metres")
 	_check(absf(float(Game.notepad.get("bearing", 0)) - 26.565) < 0.1, "line bearing is recorded from its two coordinates")
 	var records_before: int = Game.recorded_entries.size()
@@ -100,17 +101,34 @@ func _run() -> void:
 	await _click_at(_main.player.camera.unproject_position(_main.player.compass_position()))
 	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 26.5), "clicking the real compass face records its bearing")
 	await _click_control(_main.hud.find_child("ToolCompass", true, false))
-	_main.focus_station("scope")
-	await _frames()
-	var scope: ScopeView = _main.views.scope
-	scope.drum = 1140
-	await _surface_control("scope", scope.note_button)
-	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1140), "rangefinder instrument button writes range in-world")
-	scope.yaw = 41.5
-	await _frames()
-	await _click_at(_main.player.camera.unproject_position(_main.get("_optic_compass").global_position))
-	_check(is_equal_approx(float(Game.notepad.get("bearing", 0)), 41.5), "mounted rangefinder compass records optical yaw rather than body heading")
-	_check(get_viewport().get_camera_3d() == _main.player.camera, "scope interaction keeps the same player camera")
+	_main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 2), Vector3(0, Tower.FLOOR_Y + 1.4, -1))
+	await _key(KEY_F)
+	_check(_main.ranging.equipped == "rangefinder", "rangefinder can be carried as an actual prop")
+	await _ranging_action("RangeCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
+	await _ranging_action("RangeFineWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(is_equal_approx(_main.ranging.drum, 1026), "separate physical range wheels provide25m and1m adjustments")
+	await _ranging_action("MeasureButton")
+	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1026), "real instrument measure button records its range")
+	await _ranging_action("Eyepiece")
+	_check(_main.ranging.optics_active, "actual eyepiece enters the carried optic")
+	await _key(KEY_V)
+	_check(not _main.ranging.optics_active, "view shortcut lowers the optic")
+	await _key(KEY_P)
+	if not _check(_main.ranging.deployed, "portable rangefinder can be placed on clear floor"):
+		return
+	var initial_yaw: float = _main.ranging.yaw
+	await _ranging_action("PanCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
+	await _ranging_action("PanFineWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(absf(wrapf(_main.ranging.yaw - initial_yaw, -180, 180) - 5.1) < 0.01, "tripod has separate coarse and fine mechanical traverse")
+	await _ranging_action("CarryHandle")
+	_check(not _main.ranging.deployed and _main.ranging.equipped == "rangefinder", "real carry handle picks up the tripod instrument")
+	await _key(KEY_F)
+	await _key(KEY_B)
+	_check(_main.ranging.equipped == "binoculars" and not _main.ranging.optics_active, "binoculars are equipped as a separate visible carried prop")
+	await _key(KEY_V)
+	_check(_main.ranging.optics_active, "looking through binoculars is a separate deliberate action")
+	await _key(KEY_B)
+	_check(not _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.player.camera, "lowering binoculars restores the room camera")
 
 	# AIR frequency and the two dedicated card-table actions are world hotspots.
 	await _world_hotspot("frequency_note")
@@ -126,65 +144,60 @@ func _run() -> void:
 	await _surface_control("map", map.card_button)
 	_check(Game.card_carried, "pinned map card can be taken again")
 
-	# Card-free manual radio operation; all tuning is actual pointer input.
+	# Card-free radio operation uses only the imported mechanical controls.
 	_main.focus_station("radio")
 	await _frames()
-	var radio_view: RadioView = _main.views.radio
 	var initial: float = Game.radio.freq
 	_check(not Game.card_inserted, "no reference card is attached to the radio")
-	var grid_input: LineEdit = radio_view.get("grid_input")
-	if not _check(grid_input != null, "radio exposes its manual grid field"):
-		return
-	await _surface_control("radio", grid_input)
-	await _key(KEY_A, true)
-	await _type_text("251-152")
-	await _key(KEY_ENTER)
-	_check(str(Game.card.grid) == "251-152", "manual radio grid field accepts typed coordinates")
-	_check(is_equal_approx(Game.radio.freq, initial), "entering a grid or carrying paper never tunes the radio")
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE))
-	_check(Game.radio.active_set == "UHF", "physical type cog selects the next receiver")
-	var before: float = Game.radio.freq
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
-	_check(is_equal_approx(Game.radio.freq, before + 0.125), "coarse wheel moves five channels through the surface")
-	await _surface_control("radio", radio_view.fine_button)
-	before = Game.radio.freq
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
-	_check(is_equal_approx(Game.radio.freq, before + 0.025), "fine switch gives one channel per wheel step")
-	before = Game.radio.freq
-	await _surface_drag("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE), radio_view.viewport_point(RadioView.TUNE_CENTRE + Vector2(50, 0)))
-	_check(Game.radio.freq > before, "physical tuning knob responds to a left drag")
+	_check(not _main.surfaces.has("radio") and not _main.surfaces.has("scope"), "radio and optics use physical geometry instead of flat control surfaces")
+	_check(str(Game.card.grid).is_empty(), "carrying and pinning reference paper never fills radio digits")
+	var target_digits := "251152"
+	for digit in 6:
+		for detent in target_digits.substr(digit, 1).to_int():
+			await _mechanical_action("GridDigitWheel%d" % (digit + 1), MOUSE_BUTTON_WHEEL_UP)
+	_check(str(Game.card.grid) == "251-152", "all six target digits are entered manually on modeled wheels")
+	await _mechanical_action("GridDigitWheel6", MOUSE_BUTTON_WHEEL_UP)
+	_check(str(Game.card.grid) == "251-153", "actual grid digit wheel changes one manual coordinate digit")
+	await _mechanical_action("GridDigitWheel6", MOUSE_BUTTON_WHEEL_DOWN)
+	_check(str(Game.card.grid) == "251-152", "grid thumbwheel can restore the intended target")
+	_check(is_equal_approx(Game.radio.freq, initial), "grid wheels and carrying paper never tune the radio")
+	await _mechanical_action("CoarseTuneWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(is_equal_approx(Game.radio.freq, initial + 1), "large modeled coarse wheel changes one MHz")
+	await _mechanical_action("CoarseTuneWheel", MOUSE_BUTTON_WHEEL_DOWN)
+	await _mechanical_action("TypeWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(Game.radio.active_set == "UHF", "actual type cog selects the next receiver")
+	await _mechanical_action("FineTuneWheel", MOUSE_BUTTON_WHEEL_UP)
 	var saved_uhf: float = Game.radio.freq
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
+	await _mechanical_action("TypeWheel", MOUSE_BUTTON_WHEEL_DOWN)
 	_check(is_equal_approx(Game.radio.freq, initial), "switching sets preserves their independent tuning")
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE))
+	await _mechanical_action("TypeWheel", MOUSE_BUTTON_WHEEL_UP)
 	_check(is_equal_approx(Game.radio.freq, saved_uhf), "UHF restores the player's chosen frequency")
-	await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
-	await _surface_drag("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), radio_view.viewport_point(RadioView.TYPE_CENTRE + Vector2(32, 0)))
-	_check(Game.radio.active_set != "VHF", "physical type cog also responds to left drag")
-	for detent in 5:
-		if Game.radio.active_set == "VHF": break
-		await _surface_wheel("radio", radio_view.viewport_point(RadioView.TYPE_CENTRE), -1)
+	await _mechanical_action("TypeWheel", MOUSE_BUTTON_WHEEL_DOWN)
 	for channel in 14:
-		await _surface_wheel("radio", radio_view.viewport_point(RadioView.TUNE_CENTRE))
-	_check(is_equal_approx(Game.radio.freq, 124.350), "mouse alone can tune the printed AIR channel")
-	await _surface_control("radio", radio_view.generator_button)
+		await _mechanical_action("FineTuneWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(is_equal_approx(Game.radio.freq, 124.350), "separate modeled fine wheel reaches the exact AIR channel")
+	await _mechanical_drag("FineTuneWheel", Vector2(24, 0))
+	_check(is_equal_approx(Game.radio.freq, 124.400), "actual fine wheel can be dragged through two detents")
+	await _mechanical_action("FineTuneWheel", MOUSE_BUTTON_WHEEL_DOWN)
+	await _mechanical_action("FineTuneWheel", MOUSE_BUTTON_WHEEL_DOWN)
+	await _mechanical_action("GeneratorLever")
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
 	_check(str(Game.card.flight) == "dive_bomber", "tuning the printed net contacts its aircraft")
-	await _surface_control("radio", radio_view.transmit_button)
+	await _mechanical_action("Handset")
 	_check(Game.radio.phase == Radio.Phase.SENDING, "physical handset transmits without an attached data card")
 	Game.radio.tick(Radio.SEND_TIME + 0.1)
 	await _frames()
-	await _surface_control("radio", radio_view.repeat_button)
+	await _mechanical_action("RepeatButton")
 	_check(Game.radio.phase == Radio.Phase.SENDING, "SAY AGAIN remains clickable beside the lowered handboard")
 	Game.radio.tick(Radio.SEND_TIME + 0.1)
 	await _frames()
-	await _surface_control("radio", radio_view.confirm_button)
+	await _mechanical_action("ConfirmButton")
 	_check(Game.radio.phase == Radio.Phase.INBOUND, "physical readback control confirms the call")
 	Game.radio.tick(maxf(Game.radio.timer - Radio.RUN_IN_TIME + 0.1, 0.1))
 	await _frames()
-	await _surface_control("radio", radio_view.clear_button)
+	await _mechanical_action("ClearLever")
 	_check(Game.radio.cleared, "physical clearance control clears the run-in")
-	await _surface_control("radio", radio_view.abort_button)
+	await _mechanical_action("AbortLever")
 	_check(Game.radio.phase == Radio.Phase.IDLE, "physical abort control remains usable")
 	_main.focus_station("map")
 	await _frames()
@@ -205,11 +218,39 @@ func _run() -> void:
 func _world_hotspot(station_id: String) -> void:
 	for station: Dictionary in _main.tower.stations:
 		if str(station.id) == station_id:
-			_main.player.focus_at(Vector3(station.pos.x, Tower.FLOOR_Y, station.pos.z - 1.1), station.pos)
+			var foot := Vector3(-2.65, Tower.FLOOR_Y, 0.9) if station_id.begins_with("card_") else Vector3(station.pos.x, Tower.FLOOR_Y, station.pos.z - 1.1)
+			_main.player.focus_at(foot, station.pos)
 			await _frames()
 			await _click_at(_main.player.camera.unproject_position(station.pos))
 			return
 	_failures.append("world hotspot missing: " + station_id)
+
+
+func _mechanical_action(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
+	var mechanism: MechanicalRadio = _main.mechanical_radio
+	var point: Vector2 = _main.player.camera.unproject_position(mechanism.control_position(id))
+	_check(str(mechanism.hit_test(_main.player.camera, point).get("id", "")) == id, "real radio actuator can be targeted: " + id)
+	await _click_at(point, button)
+
+
+func _mechanical_drag(id: String, movement: Vector2) -> void:
+	var point: Vector2 = _main.player.camera.unproject_position(_main.mechanical_radio.control_position(id))
+	_move(point)
+	_button(point, MOUSE_BUTTON_LEFT, true)
+	_move(point + movement, MOUSE_BUTTON_MASK_LEFT)
+	_button(point + movement, MOUSE_BUTTON_LEFT, false)
+	await _frames()
+
+
+func _ranging_action(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
+	var root: Node3D = _main.ranging.tripod if id.begins_with("Pan") or id.begins_with("Elevation") else _main.ranging.body
+	var marker := root.find_child(id + "Hit", true, false) as Node3D
+	if not _check(marker != null, "authored ranging control exists: " + id):
+		return
+	var point: Vector2 = _main.player.camera.unproject_position(marker.global_position)
+	var actual: Dictionary = _main.ranging.hit_test(_main.player.camera, point)
+	_check(str(actual.get("id", "")) == id, "real optical actuator can be targeted: %s (hit %s)" % [id, actual.get("id", "nothing")])
+	await _click_at(point, button)
 
 
 func _surface_control(id: String, control: Control, button: int = MOUSE_BUTTON_LEFT) -> void:

@@ -38,4 +38,7 @@ Use a desktop keyboard and mouse. Click **TAKE YOUR POST**. The pointer stays
 visible: right-drag to look and operate controls directly on the objects.
 **Esc** pauses. **C** raises the compass, **Tab** raises the handboard, and
 **M** looks over the physical map. The handboard stays beside the equipment.
+**B** equips binoculars, **F** equips the portable rangefinder, **V** uses the
+eyepiece, and **P** places or picks up the tripod. Turn the actual coarse/fine
+handwheels and radio digit drums with the mouse.
 Sound starts after you take your post; the **SOUND** button mutes it.
