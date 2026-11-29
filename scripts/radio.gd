@@ -10,8 +10,6 @@ const WARM_TIME := 8.0
 const SEND_TIME := 3.0
 const RUN_IN_TIME := 12.0
 const GO_AROUND_TIME := 30.0
-const FREQ_MIN := 2.0
-const FREQ_MAX := 399.975
 const MIN_SIGNAL := 0.6
 const SET_DEFINITIONS := {
 	"VHF": {"name": "VHF AM", "band": "VHF", "type": "AM", "modes": ["AM"], "mode": "AM", "min": 108.0, "max": 151.975, "tx_min": 116.0, "step": 0.025, "frequency": 124.0},
@@ -69,18 +67,24 @@ func _reset_sets() -> void:
 		sets[id].warm = 0.0
 		sets[id].volume = 0.75
 		sets[id].squelch = true
-		sets[id].receive_frequency = float(sets[id].frequency)
-		sets[id].receive_mode = str(sets[id].mode)
-	sets.VHF.receive_frequency = 124.35
-	sets.UHF.receive_frequency = 251.5
-	sets.FM1.receive_frequency = ground_frequency
-	sets.FM2.receive_frequency = ground_frequency
-	if sets.has(target_set):
-		sets[target_set].receive_frequency = target_freq
-		sets[target_set].receive_mode = target_mode
 
 
 func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mode: String = "AM", new_ground_frequency: float = 47.3, new_tolerance: float = 0.0125, new_air_nets: Array = []) -> void:
+	configure_contacts(new_target_freq, new_target_set, new_target_mode, new_ground_frequency, new_tolerance, new_air_nets)
+	_reset_sets()
+	active_set = "VHF"
+	generator_on = false
+	phase = Phase.IDLE
+	timer = 0.0
+	pending = {}
+	cleared = false
+	go_arounds = 0
+	status = "Station power is off. Choose a set and enter the target grid."
+	_sync_idle_contact()
+
+
+## New orders change available contacts while preserving the operator's knobs.
+func configure_contacts(new_target_freq: float, new_target_set: String, new_target_mode: String, new_ground_frequency: float, new_tolerance: float, new_air_nets: Array) -> void:
 	target_freq = new_target_freq
 	target_set = new_target_set if SET_DEFINITIONS.has(new_target_set) else "VHF"
 	target_mode = new_target_mode
@@ -93,15 +97,6 @@ func reset(new_target_freq: float, new_target_set: String = "VHF", new_target_mo
 	if air_nets.is_empty():
 		air_nets.append({"flight": str(game.flights_left[0]) if not game.flights_left.is_empty() else "",
 			"set_id": target_set, "frequency": target_freq, "mode": target_mode})
-	_reset_sets()
-	active_set = "VHF"
-	generator_on = false
-	phase = Phase.IDLE
-	timer = 0.0
-	pending = {}
-	cleared = false
-	go_arounds = 0
-	status = "Station power is off. Choose a set and enter the target grid."
 	_sync_idle_contact()
 
 
@@ -237,7 +232,6 @@ func _sync_idle_contact() -> void:
 	var flight := contact_flight()
 	if str(game.card.get("flight", "")) != flight:
 		game.card.flight = flight
-		game.card_changed.emit()
 
 
 func callsign() -> String:
@@ -283,6 +277,8 @@ func _air_contact_problem(use_pending: bool = false) -> String:
 
 
 func transmit_problem() -> String:
+	if game.is_tutorial() and game.targets_alive() == 0:
+		return "Target destroyed. New orders are printing; wait for your next lesson."
 	var problem := _air_contact_problem()
 	if problem != "":
 		return problem
@@ -301,10 +297,9 @@ func transmit_card() -> bool:
 		return false
 	var contact := contact_data()
 	game.card.flight = str(contact.flight)
-	game.card_changed.emit()
 	pending = {
 		"flight": str(contact.flight), "grid": str(game.card.grid),
-		"heard_grid": "", "heading": int(game.card.heading), "mark": bool(game.card.mark),
+		"heard_grid": "", "heading": int(game.card.heading),
 		"radio_set": str(contact.set_id), "mode": str(contact.mode), "frequency": float(contact.frequency),
 		"card_serial": int(game.printed_card.get("serial", 0)) if game.card_inserted else 0,
 	}
@@ -408,12 +403,8 @@ func _send() -> void:
 	timer = SEND_TIME
 	pending.heard_grid = ""
 	game.say("YOU", "%s, Tower Nine. Target grid %s. Attack heading %03d. %s." % [
-		callsign(), pending.grid, pending.heading, _mark_words()])
+		callsign(), pending.grid, pending.heading, "No mark"])
 	status = "Transmitting."
-
-
-func _mark_words() -> String:
-	return "Mark is red smoke" if pending.get("mark", false) else "No mark"
 
 
 func _readback() -> void:
@@ -431,24 +422,19 @@ func _deliver_readback() -> void:
 	if game.rng.randf() < error_chance:
 		pending.heard_grid = garble(pending.grid, game.rng)
 	game.say(callsign(), "Copy grid %s, heading %03d. %s. Confirm." % [
-		pending.heard_grid, pending.heading, _mark_words()])
+		pending.heard_grid, pending.heading, "No mark"])
 	status = "Check the readback against your entered target grid."
 
 
-func _aim() -> Dictionary:
-	var en: Vector2 = game.en_of_grid(pending.heard_grid)
-	var marked := false
-	if pending.get("mark", false) and not game.smoke.is_empty():
-		en = game.smoke.en
-		marked = true
-	return {"en": en, "marked": marked}
+func _aim() -> Vector2:
+	return game.en_of_grid(pending.heard_grid)
 
 
 func _begin_run_in() -> void:
 	phase = Phase.RUN_IN
 	cleared = false
 	var aim := _aim()
-	game.aircraft_run.emit(aim.en, float(pending.heading), timer)
+	game.aircraft_run.emit(aim, float(pending.heading), timer)
 	if _air_contact_problem(true) == "":
 		game.say(callsign(), "Running in, heading %03d. Request clearance." % pending.heading)
 		status = "CLEAR HOT or ABORT."
@@ -459,12 +445,10 @@ func _begin_run_in() -> void:
 func _end_run_in() -> void:
 	if cleared:
 		var aim := _aim()
-		if pending.get("mark", false) and not aim.marked and _air_contact_problem(true) == "":
-			game.say(callsign(), "No smoke seen. Dropping on the grid.")
-		game.resolve_strike(pending.flight, aim.en, float(pending.heading), aim.marked)
+		game.resolve_strike(pending.flight, aim, float(pending.heading))
 		if _air_contact_problem(true) == "":
 			game.say(callsign(), "Weapons away. Off target.")
-		status = "Strike delivered. Assess it through the scope."
+		status = "Strike delivered. Assess it through your optics."
 		phase = Phase.IDLE
 		pending = {}
 		_sync_idle_contact()

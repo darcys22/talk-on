@@ -7,22 +7,17 @@ extends Node
 
 signal log_line(who: String, text: String)
 signal mission_started(index: int)
+signal objectives_changed
 signal mission_ended(result: Dictionary)
-signal card_changed
 signal notepad_changed
-signal printed_card_changed
 signal unit_destroyed(unit: Dictionary)
 signal impacts(points: Array, radius: float)
-signal smoke_changed
 signal aircraft_run(aim: Vector2, heading: float, duration: float)
 signal tower_shaken(strength: float)
 
 const GRID_ORIGIN := Vector2(-2000.0, -500.0)
-const HEADINGS: Array[int] = [0, 45, 90, 135, 180, 225, 270, 315]
 const EXPOSURE_PER_TRANSMISSION := 12.0
 const EXPOSURE_SHORT := 4.0
-const SMOKE_LIFETIME := 90.0
-const SMOKE_DRIFT := 0.5
 const END_DELAY := 5.0
 const TOWER_LOST := "Tower knocked out"
 
@@ -40,13 +35,13 @@ var mission: Dictionary = {}
 var running := false
 var paused := false
 var time_left := 0.0
+var elapsed_time := 0.0
+var tutorial_stage := 0
 var exposure := 0.0
 var transmissions := 0
 var wind_from := 0.0
 var wind_speed := 0.0
 var flights_left: Array = []
-var smoke_rounds := 0
-var smoke: Dictionary = {}
 var targets: Array = []
 var friendlies: Array = []
 var card: Dictionary = {}
@@ -56,17 +51,20 @@ var field_notes_text := ""
 var printed_card: Dictionary = {}
 var card_mount := ""
 var printed_card_stale := false
-var card_carried := false
-var card_inserted := false
+var card_carried: bool:
+	get: return not printed_card.is_empty() and card_mount == ""
+var card_inserted: bool:
+	get: return not printed_card.is_empty() and card_mount == "radio"
 var card_status := "Record a bearing, range and grid to print a reference data card."
 var last_impacts: Array = []
 
-var _draft_revision := 0
 var _print_serial := 0
 var _next_note_id := 0
 
 var _end_timer := -1.0
 var _end_reason := ""
+var _lesson_delay := -1.0
+var _lesson_note_start := 0
 
 
 func _ready() -> void:
@@ -135,10 +133,6 @@ static func world_of(en: Vector2, y: float = 0.0) -> Vector3:
 	return Vector3(en.x, y, -en.y)
 
 
-static func en_of_world(p: Vector3) -> Vector2:
-	return Vector2(p.x, -p.z)
-
-
 # --- Mission flow ----------------------------------------------------------
 
 func say(who: String, text: String) -> void:
@@ -153,16 +147,18 @@ func start_mission(index: int) -> void:
 		push_error("No missions loaded.")
 		return
 	mission_index = clampi(index, 0, missions.size() - 1)
-	mission = missions[mission_index]
+	mission = (missions[mission_index] as Dictionary).duplicate(true)
 	time_left = float(mission.get("time_limit", 480.0))
+	elapsed_time = 0.0
+	tutorial_stage = 0
+	_lesson_delay = -1.0
+	_lesson_note_start = 0
 	exposure = 0.0
 	transmissions = 0
 	var wind: Dictionary = mission.get("wind", {})
 	wind_from = float(wind.get("from", 0.0))
 	wind_speed = float(wind.get("speed", 0.0))
 	flights_left = (mission.get("flights", []) as Array).duplicate()
-	smoke_rounds = int(mission.get("smoke_rounds", 3))
-	smoke = {}
 	targets = _make_units(mission.get("targets", []), false)
 	friendlies = _make_units(mission.get("friendlies", []), true)
 	last_impacts = []
@@ -170,7 +166,6 @@ func start_mission(index: int) -> void:
 	recorded_entries.clear()
 	_next_note_id = 0
 	field_notes_text = ""
-	_draft_revision = 0
 	_reset_card()
 	radio.reset(
 		float(mission.get("frequency", 124.35)),
@@ -184,30 +179,95 @@ func start_mission(index: int) -> void:
 	running = true
 	paused = false
 	mission_started.emit(mission_index)
-	card_changed.emit()
 	notepad_changed.emit()
-	printed_card_changed.emit()
-	smoke_changed.emit()
 	say("TELEPRINTER", "New orders printing. Read them at the teleprinter.")
+	if is_tutorial():
+		say("INSTRUCTOR", "Training is untimed. Take as long as you need. Observe the trucks with B, then click your compass and range readings to keep notes.")
 
 
 func tick(delta: float) -> void:
 	if not running:
 		return
-	time_left = maxf(time_left - delta, 0.0)
+	elapsed_time += delta
+	if not is_tutorial(): time_left = maxf(time_left - delta, 0.0)
 	radio.tick(delta)
-	_tick_smoke(delta)
 	if _end_timer >= 0.0:
 		_end_timer -= delta
 		if _end_timer <= 0.0:
 			_finish()
 		return
 	if targets_alive() == 0:
-		_schedule_end("All targets destroyed", END_DELAY)
-	elif time_left <= 0.0:
+		if is_tutorial() and tutorial_stage < tutorial_lesson_count() - 1:
+			if radio.phase != Radio.Phase.IDLE: return
+			if _lesson_delay < 0.0:
+				_lesson_delay = 8.0
+				say("INSTRUCTOR", "Target destroyed. Good work. Stay at your equipment; the next training target is being prepared.")
+			else:
+				_lesson_delay -= delta
+				if _lesson_delay <= 0.0: _advance_tutorial()
+		else:
+			_schedule_end("Training complete" if is_tutorial() else "All targets destroyed", END_DELAY)
+	elif not is_tutorial() and time_left <= 0.0:
 		_schedule_end("Out of time", 1.0)
-	elif flights_left.is_empty() and radio.phase == Radio.Phase.IDLE:
+	elif not is_tutorial() and flights_left.is_empty() and radio.phase == Radio.Phase.IDLE:
 		_schedule_end("No flights left", END_DELAY)
+
+
+func is_tutorial() -> bool:
+	return bool(mission.get("tutorial", false))
+
+
+func tutorial_lesson_count() -> int:
+	return 1 + (missions[mission_index].get("tutorial_followups", []) as Array).size() if is_tutorial() else 0
+
+
+func _advance_tutorial() -> void:
+	var lessons: Array = missions[mission_index].get("tutorial_followups", [])
+	var lesson: Dictionary = lessons[tutorial_stage]
+	var source: Dictionary = {}
+	for candidate: Dictionary in missions:
+		if str(candidate.id) == str(lesson.mission):
+			source = candidate
+			break
+	assert(not source.is_empty(), "Tutorial lesson references an unknown mission.")
+	tutorial_stage += 1
+	_lesson_delay = -1.0
+	_lesson_note_start = _next_note_id
+	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind"]:
+		mission[key] = source[key].duplicate(true) if source[key] is Array or source[key] is Dictionary else source[key]
+	mission.orders = lesson.orders
+	mission["lesson_title"] = lesson.title
+	wind_from = float(mission.wind.from)
+	wind_speed = float(mission.wind.speed)
+	flights_left = (mission.flights as Array).duplicate()
+	targets = _make_units(mission.targets, false)
+	friendlies = _make_units(mission.friendlies, true)
+	last_impacts.clear()
+	radio.configure_contacts(float(mission.frequency), str(mission.radio_set), str(mission.radio_mode), float(mission.ground_frequency), float(mission.get("tuning_tolerance", 0.0125)), mission.air_nets)
+	_invalidate_printed_card()
+	objectives_changed.emit()
+	say("TELEPRINTER", "Training lesson %d of %d: %s. New targets and AIR channels are on the wall orders." % [tutorial_stage + 1, tutorial_lesson_count(), lesson.title])
+	say("INSTRUCTOR", str(lesson.guidance))
+
+
+func tutorial_hint() -> String:
+	if not is_tutorial() or not running: return ""
+	var prefix := "TRAINING %d/%d — " % [tutorial_stage + 1, tutorial_lesson_count()]
+	if targets_alive() == 0: return prefix + "Target destroyed. Stay at your post for the next orders."
+	match radio.phase:
+		Radio.Phase.SENDING: return prefix + "Listen for the pilot's readback."
+		Radio.Phase.READBACK: return prefix + "Compare the readback with your grid. READBACK CORRECT if it matches; REPEAT if wrong."
+		Radio.Phase.INBOUND: return prefix + "Flight inbound. Watch the valley and wait for the run-in call."
+		Radio.Phase.RUN_IN: return prefix + "CLEARED HOT authorises release. ABORT cancels before weapons release."
+	if not notepad.has("bearing") or not notepad.has("range"):
+		return prefix + "B observes; C sights bearing. F equips the rangefinder. Lower it with V and click its readings."
+	var current_plot := recorded_entries.any(func(entry: Dictionary) -> bool: return int(entry.id) > _lesson_note_start and entry.kind == "plot")
+	if not current_plot:
+		return prefix + "Drag a bearing line and distance circle on the table; mark their crossing to note the grid."
+	if not radio.is_ready(): return prefix + "Walk to MAIN POWER, pull its lever and let the receivers warm."
+	if radio.contact_data().is_empty(): return prefix + "Read the new AIR channel on the wall. Select its radio type and tune its frequency."
+	if not is_valid_grid(str(card.grid)): return prefix + "Enter the handboard grid using the desk's six digit wheels, then TRANSMIT."
+	return prefix + "Check the target grid and attack heading, then press TRANSMIT. Practice sorties are unlimited."
 
 
 func targets_alive() -> int:
@@ -264,6 +324,9 @@ func _finish() -> void:
 		grade = "C"
 	elif score >= 25.0:
 		grade = "D"
+	if is_tutorial():
+		score = 100.0
+		grade = "OK"
 	var result := {
 		"reason": _end_reason,
 		"destroyed": destroyed,
@@ -273,7 +336,9 @@ func _finish() -> void:
 		"transmissions": transmissions,
 		"score": int(round(score)),
 		"grade": grade,
-		"success": destroyed * 2 >= total and lost == 0 and _end_reason != TOWER_LOST,
+		"success": is_tutorial() or (destroyed * 2 >= total and lost == 0 and _end_reason != TOWER_LOST),
+		"tutorial": is_tutorial(),
+		"lessons_completed": tutorial_stage + 1 if is_tutorial() else 0,
 		"last_mission": mission_index >= missions.size() - 1,
 	}
 	mission_ended.emit(result)
@@ -282,13 +347,10 @@ func _finish() -> void:
 # --- Strike card and notepad -----------------------------------------------
 
 func _reset_card() -> void:
-	card = {"grid": "", "flight": "", "heading": 0, "mark": false,
-		"frequency": 0.0, "radio_set": "", "mode": "AM"}
+	card = {"grid": "", "flight": "", "heading": 0}
 	printed_card = {}
 	card_mount = ""
 	printed_card_stale = false
-	card_carried = false
-	card_inserted = false
 	card_status = "Record a bearing, range and grid to print a reference data card."
 
 
@@ -298,11 +360,6 @@ func set_card_grid(grid: String) -> void:
 		return
 	card.grid = grid
 	_invalidate_printed_card()
-
-
-func set_notepad(bearing: float, range_m: float) -> void:
-	note_bearing(bearing)
-	note_range(range_m)
 
 
 func note_bearing(value: float) -> void:
@@ -403,9 +460,8 @@ static func format_time_of_day(seconds: float) -> String:
 func remove_recorded_entry(entry_id: int) -> bool:
 	for index in recorded_entries.size():
 		if int(recorded_entries[index].id) == entry_id:
-			var affects_grid := (recorded_entries[index].values as Dictionary).has("grid")
 			recorded_entries.remove_at(index)
-			_rebuild_notepad(affects_grid)
+			_rebuild_notepad()
 			return true
 	return false
 
@@ -428,10 +484,10 @@ func clear_note(key: String) -> void:
 			recorded_entries[index].text = _entry_text(values, str(recorded_entries[index].get("label", "")), str(recorded_entries[index].get("unit", "")), str(recorded_entries[index].kind))
 			recorded_entries[index].value = values.get(str(recorded_entries[index].kind), values.duplicate(true))
 	if changed:
-		_rebuild_notepad(key == "grid")
+		_rebuild_notepad()
 
 
-func _rebuild_notepad(_update_grid: bool) -> void:
+func _rebuild_notepad() -> void:
 	notepad = {}
 	for entry in recorded_entries:
 		for key: String in entry.values:
@@ -455,7 +511,7 @@ func print_card_problem() -> String:
 	if not notepad.has("bearing"):
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
-		return "Record a positive range from the scope."
+		return "Record a positive range from the rangefinder."
 	if not is_valid_grid(str(notepad.get("grid", card.grid))):
 		return "Plot the recorded bearing and range on the map, then pencil the grid."
 	return ""
@@ -465,12 +521,11 @@ func print_strike_card() -> bool:
 	var problem := print_card_problem()
 	if problem != "":
 		card_status = problem
-		printed_card_changed.emit()
 		return false
 	_print_serial += 1
 	var reference_grid := str(notepad.get("grid", card.grid))
 	printed_card = {
-		"serial": _print_serial, "revision": _draft_revision,
+		"serial": _print_serial,
 		"mission_id": str(mission.get("id", mission_index)),
 		"grid": reference_grid, "bearing": float(notepad.bearing),
 		"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
@@ -481,96 +536,40 @@ func print_strike_card() -> bool:
 		"entries": recorded_entries.duplicate(true),
 		"readings": notepad.duplicate(true),
 		"flight": str(card.flight), "heading": int(card.heading),
-		"mark": bool(card.mark), "notes": field_notes_text,
+		"notes": field_notes_text,
 	}
-	_set_card_mount("printer")
+	card_mount = "printer"
 	printed_card_stale = false
 	card_status = "Data card %03d printed. Take it from the card table." % _print_serial
-	printed_card_changed.emit()
-	card_changed.emit()
 	return true
-
-
-func has_current_printed_card() -> bool:
-	return has_data_card() and not printed_card_stale
-
-
-func print_data_card() -> bool:
-	return print_strike_card()
 
 
 func has_data_card() -> bool:
 	return not printed_card.is_empty() and str(printed_card.get("mission_id", "")) == str(mission.get("id", mission_index))
 
 
-func has_reference_card() -> bool:
-	return has_data_card()
-
-
-func take_printed_card() -> bool:
-	return take_data_card()
-
-
-func insert_strike_card() -> bool:
-	return attach_data_card("radio")
-
-
 func take_data_card() -> bool:
 	if not has_data_card() or card_carried:
 		card_status = "Print a data card at the card table, then take it."
-		printed_card_changed.emit()
 		return false
-	_set_card_mount("")
+	card_mount = ""
 	card_status = "Carrying data card %03d. Pin it to the map or clip it to the radio." % int(printed_card.serial)
-	printed_card_changed.emit()
-	card_changed.emit()
 	return true
 
 
 func attach_data_card(mount: String) -> bool:
 	if mount not in ["map", "radio"] or not has_data_card() or not card_carried:
 		card_status = "Take a printed data card before attaching it."
-		printed_card_changed.emit()
 		return false
-	_set_card_mount(mount)
+	card_mount = mount
 	card_status = "Data card %03d %s as a reference." % [int(printed_card.serial), "pinned to the map" if mount == "map" else "clipped to the radio"]
-	printed_card_changed.emit()
-	card_changed.emit()
 	return true
 
 
-func _set_card_mount(mount: String) -> void:
-	card_mount = mount
-	card_carried = not printed_card.is_empty() and mount == ""
-	card_inserted = not printed_card.is_empty() and mount == "radio"
-
-
 func _invalidate_printed_card() -> void:
-	_draft_revision += 1
 	if not printed_card.is_empty():
 		printed_card_stale = true
 		card_status = "Notes changed. The physical data card retains its earlier readings."
-	printed_card_changed.emit()
-	card_changed.emit()
-
-
-func cycle_flight() -> void:
-	var unique: Array = []
-	for f in flights_left:
-		if not unique.has(f):
-			unique.append(f)
-	if unique.is_empty():
-		card.flight = ""
-	else:
-		card.flight = unique[(unique.find(card.flight) + 1) % unique.size()]
-	card_changed.emit()
-
-
-func cycle_heading(step: int) -> void:
-	var i := HEADINGS.find(int(card.heading))
-	if i < 0:
-		i = posmod(int(round(float(card.heading) / 45.0)), HEADINGS.size())
-	set_attack_heading(float(HEADINGS[posmod(i + step, HEADINGS.size())]))
 
 
 func set_attack_heading(degrees: float) -> void:
@@ -580,53 +579,20 @@ func set_attack_heading(degrees: float) -> void:
 	if int(card.heading) == heading:
 		return
 	card.heading = heading
-	card_changed.emit()
-
-
-func toggle_mark() -> void:
-	card.mark = not card.mark
-	card_changed.emit()
 
 
 func consume_flight(flight_id: String) -> void:
-	flights_left.erase(flight_id)
+	if not is_tutorial(): flights_left.erase(flight_id)
 	if not flights_left.has(card.flight):
 		card.flight = ""
-	card_changed.emit()
 
 
-# --- Smoke, exposure, strikes ----------------------------------------------
+# --- Exposure and strikes ----------------------------------------------
 
-## Fires a smoke round at the grid on the strike card. Returns what happened.
-func fire_smoke() -> String:
-	if not running:
-		return "Nothing to mark."
-	if smoke_rounds <= 0:
-		return "Launcher is empty."
-	if not is_valid_grid(str(card.grid)):
-		return "Enter a valid target grid (000-000) before firing a smoke marker."
-	smoke_rounds -= 1
-	var en := en_of_grid(card.grid) + Vector2(rng.randfn(0.0, 12.0), rng.randfn(0.0, 12.0))
-	smoke = {"en": en, "age": 0.0}
-	smoke_changed.emit()
-	return "Red smoke away on grid %s. %d rounds left." % [card.grid, smoke_rounds]
-
-
-func _tick_smoke(delta: float) -> void:
-	if smoke.is_empty():
-		return
-	smoke["age"] = float(smoke["age"]) + delta
-	var downwind := Strike.dir_from_bearing(wind_from + 180.0)
-	smoke["en"] = (smoke["en"] as Vector2) + downwind * wind_speed * SMOKE_DRIFT * delta
-	if float(smoke["age"]) >= SMOKE_LIFETIME:
-		smoke = {}
-		smoke_changed.emit()
-
-
-## Every transmission helps the enemy find the tower.
 func add_exposure(amount: float, counts_as_transmission: bool) -> void:
 	if counts_as_transmission:
 		transmissions += 1
+	if is_tutorial(): return
 	var before := exposure
 	exposure = minf(exposure + amount, 100.0)
 	for mark: float in [50.0, 75.0]:
@@ -640,9 +606,9 @@ func add_exposure(amount: float, counts_as_transmission: bool) -> void:
 		_schedule_end(TOWER_LOST, 2.5)
 
 
-func resolve_strike(flight_id: String, aim: Vector2, heading: float, marked: bool) -> Dictionary:
+func resolve_strike(flight_id: String, aim: Vector2, heading: float) -> Dictionary:
 	var ac: Dictionary = aircraft.get(flight_id, {})
-	var points := Strike.impact_points(ac, aim, heading, wind_from, wind_speed, marked, rng)
+	var points := Strike.impact_points(ac, aim, heading, wind_from, wind_speed, rng)
 	var radius := float(ac.get("radius", 30.0))
 	var kills: Array = ac.get("kills", [])
 	var hit_enemy := 0

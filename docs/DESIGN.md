@@ -12,7 +12,7 @@ Short version of the design doc, kept next to the code.
 3. **You never leave the room.** The tower is the only set. The war is
    something you see through glass and hear through a headset.
 4. **Slow machines create planning.** The radio warms up, aircraft take
-   time to arrive, the scope traverses slowly. Good players use the wait.
+   time to arrive, the rangefinder traverses slowly. Good players use the wait.
 
 ## Setting
 
@@ -29,8 +29,8 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 4. Read the air (wind vane, anemometer, light).
 5. Read the available flight channels on the wall orders.
 6. Read the held reference map without moving. Walk to the sloped drafting table,
-   construct a bearing line and range circle, and mark their crossing to
-   record the fix on the handboard. Free two-point measurements remain
+   drag a bearing line and range circle, then mark their crossing to
+   record the fix on the handboard. Free dragged measurements remain
    available. Optionally print a reference card at the separate card table and pin it to equipment.
 7. Switch on MAIN POWER, turn the receiver type cog and tune the desired
    flight's working channel. Enter grid and heading at the separate
@@ -44,7 +44,9 @@ lone air controller. The stairwell is sealed; supplies come up by dumbwaiter.
 ## Three clocks
 
 The physical wall clock shows time of day. Missions retain their configured
-time limits alongside the pressures below. Clicking the clock records the
+time limits alongside the pressures below. The opening tutorial has no deadline,
+unlimited practice sorties and no exposure failures; after each cleared target
+group it prints new teaching orders without resetting equipment or notes. Clicking the clock records the
 current HH:MM:SS as an observation.
 
 - **Ground clock**: the unit that asked for help is losing ground.
@@ -59,14 +61,14 @@ current HH:MM:SS as an observation.
 | Binoculars | B looks through the binoculars; B again stows them; right drag aims | Sway, focus |
 | Portable optics | Authored props, built-in RF magnetic compass and 0.1° readout, retained deployed aim, optical reticles and separate coarse/fine mechanisms | More optical distortion and weather effects |
 | Compass and handboard | Eye-level handheld sighting compass; nearly blank notes with one heading, flowing readings, right-click erase and free writing | Hands/pencil animation and richer handwriting |
-| Maps | M raises a held geographic reference; a supported sloped drafting table constructs bearing lines/range circles, snaps marked fixes and retains two-point measurements | Multiple sheets, grease-pencil colors, wipe |
+| Maps | M raises a held geographic reference; a larger sloped drafting table uses direct dragging for lines/circles, live readings and snapped fixes; compact edge pencils leave the chart dominant | Multiple sheets, grease-pencil colors, wipe |
 | Wind | Large high-mounted dials, correct scales and click-to-record | Gusts, cloud base, daylight |
 | Radio | Walk to separate receiver cabinet and transmission desk; MAIN POWER starts receivers, authored coarse/fine wheels, six manual grid drums, tuned channel selects flight, separate readback and release controls | Ground-net conversations, antenna/fuse faults, jamming |
 | Reference card | Separate card-printing table, immutable notes snapshot, carry/pin to map or radio; never gates operation | Multiple-card inventory |
 | Aircraft | Four types with different blast, accuracy, arrival | Fuel windows, multiple passes, corrections from the mark |
 | Target marking | Grid-based strikes; no smoke projector in the room | Ground-laid smoke, colours and flares |
 | Exposure | Mortar near-misses, tower knocked out | Cracked glass, cut phone line, antenna knocked off line |
-| Missions | Three, data-driven | Twelve-mission campaign, tool unlocks, endless mode |
+| Missions | Untimed three-lesson tutorial followed by two operational assignments; data-driven targets and teaching orders | Twelve-mission campaign, tool unlocks, endless mode |
 | Feedback | Wind/generator/static loops, spatial aircraft and bombs, printer/switch effects, live wall radio log | Recorded pilot voice fragments |
 
 ## Build order

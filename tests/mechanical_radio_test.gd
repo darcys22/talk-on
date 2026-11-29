@@ -13,12 +13,12 @@ var _accumulated := true
 func _ready() -> void:
 	_muted = Sound.is_muted()
 	_accumulated = Input.use_accumulated_input
-	Sound.set_muted(true)
+	Sound.set_muted(true, false)
 	Input.use_accumulated_input = false
 	get_window().size = Vector2i(1440, 900)
 	get_window().content_scale_size = Vector2i(1440, 900)
 	await _run()
-	Sound.set_muted(_muted)
+	Sound.set_muted(_muted, false)
 	Input.use_accumulated_input = _accumulated
 	await Sound.shutdown()
 	if _failures.is_empty():

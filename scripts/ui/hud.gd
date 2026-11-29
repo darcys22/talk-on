@@ -1,18 +1,11 @@
 class_name Hud
 extends Control
-## The little that is always on screen: a dot, the interaction prompt, and
-## radio chatter as text (standing in for voices until there is audio).
+## Pointer prompts and controls for physical tools, reference cards and sound.
 
 signal tool_requested(which: String)
 signal mute_requested
 
-const LINE_LIFE := 12.0
-const MAX_LINES := 2
-
 var prompt := ""
-var show_crosshair := true
-var show_log := true
-var binoculars := false
 var show_tools := false
 var interaction_hot := false
 var card_in_hand := false
@@ -22,8 +15,6 @@ var rangefinder_deployed := false
 var rangefinder_optics := false
 
 var _prompt_label: Label
-var _log_label: Label
-var _lines: Array = []
 var _tools: GridContainer
 var _audio_button: Button
 var _card_label: Label
@@ -41,15 +32,6 @@ func _ready() -> void:
 	_prompt_label.anchor_bottom = 1.0
 	_prompt_label.offset_top = -148.0
 	_prompt_label.offset_bottom = -104.0
-	_log_label = _make_label(15)
-	_log_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_log_label.anchor_top = 0.55
-	_log_label.offset_left = 24.0
-	_log_label.offset_bottom = -90.0
-	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_log_label.anchor_right = 0.6
-	Game.log_line.connect(_on_log_line)
-	Game.mission_started.connect(func(_i: int) -> void: _lines.clear())
 	_tools = GridContainer.new()
 	_tools.columns = 5
 	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -113,13 +95,7 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
-func _on_log_line(who: String, text: String) -> void:
-	_lines.append({"text": "%s: %s" % [who, text], "age": 0.0})
-	while _lines.size() > MAX_LINES:
-		_lines.pop_front()
-
-
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	_prompt_label.text = prompt
 	_tools.visible = show_tools
 	var sight := _tools.get_node("ToolOptics") as Button
@@ -133,35 +109,6 @@ func _process(delta: float) -> void:
 	_audio_button.visible = show_tools
 	_audio_button.position = Vector2(size.x - 130, 20)
 	_audio_button.size = Vector2(106, 38)
-	_audio_button.text = "SOUND OFF" if audio_muted else "SOUND ON"
+	_audio_button.text = "UNMUTE" if audio_muted else "MUTE"
+	_audio_button.tooltip_text = "Enable game sound" if audio_muted else "Mute game sound"
 	_card_label.visible = show_tools and card_in_hand
-	var shown: PackedStringArray = []
-	for line: Dictionary in _lines:
-		if not Game.paused:
-			line.age += delta
-		if line.age < LINE_LIFE:
-			shown.append(line.text)
-	_log_label.text = "\n".join(shown) if show_log else ""
-	queue_redraw()
-
-
-func _draw() -> void:
-	var centre := size * 0.5
-	if binoculars:
-		_draw_mask(centre, minf(size.x, size.y) * 0.46)
-	elif show_crosshair:
-		if interaction_hot:
-			draw_arc(centre, 7, 0, TAU, 24, Color(0.94, 0.77, 0.42), 1.5)
-		else:
-			draw_circle(centre, 2.0, Color(1, 1, 1, 0.55))
-
-
-## Blacks out everything outside a circle, for binoculars.
-func _draw_mask(centre: Vector2, radius: float) -> void:
-	var black := Color.BLACK
-	draw_rect(Rect2(0, 0, centre.x - radius, size.y), black)
-	draw_rect(Rect2(centre.x + radius, 0, size.x - centre.x - radius, size.y), black)
-	draw_rect(Rect2(0, 0, size.x, centre.y - radius), black)
-	draw_rect(Rect2(0, centre.y + radius, size.x, size.y - centre.y - radius), black)
-	var ring := radius * 0.45
-	draw_arc(centre, radius + ring * 0.5, 0.0, TAU, 96, black, ring + 2.0)

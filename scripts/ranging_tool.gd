@@ -165,6 +165,9 @@ func toggle_optics() -> void:
 func lower_optics() -> void:
 	if optics_active and deployed and equipped == "rangefinder":
 		player.look_heading(yaw, pitch)
+	if equipped == "binoculars":
+		equipped = ""
+		_binocular_rig.hide()
 	optics_active = false
 	player.optics_active = false
 	player.camera.make_current()

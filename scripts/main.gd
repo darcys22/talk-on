@@ -22,10 +22,6 @@ var _right_travel := 0.0
 var _drag_surface: WorldSurface
 var _hover_surface: WorldSurface
 var _keyboard_surface: WorldSurface
-var _focus_id := ""
-var _saved_position := Vector3.ZERO
-var _saved_heading := 0.0
-var _saved_pitch := 0.0
 
 
 func _ready() -> void:
@@ -37,7 +33,6 @@ func _ready() -> void:
 	player = Player.new()
 	add_child(player)
 	player.walked.connect(func() -> void:
-		_focus_id = ""
 		if ranging != null and ranging.deployed and ranging.optics_active and ranging.equipped == "rangefinder":
 			ranging.lower_optics()
 	)
@@ -47,7 +42,6 @@ func _ready() -> void:
 		views[entry[0]] = entry[1]
 		layer.add_child(entry[1])
 		(entry[1] as StationView).action_requested.connect(_on_station_action)
-		(entry[1] as StationView).exit_requested.connect(func() -> void: set_mode("walk"))
 	var controls := {"map": MapView.new()}
 	for definition: Dictionary in tower.get_control_surfaces():
 		var id := str(definition.id)
@@ -82,7 +76,6 @@ func _add_surface(id: String, view: StationView, anchor: Node3D, dimensions: Vec
 	anchor.add_child(surface)
 	surface.setup(id, view, dimensions, pixels)
 	view.action_requested.connect(_on_station_action)
-	view.exit_requested.connect(_leave_station)
 	views[id] = view
 	surfaces[id] = surface
 
@@ -90,8 +83,6 @@ func _add_surface(id: String, view: StationView, anchor: Node3D, dimensions: Vec
 func _process(delta: float) -> void:
 	_notice_time = maxf(_notice_time - delta, 0.0)
 	player.text_entry_active = _text_entry_has_focus()
-	hud.binoculars = false
-	hud.show_crosshair = false
 	hud.show_tools = mode == "walk"
 	hud.card_in_hand = Game.card_carried
 	hud.audio_muted = Sound.is_muted()
@@ -127,6 +118,8 @@ func _process(delta: float) -> void:
 				hud.interaction_hot = true
 		if _notice_time > 0:
 			hud.prompt = _notice
+		elif hud.prompt == "":
+			hud.prompt = Game.tutorial_hint()
 	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hud.interaction_hot else Input.CURSOR_ARROW)
 
 
@@ -185,7 +178,6 @@ func _route_pointer(event: InputEventMouse) -> void:
 			_right_surface = null
 			_right_look = true
 			_release_text_focus()
-			_focus_id = ""
 			player.leave_focus()
 			player.focus_fov = Player.FOV_NORMAL
 		else:
@@ -211,7 +203,6 @@ func _route_pointer(event: InputEventMouse) -> void:
 		if event.pressed and (under.is_empty() or str((under.surface as WorldSurface).surface_id) not in ["map", "handboard"]):
 			_release_text_focus()
 			_right_look = true
-			_focus_id = ""
 			player.leave_focus()
 			player.focus_fov = Player.FOV_NORMAL
 			return
@@ -335,7 +326,6 @@ func _release_text_focus() -> void:
 
 func start_mission(index: int) -> void:
 	_notice_time = 0.0
-	_focus_id = ""
 	player.reset_post()
 	ranging.reset_equipment()
 	Game.start_mission(index)
@@ -344,13 +334,6 @@ func start_mission(index: int) -> void:
 
 
 func set_mode(new_mode: String) -> void:
-	if new_mode in ["map", "radio", "transmit", "tuning"]:
-		if mode != "walk": set_mode("walk")
-		focus_station(new_mode)
-		return
-	if new_mode in ["handboard", "compass"]:
-		_open_tool(new_mode)
-		return
 	mode = new_mode
 	for key: String in ["title", "pause", "debrief"]:
 		(views[key] as Control).visible = key == mode
@@ -359,45 +342,10 @@ func set_mode(new_mode: String) -> void:
 	ranging.enabled = mode == "walk"
 	if mode != "walk": ranging.lower_optics()
 	player.camera.make_current()
-	_right_look = false
-	_right_pending = null
-	_right_surface = null
-	_drag_surface = null
-	_drag_mechanism = null
-	mechanical_radio.cancel_drag()
+	_cancel_pointer_drag()
 	_release_text_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Game.paused = mode != "walk"
-	hud.show_log = false
-
-
-## Capture/test camera fixture. Player inputs never move to a station.
-func focus_station(id: String) -> void:
-	if id == "radio": id = "transmit"
-	if not surfaces.has(id) and id not in ["transmit", "tuning"]: return
-	_release_text_focus()
-	_cancel_pointer_drag()
-	ranging.stow()
-	player.map_raised = false
-	if _focus_id == id:
-		player.position = _saved_position
-		player.leave_focus()
-		player.look_heading(_saved_heading, _saved_pitch)
-		player.focus_fov = Player.FOV_NORMAL
-		_focus_id = ""
-		return
-	if _focus_id == "":
-		_saved_position = player.position
-		_saved_heading = -rad_to_deg(player.rotation.y)
-		_saved_pitch = rad_to_deg(player.camera.rotation.x)
-	_focus_id = id
-	match id:
-		"map": player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.40), (surfaces.map as WorldSurface).global_position + Vector3(0.25, 0, 0), Player.FOV_NORMAL)
-		"transmit": player.focus_at(Vector3(1.40, Tower.FLOOR_Y, -0.40), Vector3(0.50, Tower.FLOOR_Y + 1.25, 1.85), 68.0)
-		"tuning": player.focus_at(Vector3(-1.30, Tower.FLOOR_Y, 1.20), Vector3(-1.30, Tower.FLOOR_Y + 1.30, 3.10), 64.0)
-	player.handboard_raised = false
-	player.map_raised = false
-	Sound.paper()
 
 
 func _open_tool(which: String) -> void:
@@ -445,12 +393,7 @@ func _cancel_pointer_drag() -> void:
 	_right_travel = 0
 	mechanical_radio.cancel_drag()
 	ranging.cancel_drag()
-
-
-func _leave_station() -> void:
-	player.handboard_raised = false
-	player.compass_raised = false
-	player.map_raised = false
+	(views.map as MapView).cancel_drag()
 
 
 func _use_station(station: Dictionary) -> void:
@@ -495,7 +438,6 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var targets: Array = tower.stations.duplicate()
 	targets.append_array(player.compass_targets())
 	for station: Dictionary in targets:
-		if str(station.id) in ["map", "radio", "transmit", "tuning", "scope", "teleprinter", "card_printer"]: continue
 		var offset: Vector3 = station.pos - origin
 		var distance := offset.length()
 		if obstruction + 0.03 < distance: continue
@@ -542,13 +484,12 @@ func _on_station_action(action: String) -> void:
 		"quit":
 			Game.running = false
 			set_mode("title")
-		"handboard", "compass", "map", "binoculars", "rangefinder", "optics", "deploy": _open_tool(action)
-		"write_bearing": _use_station({"id": "compass_note"})
-		"mute": _toggle_audio()
 
 
 func _toggle_audio() -> void:
+	Sound.start_session()
 	Sound.set_muted(not Sound.is_muted())
+	if not Sound.is_muted(): Sound.click()
 
 
 func _on_mission_ended(result: Dictionary) -> void:

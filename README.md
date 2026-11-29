@@ -17,10 +17,10 @@ and sound are original; Blender is only needed to rebuild the model sources.
 ## Play it
 
 Play in your browser at **<https://darcys22.github.io/talk-on/>**.
-Use a desktop keyboard and mouse: click **TAKE YOUR POST**. The pointer stays
+Use a desktop keyboard and mouse: click **START TRAINING**. The pointer stays
 visible. Hold **right mouse and drag** to look; click the controls directly on
 the equipment. **Esc** pauses. There are no separate station screens.
-The **SOUND** button mutes or restores the soundscape.
+The **MUTE / UNMUTE** button controls sound and confirms when it is enabled.
 
 To run it in the Godot editor:
 
@@ -36,9 +36,9 @@ Or download a ready-made build from the **Actions** tab of this repository
 | --- | --- | --- |
 | 1 | Orders and clock | Read the wall orders. Click an AIR line to record its callsign's type and frequency. Click the wall clock to write its **HH:MM:SS** reading on your handboard. |
 | 2 | Rangefinder | **F** equips the stereo rangefinder and **V** looks through or lowers it. Align the split reticle with the coarse/fine range wheels. Lower the eyepiece to see the range drum and built-in compass together. Click the range and bearing windows to record their readings separately; bearing is shown to 0.1°. |
-| 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
+| 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. **V** also fully stows them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
 | 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
-| 5 | Plotting table | **M** raises a reference map without moving you. Walk to the sloped drafting table to plot: select **BEARING LINE**, enter your bearing and click its origin; select **DISTANCE CIRCLE**, enter metres and click the same origin as its centre. Choose **MARK POINT** and click their crossing to write the fix's bearing, range and grid on the handboard. **MEASURE LINE** retains free two-click measurements. Plotting never fills radio digits. |
+| 5 | Plotting table | **M** raises a reference map without moving you. Walk to the larger sloped drafting table. Choose a small pencil label along its near edge: **BEARING** drags from an origin toward your bearing; **CIRCLE** drags from a centre out to your range. Read the changing figures beside your stroke. Drag a line or circle to adjust it, or its small square grip to move its origin. **POINT** marks their crossing and writes the fix on the handboard. **MEASURE** draws a measured line with one drag. Plotting never fills radio digits. |
 | 6 | Card table, optional | On the separate little printing table, press the labelled red **PRINT DATA CARD** button. Take the card from the output tray. Pin it to the map or clip it to the radio as reference. It retains its printed readings when notes change. |
 | 7 | Receiver cabinet | Walk to the tuning cabinet. Pull **MAIN POWER** and let the valves warm; it supplies the receivers together. Turn the type wheel, then the coarse and fine tuning wheels to reach a flight channel. The frequency, signal needle and callsign identify contact. |
 | 8 | Transmission desk | Walk to the adjacent operating desk. Turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
@@ -56,10 +56,15 @@ The large wind instruments are high on the west wall near the roof. Click a
 dial to record it. Keep the receiver volume audible to hear the flight.
 Opening squelch lets background radio hiss through; it does not tune a channel.
 
-Every transmission helps the enemy locate the tower. Too many and the
-mortars find you. Friendly troops show yellow ground panels.
-The wall clock shows time of day. Each mission also has a time limit, so
-observe, plot and make the call before the opportunity expires.
+The opening assignment is an **untimed three-lesson tutorial**. Destroy the trucks,
+then new orders introduce tanks and the tripod/UHF radio, followed by infantry,
+wind and attack heading. You stay at your equipment with notes and tuning intact.
+Practice sorties are unlimited, and radio use cannot trigger mortar punishment.
+Hints follow your current observations and the pilot conversation.
+
+After training, operational assignments have finite sorties and time limits.
+Every transmission then helps the enemy locate the tower. Friendly troops show
+yellow ground panels. The physical wall clock always shows time of day.
 
 ## Controls
 
@@ -70,7 +75,7 @@ observe, plot and make the call before the opportunity expires.
 | Left click | Operate the pointed control or record a reading |
 | Hold left + pull | Turn the grabbed wheel from any point on its face; release to stop |
 | Right click | Erase a handboard observation or map line |
-| B / BINOCULARS | Look through binoculars; press again to stow |
+| B / BINOCULARS | Look through binoculars; B or V fully stows them |
 | F / RANGEFINDER | Equip or stow the rangefinder; pick it up when nearby |
 | V / LOOK THROUGH | Look through or lower the equipped optic |
 | P / PLACE / PICK UP | Deploy the carried rangefinder on its tripod, or pick it up nearby |
@@ -82,8 +87,8 @@ observe, plot and make the call before the opportunity expires.
 | Rangefinder: lowered numeric windows | Click range or built-in compass bearing to record that reading |
 | Tripod: separate pan/elevation wheels | Coarse and fine angular adjustment |
 | Optics: right drag / wheel / click | Aim, adjust range drum (Shift for fine), record reading |
-| Plotting table: bearing / distance / point tools | Construct a bearing ray and range circle, then mark their fix |
-| Plotting table: MEASURE LINE | Draw between arbitrary start and end locations with two clicks |
+| Plotting table: BEARING / CIRCLE | Drag to draw or adjust; drag the small square to move the origin |
+| Plotting table: MEASURE / POINT | Drag a measured line; click a crossing to record its grid |
 | Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
 | Radio: type wheel | Choose VHF, UHF, FM1, FM2 or HF |
 | Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
@@ -137,7 +142,7 @@ scripts/ui/              Paper maps, field notes, optical engravings and menus
 data/missions.json       Missions: orders, targets, friendlies, wind, flights
 data/aircraft.json       Flights: arrival time, weapon, blast, accuracy
 data/valley.json         Landmarks, roads and the river
-tests/                  End-to-end strike and procedure regression tests
+tests/                  Strike, procedure, mouse, machinery, tutorial and audio tests
 tools/                   CI helper scripts
 github-pages/           Pages deployment files and local web preview instructions
 docs/DESIGN.md           Design summary and roadmap
@@ -183,7 +188,8 @@ through the player's camera at two window sizes.
 
 1. **Test**: downloads Godot, imports the project and runs the headless
    tests, which load the real scene, exercise compass/range/map/printer/card
-   interactions, check independent radios and fly one complete strike.
+   interactions, check independent radios, fly one complete strike, exercise all
+   training lessons and measure actual mixer output. All six suites must pass.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
    preset generates `build/html/<commit>/index.html` and the supporting engine

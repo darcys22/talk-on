@@ -34,11 +34,11 @@ func _capture() -> void:
 		_main.set_mode("title")
 		await _save("00_startup_instructions")
 		_main.start_mission(0)
-		Sound.set_muted(true)
+		Sound.set_muted(true, false)
 		_main.valley.set_process(false)
 		await _save("01_room_equipment")
 		_prepare_map()
-		_main.focus_station("map")
+		ReviewPose.at_station(_main, "map")
 		await _save("02_map_and_reference")
 		_main._open_tool("handboard")
 		await _save("02b_plotting_fix_and_handboard")
@@ -47,7 +47,7 @@ func _capture() -> void:
 		_main._open_tool("map")
 		await _save("03_handheld_reference_map")
 		_main._open_tool("map")
-		_main.focus_station("tuning")
+		ReviewPose.at_station(_main, "tuning")
 		await _save("04_receiver_cold_mechanisms")
 		Game.radio.toggle_generator()
 		Game.radio.tick(Radio.WARM_TIME + 0.1)
@@ -60,7 +60,7 @@ func _capture() -> void:
 		await _save("05_receiver_tuned_mechanisms")
 		_main.player.focus_at(Vector3(-1.30, Tower.FLOOR_Y, 2.0), Vector3(-1.30, Tower.FLOOR_Y + 1.60, 3.0), 54)
 		await _save("06_receiver_handwheels_closeup")
-		_main.focus_station("transmit")
+		ReviewPose.at_station(_main, "transmit")
 		await _save("07_transmission_desk_ready")
 		Game.radio.transmit_card()
 		Game.radio.tick(Radio.SEND_TIME + 0.1)
@@ -124,11 +124,9 @@ func _capture() -> void:
 		_main._open_tool("rangefinder")
 		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("binoculars")
+		await _save("18_binocular_observer_view")
 		_main._open_tool("optics")
-		await _save("18_binoculars_carried")
-		_main._open_tool("optics")
-		await _save("19_binocular_observer_view")
-		_main._open_tool("binoculars")
+		await _save("19_binoculars_stowed")
 		_main.player.focus_at(Vector3(-2.65, Tower.FLOOR_Y, 0.9), Vector3(-2.65, Tower.FLOOR_Y + 1.1, -0.35))
 		await _save("20_card_printing_table")
 		_look_at_station("frequency_note")
@@ -141,6 +139,16 @@ func _capture() -> void:
 		await _save("24_window_valley_overview")
 		_main.player.focus_at(Vector3(3.05, Tower.FLOOR_Y, 0.5), Vector3(3.05, Tower.FLOOR_Y + 2.90, 3.82), 34)
 		await _save("25_wall_procedure_instructions")
+		for lesson in 2:
+			for unit: Dictionary in Game.targets: unit.alive = false
+			Game.tick(0.1)
+			Game.tick(8.1)
+			_look_at_station("frequency_note")
+			await _save("%02d_training_lesson_%d" % [26 + lesson, lesson + 2])
+		for unit: Dictionary in Game.targets: unit.alive = false
+		Game.tick(0.1)
+		Game.tick(Game.END_DELAY + 0.1)
+		await _save("28_training_complete")
 	print("WORLD REVIEW COMPLETE")
 	await _finish(0)
 
@@ -149,11 +157,9 @@ func _prepare_map() -> void:
 	var map: MapView = _main.views.map
 	_draw_line(map, Vector2(-600, 1500), Vector2(900, 1700))
 	map.select_tool("bearing")
-	map.bearing_input.value = 26.565
-	_plot_click(map, Vector2.ZERO)
+	_plot_drag(map, Vector2.ZERO, Vector2(510, 1020))
 	map.select_tool("distance")
-	map.range_input.value = 1140
-	_plot_click(map, Vector2.ZERO)
+	_plot_drag(map, Vector2.ZERO, Vector2(1140, 0))
 	map.select_tool("mark")
 	_plot_click(map, Vector2(510, 1020))
 	Game.note_frequency(124.350, "VHF", "AM")
@@ -166,16 +172,33 @@ func _prepare_map() -> void:
 
 
 func _draw_line(map: MapView, start: Vector2, end: Vector2) -> void:
-	map._begin_new_line()
-	for point: Vector2 in [start, end]:
-		_plot_click(map, point)
+	map.select_tool("measure")
+	_plot_drag(map, start, end)
+
+
+func _plot_drag(map: MapView, start: Vector2, end: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = map.point_for_en(start)
+	map.handle_mouse(press)
+	var motion := InputEventMouseMotion.new()
+	motion.position = map.point_for_en(end)
+	motion.relative = motion.position - press.position
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	map.handle_mouse(motion)
+	press.position = motion.position
+	press.pressed = false
+	map.handle_mouse(press)
 
 
 func _plot_click(map: MapView, point: Vector2) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.pressed = true
 	event.position = map.point_for_en(point)
+	event.pressed = true
+	map.handle_mouse(event)
+	event.pressed = false
 	map.handle_mouse(event)
 
 
@@ -202,6 +225,6 @@ func _save(name: String) -> void:
 
 
 func _finish(exit_code: int) -> void:
-	Sound.set_muted(_muted)
+	Sound.set_muted(_muted, false)
 	await Sound.shutdown()
 	get_tree().quit(exit_code)

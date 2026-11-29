@@ -5,7 +5,7 @@ extends StationView
 
 func _build() -> void:
 	design_size = Vector2(1000, 650)
-	var start := make_button("TAKE YOUR POST", Rect2(624, 539, 320, 66), func() -> void: action_requested.emit("start"), Color("725933"))
+	var start := make_button("START TRAINING", Rect2(624, 539, 320, 66), func() -> void: action_requested.emit("start"), Color("725933"))
 	start.name = "StartButton"
 	make_button("EXIT", Rect2(42, 560, 130, 40), func() -> void: action_requested.emit("quit"), STEEL, true)
 
@@ -23,13 +23,13 @@ func _draw() -> void:
 	draw_line(Vector2(39, 143), Vector2(947, 143), BRASS, 3)
 	paper(Rect2(41, 166, 904, 337))
 	legend("OPERATOR'S BRIEF", Vector2(66, 205), 25, INK)
-	legend("Alone above the valley. Every call carries a consequence.", Vector2(67, 232), 15, INK)
+	legend("Untimed training. Learn at your pace; new targets follow each lesson.", Vector2(67, 232), 15, INK)
 	draw_line(Vector2(68, 249), Vector2(916, 249), Color("8f815f"), 1)
 	var work := [
 		"01  Read orders; note clock and AIR frequency.",
 		"02  Sight the target with binoculars or RF.",
 		"03  Lower RF; note its bearing and range.",
-		"04  Plot bearing and range; mark their fix.",
+		"04  Drag a bearing line and circle; mark the fix.",
 		"05  Walk to power/tune, enter grid, transmit.",
 		"06  Correct readback; CLEARED HOT at run-in.",
 	]
@@ -47,6 +47,6 @@ func _draw() -> void:
 	for i in controls.size():
 		legend(controls[i], Vector2(552, 280 + i * 30), 13, INK)
 	legend("KEEP TRANSMISSIONS SHORT.", Vector2(69, 478), 16, RED)
-	legend("THE SET WARMS UP. THE AIRCRAFT TAKES TIME. THE ENEMY LISTENS.", Vector2(226, 630), 11, BRASS.lightened(0.45))
+	legend("NO TRAINING DEADLINE. NEW TARGETS PRINT AFTER EACH LESSON.", Vector2(226, 630), 11, BRASS.lightened(0.45))
 	for p: Vector2 in [Vector2(16, 16), Vector2(984, 16), Vector2(16, 634), Vector2(984, 634)]:
 		screw(p)

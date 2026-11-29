@@ -11,7 +11,6 @@ const PANEL := Color(0.95, 0.85, 0.15)
 var _units: Node3D
 var _effects: Node3D
 var _unit_nodes: Dictionary = {}
-var _smoke_node: MeshInstance3D
 var _plane: Node3D
 var _plane_dir := Vector3.ZERO
 var _plane_time := 0.0
@@ -27,18 +26,15 @@ func _ready() -> void:
 	add_child(_units)
 	_effects = Node3D.new()
 	add_child(_effects)
-	_build_smoke()
 	_build_plane()
 	Game.mission_started.connect(_on_mission_started)
+	Game.objectives_changed.connect(_refresh_units)
 	Game.unit_destroyed.connect(_on_unit_destroyed)
 	Game.impacts.connect(_on_impacts)
-	Game.smoke_changed.connect(_on_smoke_changed)
 	Game.aircraft_run.connect(_on_aircraft_run)
 
 
 func _process(delta: float) -> void:
-	if _smoke_node.visible and not Game.smoke.is_empty():
-		_smoke_node.position = Game.world_of(Game.smoke.en, 30.0)
 	if _plane.visible:
 		_plane_time += delta
 		_plane.position += _plane_dir * 150.0 * delta
@@ -190,6 +186,10 @@ func _build_landmarks() -> void:
 # --- Units -----------------------------------------------------------------
 
 func _on_mission_started(_index: int) -> void:
+	_refresh_units()
+
+
+func _refresh_units() -> void:
 	for child in _units.get_children():
 		child.queue_free()
 	for child in _effects.get_children():
@@ -237,17 +237,6 @@ func _on_impacts(points: Array, radius: float) -> void:
 		settle.tween_property(dust, "scale", Vector3(1.5, 2.0, 1.5), 6.0)
 		settle.tween_property(dust.material_override, "albedo_color:a", 0.0, 6.0)
 		settle.chain().tween_callback(dust.queue_free)
-
-
-func _build_smoke() -> void:
-	_smoke_node = _cylinder(5.0, 60.0, Vector3.ZERO, Color(0.9, 0.1, 0.1, 0.7), 9.0)
-	_smoke_node.visible = false
-
-
-func _on_smoke_changed() -> void:
-	_smoke_node.visible = not Game.smoke.is_empty()
-	if _smoke_node.visible:
-		_smoke_node.position = Game.world_of(Game.smoke.en, 30.0)
 
 
 func _build_plane() -> void:

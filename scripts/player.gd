@@ -15,7 +15,6 @@ const LOOK_SENSITIVITY := 0.0025
 
 var camera: Camera3D
 var active := false
-var binoculars := false
 var optics_active := false
 var tool_mode := "title"
 var compass_raised := false

@@ -36,6 +36,7 @@ func _check(condition: bool, message: String) -> void:
 
 func _start(index: int = 0) -> void:
 	Game.start_mission(index)
+	Game.mission.tutorial = false # Exercise finite operational radio rules here.
 	Game.paused = true  # Drive the clocks explicitly; this test never renders.
 
 
@@ -49,9 +50,8 @@ func _prepare_card(set_id: String = "", frequency: float = -1.0, mode: String = 
 	Game.note_frequency(frequency, set_id, mode)
 	Game.set_card_grid("251-152")
 	_check(Game.print_strike_card(), "complete notes and a plotted grid can be printed")
-	_check(Game.take_printed_card(), "printed data card can be taken from the card table")
-	_check(Game.insert_strike_card(), "carried AIR card can be clipped to the radio")
-	Game.cycle_flight()
+	_check(Game.take_data_card(), "printed data card can be taken from the card table")
+	_check(Game.attach_data_card("radio"), "carried AIR card can be clipped to the radio")
 
 
 func _warm_air_set() -> void:
@@ -79,8 +79,9 @@ func _test_independent_notes() -> void:
 	_check(not Game.print_strike_card(), "measured notes still need a plotted grid")
 	Game.set_card_grid("251-152")
 	_check(Game.print_card_problem() == "", "complete handboard and plot satisfy print prerequisites")
-	Game.set_notepad(30.0, 1200.0)
-	_check(Game.notepad.has("frequency") and str(Game.notepad.radio_set) == "VHF", "legacy bearing/range update preserves independently recorded radio notes")
+	Game.note_bearing(30.0)
+	Game.note_range(1200.0)
+	_check(Game.notepad.has("frequency") and str(Game.notepad.radio_set) == "VHF", "recording new bearing/range preserves independently recorded radio notes")
 
 
 func _test_recorded_entries() -> void:
@@ -127,7 +128,7 @@ func _test_rangefinder_bearing_snapshot() -> void:
 
 func _test_print_carry_attach() -> void:
 	_start()
-	_check(not Game.take_printed_card() and not Game.insert_strike_card(), "a card cannot be taken or attached before printing")
+	_check(not Game.take_data_card() and not Game.attach_data_card("radio"), "a card cannot be taken or attached before printing")
 	_check(not Game.note_plot(Vector2.ZERO, Vector2.ZERO), "a zero-length plot is not recorded as a measurement")
 	_check(Game.note_plot(Vector2(100, 200), Vector2(400, 600)), "a measured map line records its data")
 	_check(is_equal_approx(float(Game.notepad.range), 500.0) and is_equal_approx(float(Game.notepad.bearing), rad_to_deg(atan2(300.0, 400.0))), "map bearing and distance are measured from the chosen start point")
@@ -138,16 +139,16 @@ func _test_print_carry_attach() -> void:
 	var serial := int(Game.printed_card.serial)
 	var snapshot := Game.printed_card.duplicate(true)
 	_check(str(snapshot.grid) == "240-110" and is_zero_approx(float(snapshot.frequency)), "paper snapshots the plot while leaving unrecorded AIR data blank")
-	_check(Game.take_printed_card() and Game.card_carried and Game.card_mount == "", "taking the card changes only the carry stage")
-	_check(not Game.take_printed_card(), "the same printed card cannot be picked up twice")
+	_check(Game.take_data_card() and Game.card_carried and Game.card_mount == "", "taking the card changes only the carry stage")
+	_check(not Game.take_data_card(), "the same printed card cannot be picked up twice")
 	_check(Game.attach_data_card("map") and Game.card_mount == "map" and not Game.card_carried, "a carried data card can be pinned to the plotting board")
 	Game.note_range(800.0)
 	Game.set_field_notes("New caution written after printing")
-	_check(Game.printed_card_stale and not Game.has_current_printed_card() and Game.has_reference_card(), "new notes mark the old snapshot as earlier data without deleting the reference")
+	_check(Game.printed_card_stale and Game.has_data_card(), "new notes mark the old snapshot as earlier data without deleting the reference")
 	_check(Game.printed_card == snapshot and Game.card_mount == "map", "pinned reference and its nested entries remain immutable while new notes are taken")
 	_check(Game.take_data_card() and Game.card_carried, "a pinned map reference can be picked up again")
 	Game.set_card_grid("777-888")
-	_check(Game.insert_strike_card() and Game.card_inserted and Game.card_mount == "radio", "the same data card can be clipped to the radio")
+	_check(Game.attach_data_card("radio") and Game.card_inserted and Game.card_mount == "radio", "the same data card can be clipped to the radio")
 	_check(str(Game.card.grid) == "777-888" and is_equal_approx(Game.radio.freq, original_tuning), "attaching a reference never fills the manual grid or tunes the set")
 	_check(int(Game.printed_card.serial) == serial, "moving the data card retains its physical serial")
 	_check(Game.take_data_card() and not Game.card_inserted and not Game.attach_data_card("invalid"), "a radio reference can be taken but cannot be attached to an unknown mount")
@@ -162,7 +163,7 @@ func _test_print_carry_attach() -> void:
 func _test_precise_attack_heading() -> void:
 	_start()
 	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
-	Game.print_data_card()
+	Game.print_strike_card()
 	Game.take_data_card()
 	Game.attach_data_card("radio")
 	var reference_heading := int(Game.printed_card.heading)
@@ -176,8 +177,6 @@ func _test_precise_attack_heading() -> void:
 	_check(int(Game.card.heading) == 0, "rounding through north produces000 rather than360")
 	Game.set_attack_heading(INF)
 	_check(int(Game.card.heading) == 0, "non-finite heading input is ignored")
-	Game.cycle_heading(2)
-	_check(int(Game.card.heading) == 90, "legacy sector heading controls still operate")
 	Game.set_attack_heading(127.0)
 	Game.set_card_grid("251-152")
 	_warm_air_set()
@@ -196,8 +195,6 @@ func _test_optional_reference_at_radio() -> void:
 	_check(radio.transmit_problem().contains("grid"), "a manual target grid is required even when no reference card exists")
 	Game.set_card_grid("garbage")
 	_check(radio.transmit_problem().contains("valid target grid"), "malformed manual grids are rejected")
-	var smoke_rounds := Game.smoke_rounds
-	_check(Game.fire_smoke().contains("valid target grid") and Game.smoke_rounds == smoke_rounds and Game.smoke.is_empty(), "malformed manual grids cannot spend a smoke round at a default location")
 	for invalid_grid in ["abc-def", "+12-152", "251-+12", "1000-001", "251152"]:
 		_check(not Game.is_valid_grid(invalid_grid), "manual grid rejects invalid syntax: " + invalid_grid)
 	_check(Game.is_valid_grid("001-002"), "manual grids retain their required leading zeros")
@@ -214,7 +211,6 @@ func _test_optional_reference_at_radio() -> void:
 	Game.attach_data_card("radio")
 	var reference_grid := str(Game.printed_card.grid)
 	Game.set_card_grid("235-149")
-	Game.cycle_flight()
 	_warm_air_set()
 	_check(radio.transmit_problem() == "", "an optional reference with an incorrect AIR frequency does not gate actual tuned contact")
 	_check(radio.transmit_card() and str(radio.pending.grid) == "235-149" and str(radio.pending.grid) != reference_grid, "the transmitted grid comes from the manual operating draft, never from an attached reference")
@@ -410,7 +406,7 @@ func _test_contact_loss_preserves_flight() -> void:
 	_check(Game.card_inserted and Game.printed_card_stale and not Game.printed_card.is_empty(), "changed notes retain the attached physical reference with earlier readings")
 	_check(str(radio.pending.grid) == str(sent.grid) and int(radio.pending.heading) == int(sent.heading) and is_equal_approx(float(radio.pending.frequency), float(sent.frequency)), "editing the draft does not rewrite already-transmitted instructions")
 	_check(Game.take_data_card() and Game.attach_data_card("map"), "the operator can move the optional reference during a pending call")
-	_check(Game.print_data_card() and Game.card_mount == "printer", "the operator can print another snapshot while the pilot is waiting")
+	_check(Game.print_strike_card() and Game.card_mount == "printer", "the operator can print another snapshot while the pilot is waiting")
 	_check(int(radio.pending.card_serial) == int(sent.card_serial) and str(radio.pending.grid) == str(sent.grid), "moving and replacing references does not alter the pending call's original serial or instructions")
 	radio.select_set("VHF")
 	Game.tick(0.1)

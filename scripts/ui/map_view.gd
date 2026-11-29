@@ -1,21 +1,20 @@
 class_name MapView
 extends StationView
-## Paper plotting: construct a bearing ray and range circle, then mark their fix.
-## The two-point measuring pencil remains available for free measurements.
+## A pencil on real map paper. Press and drag to construct, reshape or move.
 
-const E_MIN := -1600.0
-const E_MAX := 1600.0
-const N_MIN := -150.0
+const E_MIN := -2000.0
+const E_MAX := 2000.0
+const N_MIN := -300.0
 const N_MAX := 2500.0
 const PANEL := Vector2(1240, 900)
-const MAP_AREA := Rect2(388, 148, 800, 604)
+const MAP_AREA := Rect2(44, 82, 1152, 704)
 const MAP_BOUNDS := Rect2(E_MIN, N_MIN, E_MAX - E_MIN, N_MAX - N_MIN)
-const CARD_RECT := Rect2(34, 644, 308, 118)
+const CARD_RECT := Rect2(930, 651, 256, 142)
 const BEARING_INK := Color("3c5b72")
 const DISTANCE_INK := Color("9a4936")
 const SNAP_PIXELS := 12.0
+const ORIGIN_GRIP := Vector2(-15, 15)
 
-## Set before adding to the tree for a held geographic reference with no tools.
 var reference_only := false
 var lines: Array[Dictionary] = []
 var bearing_rays: Array[Dictionary] = []
@@ -23,101 +22,68 @@ var distance_circles: Array[Dictionary] = []
 var marked_points: Array[Dictionary] = []
 var tool := "measure"
 var tool_buttons: Dictionary = {}
-var bearing_input: SpinBox
-var range_input: SpinBox
+var plot_button: Button
+var card_button: Button
 var selected_line := -1
 var selected_ray := -1
 var selected_circle := -1
 var selected_point := -1
-var bearing := 0.0 # Compatibility for external scene tools.
-var range_m := 1000.0
-var plot_button: Button
-var card_button: Button
-var new_line_button: Button
-var cancel_button: Button
-var _drawing := false
-var _force_new := false
-var _start := Vector2.ZERO
-var _hover := Vector2.ZERO
 var _next_id := 1
-var _message := "Click a start point, then an end point."
+var _hover := Vector2.ZERO
+var _message := "Drag a measuring line on the chart."
+var _drag_kind := ""
+var _drag_index := -1
+var _drag_created := false
+var _drag_moved := false
+var _press_point := Vector2.ZERO
+var _press_en := Vector2.ZERO
+var _drag_snapshot: Dictionary = {}
 
 
 func _ready() -> void:
 	super._ready()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if reference_only else Control.MOUSE_FILTER_STOP
-	Game.mission_started.connect(func(_index: int) -> void: clear_lines())
+	Game.mission_started.connect(func(_index: int) -> void: clear_plot())
 
 
 func _build() -> void:
 	design_size = PANEL
 	if reference_only:
 		return
-	var captions := {"bearing": "1  BEARING LINE", "distance": "2  DISTANCE CIRCLE", "mark": "3  MARK POINT", "measure": "4  MEASURE LINE"}
 	var group := ButtonGroup.new()
+	var captions := {"bearing": "BEARING", "distance": "CIRCLE", "mark": "POINT", "measure": "MEASURE"}
 	for index in captions.size():
 		var id: String = captions.keys()[index]
-		var button := make_button(captions[id], Rect2(34, 148 + index * 58, 308, 48), func() -> void: select_tool(id), INK)
-		button.name = id.capitalize() + "ToolButton"
+		var button := _edge_button(captions[id], Rect2(44 + index * 178, 844, 170, 40), func() -> void: select_tool(id))
+		button.name = id.capitalize() + "Pencil"
 		button.toggle_mode = true
 		button.button_group = group
-		button.add_theme_font_size_override("font_size", 24)
 		button.button_pressed = id == tool
 		tool_buttons[id] = button
-	bearing_input = _number_field("BearingInput", Rect2(34, 418, 148, 52), 0.0, 359.999, 0.001, 0.0)
-	range_input = _number_field("RangeInput", Rect2(194, 418, 148, 52), 1.0, 9999.0, 1.0, 1000.0)
-	bearing_input.value_changed.connect(_bearing_changed)
-	range_input.value_changed.connect(_range_changed)
-	plot_button = make_button("RECORD GRID", Rect2(390, 796, 240, 54), _commit, Color("66583b"))
-	plot_button.name = "PlotButton"
-	plot_button.add_theme_font_size_override("font_size", 24)
-	plot_button.tooltip_text = "Write the marked point or measured endpoint on the handboard. Radio digits stay manual."
-	card_button = make_button("PIN REFERENCE CARD", Rect2(34, 778, 308, 46), _move_card, Color("594d35"), true)
+	plot_button = _edge_button("WRITE GRID", Rect2(756, 844, 202, 40), _commit)
+	plot_button.name = "WriteGrid"
+	card_button = _edge_button("PIN CARD", Rect2(966, 844, 230, 40), _move_card)
 	card_button.name = "MapCardButton"
-	card_button.add_theme_font_size_override("font_size", 22)
-	new_line_button = make_button("NEW LINE", Rect2(646, 796, 220, 54), _begin_new_line, STEEL)
-	new_line_button.name = "NewLineButton"
-	new_line_button.add_theme_font_size_override("font_size", 24)
-	cancel_button = make_button("CANCEL LINE", Rect2(882, 796, 220, 54), _cancel_line, STEEL)
-	cancel_button.name = "CancelLineButton"
-	cancel_button.add_theme_font_size_override("font_size", 24)
-	make_text("Right-click a pencil mark\nto erase it.", Rect2(34, 841, 308, 46), 17, INK)
 
 
-func _number_field(node_name: String, rect: Rect2, minimum: float, maximum: float, increment: float, initial: float) -> SpinBox:
-	var field := SpinBox.new()
-	field.name = node_name
-	field.position = rect.position
-	field.size = rect.size
-	field.min_value = minimum
-	field.max_value = maximum
-	field.step = increment
-	field.value = initial
-	field.select_all_on_focus = true
-	var edit := field.get_line_edit()
-	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	edit.add_theme_font_override("font", mono_font())
-	edit.add_theme_font_size_override("font_size", 27)
-	edit.add_theme_color_override("font_color", INK)
-	edit.add_theme_color_override("caret_color", RED)
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color("e1d5b1")
-	box.border_color = Color("8a7d5f")
-	box.border_width_bottom = 2
-	box.content_margin_left = 5
-	box.content_margin_right = 5
-	edit.add_theme_stylebox_override("normal", box)
-	var focus := box.duplicate() as StyleBoxFlat
-	focus.border_color = RED
-	focus.set_border_width_all(2)
-	edit.add_theme_stylebox_override("focus", focus)
-	frame.add_child(field)
-	return field
+func _edge_button(caption: String, rect: Rect2, action: Callable) -> Button:
+	var button := make_button(caption, rect, action)
+	button.add_theme_font_override("font", display_font())
+	button.add_theme_font_size_override("font_size", 28)
+	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(INK, 0.16 if state == "pressed" else (0.08 if state == "hover" else 0.025))
+		style.border_color = RED if state in ["pressed", "hover", "focus"] else Color(INK, 0.4)
+		style.border_width_bottom = 2 if state == "pressed" else 1
+		button.add_theme_stylebox_override(state, style)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, INK)
+	button.add_theme_color_override("font_disabled_color", Color(INK, 0.35))
+	return button
 
 
 func _layout() -> void:
-	if frame == null:
-		return
+	if frame == null: return
 	var factor := minf(size.x / design_size.x, size.y / design_size.y)
 	frame.size = design_size
 	frame.scale = Vector2.ONE * factor
@@ -130,8 +96,7 @@ func opened() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if reference_only:
-		return
+	if reference_only: return
 	if event is InputEventMouse:
 		var surface_event: InputEventMouse = event.duplicate()
 		surface_event.position = get_global_transform_with_canvas() * event.position
@@ -140,135 +105,199 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func handle_mouse(event: InputEvent) -> void:
-	if reference_only:
-		return
+	if reference_only: return
 	if event is InputEventMouseMotion:
 		var point := panel_point(event.position)
-		_hover = _mark_position(point) if tool == "mark" else _snap_point(_from_map(point))
-	elif event is InputEventMouseButton and event.pressed:
+		_hover = _mark_position(point) if tool == "mark" else _from_map(point)
+		if is_dragging():
+			if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+				_update_drag(point)
+			else:
+				cancel_drag()
+	elif event is InputEventMouseButton:
 		var point := panel_point(event.position)
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			if _drawing or _force_new:
-				_cancel_line()
-			elif _chart_rect().has_point(point):
-				_erase_at(point)
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			if is_dragging(): cancel_drag()
+			elif _chart_rect().has_point(point): _erase_at(point)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if CARD_RECT.has_point(point) and Game.card_mount == "map":
+			if not event.pressed:
+				if is_dragging(): _finish_drag()
+			elif CARD_RECT.has_point(point) and Game.card_mount == "map":
 				_move_card()
 			elif _chart_rect().has_point(point):
-				_chart_click(point)
+				_start_drag(point)
 	queue_redraw()
 
 
-func _chart_click(point: Vector2) -> void:
-	if reference_only:
-		return
-	var en := _snap_point(_from_map(point))
-	if tool == "bearing":
-		var ray_hit := _hit_ray(point, true)
-		_clear_selection()
-		if ray_hit >= 0:
-			selected_ray = ray_hit
-			bearing_input.set_value_no_signal(float(bearing_rays[ray_hit].bearing))
-		else:
-			bearing_rays.append({"id": _next_id, "origin": en, "bearing": bearing_input.value})
-			_next_id += 1
-			selected_ray = bearing_rays.size() - 1
-		_message = "Bearing line drawn. Choose DISTANCE CIRCLE and click its origin."
-		_paper_sound()
-		return
-	if tool == "distance":
-		var circle_hit := _hit_circle(point)
-		_clear_selection()
-		if circle_hit >= 0:
-			selected_circle = circle_hit
-			range_input.set_value_no_signal(float(distance_circles[circle_hit].radius))
-		else:
-			distance_circles.append({"id": _next_id, "origin": en, "radius": range_input.value})
-			_next_id += 1
-			selected_circle = distance_circles.size() - 1
-		_message = "Distance circle drawn. Choose MARK POINT and click the crossing."
-		_paper_sound()
-		return
-	if tool == "mark":
-		var old_point := _hit_point(point)
-		_clear_selection()
-		if old_point >= 0:
-			selected_point = old_point
-		else:
+func _start_drag(point: Vector2) -> void:
+	_press_point = point
+	_press_en = _from_map(point)
+	_drag_moved = false
+	_drag_created = false
+	_clear_selection()
+	var origin := _snap_point(_press_en)
+	match tool:
+		"bearing":
+			var grip := _hit_origin_grip(point, bearing_rays)
+			var hit := _hit_ray(point, true)
+			if grip >= 0:
+				selected_ray = grip
+				_begin_drag("ray_move", grip, bearing_rays[grip])
+			elif hit >= 0:
+				selected_ray = hit
+				_begin_drag("ray_turn", hit, bearing_rays[hit])
+			else:
+				bearing_rays.append({"id": _next_id, "origin": origin, "bearing": 0.0})
+				selected_ray = bearing_rays.size() - 1
+				_begin_drag("ray_turn", selected_ray, bearing_rays[selected_ray], true)
+		"distance":
+			var grip := _hit_origin_grip(point, distance_circles)
+			var hit := _hit_circle(point)
+			if grip >= 0:
+				selected_circle = grip
+				_begin_drag("circle_move", grip, distance_circles[grip])
+			elif hit >= 0:
+				selected_circle = hit
+				_begin_drag("circle_size", hit, distance_circles[hit])
+			else:
+				distance_circles.append({"id": _next_id, "origin": origin, "radius": 0.0})
+				selected_circle = distance_circles.size() - 1
+				_begin_drag("circle_size", selected_circle, distance_circles[selected_circle], true)
+		"mark":
+			selected_point = _hit_point(point)
+			if selected_point < 0:
+				var fix := _intersection_near(point)
+				marked_points.append({"id": _next_id, "origin": fix.get("origin", Vector2.ZERO), "point": fix.get("point", origin), "snapped": not fix.is_empty()})
+				selected_point = marked_points.size() - 1
+				_begin_drag("point_move", selected_point, marked_points[selected_point], true)
+			else:
+				_begin_drag("point_move", selected_point, marked_points[selected_point])
+		_:
+			var hit := _hit_line(point)
+			if hit >= 0:
+				selected_line = hit
+				var line: Dictionary = lines[hit]
+				var kind := "line_move"
+				if point.distance_to(_to_map(line.start)) <= 13: kind = "line_start"
+				elif point.distance_to(_to_map(line.end)) <= 18: kind = "line_end"
+				_begin_drag(kind, hit, line)
+			else:
+				lines.append({"id": _next_id, "start": origin, "end": origin})
+				selected_line = lines.size() - 1
+				_begin_drag("line_end", selected_line, lines[selected_line], true)
+
+
+func _begin_drag(kind: String, index: int, snapshot: Dictionary, created: bool = false) -> void:
+	_drag_kind = kind
+	_drag_index = index
+	_drag_snapshot = snapshot.duplicate(true)
+	_drag_created = created
+	if created: _next_id += 1
+
+
+func _update_drag(point: Vector2) -> void:
+	_drag_moved = _drag_moved or point.distance_to(_press_point) >= 3.0
+	if not _drag_moved: return
+	var cursor := _from_map(point)
+	var shift := cursor - _press_en
+	match _drag_kind:
+		"ray_turn":
+			var ray: Dictionary = bearing_rays[_drag_index]
+			var delta: Vector2 = cursor - ray.origin
+			if delta.length() >= 1: ray.bearing = fposmod(rad_to_deg(atan2(delta.x, delta.y)), 360.0)
+			_message = "BEARING %05.1f°" % float(ray.bearing)
+		"ray_move":
+			bearing_rays[_drag_index].origin = _clamp_en(_snap_point(_drag_snapshot.origin + shift))
+		"circle_size":
+			var circle: Dictionary = distance_circles[_drag_index]
+			circle.radius = maxf(cursor.distance_to(circle.origin), 1.0)
+			_message = "RANGE %d m" % int(round(circle.radius))
+		"circle_move":
+			distance_circles[_drag_index].origin = _clamp_en(_snap_point(_drag_snapshot.origin + shift))
+		"point_move":
 			var fix := _intersection_near(point)
-			var position: Vector2 = fix.get("point", en)
-			var origin: Vector2 = fix.get("origin", Vector2.ZERO)
-			if position.distance_to(origin) < 1.0:
-				_message = "Place the point away from its origin."
-				return
-			marked_points.append({"id": _next_id, "origin": origin, "point": position, "snapped": not fix.is_empty()})
-			_next_id += 1
-			selected_point = marked_points.size() - 1
+			var mark: Dictionary = marked_points[_drag_index]
+			mark.point = fix.get("point", _snap_point(cursor))
+			mark.origin = fix.get("origin", _drag_snapshot.origin)
+			mark.snapped = not fix.is_empty()
+		"line_start": lines[_drag_index].start = _snap_point(cursor)
+		"line_end": lines[_drag_index].end = _snap_point(cursor)
+		"line_move":
+			var low: Vector2 = _drag_snapshot.start.min(_drag_snapshot.end)
+			var high: Vector2 = _drag_snapshot.start.max(_drag_snapshot.end)
+			shift.x = clampf(shift.x, E_MIN - low.x, E_MAX - high.x)
+			shift.y = clampf(shift.y, N_MIN - low.y, N_MAX - high.y)
+			lines[_drag_index].start = _drag_snapshot.start + shift
+			lines[_drag_index].end = _drag_snapshot.end + shift
+	queue_redraw()
+
+
+func _clamp_en(point: Vector2) -> Vector2:
+	return Vector2(clampf(point.x, E_MIN, E_MAX), clampf(point.y, N_MIN, N_MAX))
+
+
+func _finish_drag() -> void:
+	var too_short := not _drag_moved
+	if _drag_kind.begins_with("line"):
+		too_short = (lines[_drag_index].start as Vector2).distance_to(lines[_drag_index].end) < 10
+	elif _drag_kind == "circle_size":
+		too_short = float(distance_circles[_drag_index].radius) < 10
+	if _drag_created and too_short and _drag_kind != "point_move":
+		cancel_drag()
+		return
+	var kind := _drag_kind
+	_drag_kind = ""
+	_drag_index = -1
+	_drag_snapshot.clear()
+	if kind == "point_move":
 		_record_point()
-		return
-	if _drawing:
-		if en.distance_to(_start) < 10.0:
-			_message = "Choose an end point farther from the start."
-			return
-		lines.append({"id": _next_id, "start": _start, "end": en})
-		_next_id += 1
-		selected_line = lines.size() - 1
-		selected_point = -1
-		selected_circle = -1
-		selected_ray = -1
-		_drawing = false
-		_force_new = false
-		_sync_measurement()
-		_message = "Line drawn. Click it to write, or RECORD GRID."
-		_paper_sound()
-		return
-	var hit := -1 if _force_new else _hit_line(point)
-	if hit >= 0:
-		_clear_selection()
-		selected_line = hit
+	elif kind.begins_with("line") and not _drag_moved:
 		_record_selected()
 	else:
-		_start = en
-		_hover = en
-		_drawing = true
-		_message = "Start marked. Click the end point. Right-click cancels."
+		_message = _tool_instruction()
+		_paper_sound()
 
 
-func _begin_new_line() -> void:
-	if reference_only:
-		return
-	select_tool("measure")
-	_drawing = false
-	_force_new = true
-	_message = "New line: click its start, then its end."
+func is_dragging() -> bool:
+	return _drag_kind != ""
 
 
-func _cancel_line() -> void:
-	_drawing = false
-	_force_new = false
+func cancel_drag() -> void:
+	if not is_dragging(): return
+	var marks: Array[Dictionary] = _drag_array()
+	if _drag_created: marks.remove_at(_drag_index)
+	else: marks[_drag_index] = _drag_snapshot.duplicate(true)
+	_drag_kind = ""
+	_drag_index = -1
+	_drag_snapshot.clear()
+	_clear_selection()
 	_message = _tool_instruction()
+	queue_redraw()
+
+
+func _drag_array() -> Array[Dictionary]:
+	if _drag_kind.begins_with("ray"): return bearing_rays
+	if _drag_kind.begins_with("circle"): return distance_circles
+	if _drag_kind.begins_with("point"): return marked_points
+	return lines
 
 
 func select_tool(next_tool: String) -> void:
-	if reference_only or next_tool not in ["bearing", "distance", "mark", "measure"]:
-		return
+	if reference_only or next_tool not in ["bearing", "distance", "mark", "measure"]: return
+	cancel_drag()
 	tool = next_tool
-	_drawing = false
-	_force_new = false
 	_clear_selection()
-	if tool_buttons.has(tool):
-		(tool_buttons[tool] as Button).set_pressed_no_signal(true)
+	(tool_buttons[tool] as Button).set_pressed_no_signal(true)
 	_message = _tool_instruction()
 	queue_redraw()
 
 
 func _tool_instruction() -> String:
 	match tool:
-		"bearing": return "Enter a bearing, then click its origin. Click a line to adjust it."
-		"distance": return "Enter a distance, then click its centre. Click a circle to adjust it."
-		"mark": return "Click the line/circle crossing. The pencil snaps to the intersection."
-	return "Click a start point, then an end point. Click a line to write it."
+		"bearing": return "Drag from an origin to sight a bearing. Pull a line to turn; square grip moves it."
+		"distance": return "Drag centre to edge to draw a range circle. Pull its rim to resize; square grip moves it."
+		"mark": return "Click a crossing to mark its grid. Drag a point to move it."
+	return "Drag between two points to measure. Pull either end to adjust, or the line to move."
 
 
 func _clear_selection() -> void:
@@ -278,105 +307,74 @@ func _clear_selection() -> void:
 	selected_point = -1
 
 
-func _bearing_changed(value: float) -> void:
-	if selected_ray >= 0 and selected_ray < bearing_rays.size():
-		bearing_rays[selected_ray].bearing = value
-		_message = "Bearing line adjusted. Mark its new intersection when ready."
-	queue_redraw()
-
-
-func _range_changed(value: float) -> void:
-	if selected_circle >= 0 and selected_circle < distance_circles.size():
-		distance_circles[selected_circle].radius = value
-		_message = "Distance circle adjusted. Mark its new intersection when ready."
-	queue_redraw()
-
-
-func clear_lines() -> void:
+func clear_plot() -> void:
+	cancel_drag()
 	lines.clear()
 	bearing_rays.clear()
 	distance_circles.clear()
 	marked_points.clear()
 	_clear_selection()
 	_next_id = 1
-	if not reference_only:
-		select_tool("measure")
-	_cancel_line()
+	if not reference_only: select_tool("measure")
 
 
 func _record_selected() -> void:
-	if reference_only:
-		return
-	if selected_line < 0 or selected_line >= lines.size():
-		return
+	if selected_line < 0 or selected_line >= lines.size(): return
 	var line: Dictionary = lines[selected_line]
 	Game.note_plot(line.start, line.end)
-	_sync_measurement()
-	_message = "Bearing, distance and grid written on the handboard."
+	_message = "GRID %s written on the handboard." % Game.grid_of(line.end)
+	_paper_sound()
+
+
+func _record_point() -> void:
+	if selected_point < 0 or selected_point >= marked_points.size(): return
+	var mark: Dictionary = marked_points[selected_point]
+	if not Game.note_plot(mark.origin, mark.point):
+		_message = "Place the fix away from its origin."
+		return
+	_message = "GRID %s written on the handboard." % Game.grid_of(mark.point)
 	_paper_sound()
 
 
 func _commit() -> void:
-	if selected_point >= 0:
-		_record_point()
-	else:
-		_record_selected()
-
-
-func _record_point() -> void:
-	if reference_only or selected_point < 0 or selected_point >= marked_points.size():
-		return
-	var mark: Dictionary = marked_points[selected_point]
-	Game.note_plot(mark.origin, mark.point)
-	bearing = fposmod(rad_to_deg(atan2(mark.point.x - mark.origin.x, mark.point.y - mark.origin.y)), 360.0)
-	range_m = mark.origin.distance_to(mark.point)
-	_message = "GRID %s written on the handboard. Radio grid remains manual." % Game.grid_of(mark.point)
-	_paper_sound()
+	if reference_only: return
+	if selected_point >= 0: _record_point()
+	else: _record_selected()
 
 
 func _move_card() -> void:
-	if reference_only:
-		return
-	if Game.card_mount == "map":
-		Game.take_data_card()
-	elif Game.card_carried:
-		Game.attach_data_card("map")
+	if Game.card_mount == "map": Game.take_data_card()
+	elif Game.card_carried: Game.attach_data_card("map")
 	_paper_sound()
 
 
 func _paper_sound() -> void:
 	var sound := get_node_or_null("/root/Sound")
-	if sound != null:
-		sound.paper()
-
-
-func _sync_measurement() -> void:
-	if selected_line < 0 or selected_line >= lines.size():
-		return
-	var delta: Vector2 = lines[selected_line].end - lines[selected_line].start
-	bearing = fposmod(rad_to_deg(atan2(delta.x, delta.y)), 360.0)
-	range_m = delta.length()
-
-
-func _plot() -> Vector2:
-	if selected_point >= 0 and selected_point < marked_points.size():
-		return marked_points[selected_point].point
-	if selected_line >= 0 and selected_line < lines.size():
-		return lines[selected_line].end
-	return Game.en_from_polar(bearing, range_m)
+	if sound != null: sound.paper()
 
 
 func _process(_delta: float) -> void:
-	if not visible:
-		return
-	if reference_only:
-		queue_redraw()
-		return
-	plot_button.disabled = (selected_line < 0 and selected_point < 0) or _drawing or _force_new
-	cancel_button.visible = _drawing or _force_new
-	card_button.disabled = Game.card_mount != "map" and not Game.card_carried
-	card_button.text = "TAKE REFERENCE CARD" if Game.card_mount == "map" else "PIN CARRIED CARD HERE"
+	if not visible: return
+	if not reference_only:
+		plot_button.disabled = (selected_line < 0 and selected_point < 0) or is_dragging()
+		card_button.disabled = Game.card_mount != "map" and not Game.card_carried
+		card_button.text = "TAKE CARD" if Game.card_mount == "map" else "PIN CARD"
 	queue_redraw()
+
+
+func origin_grip_for(ray_or_circle: Dictionary) -> Vector2:
+	return viewport_point(_origin_grip_point(ray_or_circle.origin))
+
+
+func _origin_grip_point(origin: Vector2) -> Vector2:
+	var chart := _chart_rect().grow(-8)
+	return (_to_map(origin) + ORIGIN_GRIP).clamp(chart.position, chart.end)
+
+
+func _hit_origin_grip(point: Vector2, marks: Array[Dictionary]) -> int:
+	for index in range(marks.size() - 1, -1, -1):
+		if point.distance_to(_origin_grip_point(marks[index].origin)) <= 9: return index
+	return -1
 
 
 func _map_scale() -> float:
@@ -564,28 +562,24 @@ func _chart_stroke(a: Vector2, b: Vector2, color: Color, width: float = 2.0) -> 
 
 
 func _draw() -> void:
-	if frame == null:
-		return
+	if frame == null: return
 	begin_panel(false)
 	paper(Rect2(Vector2.ZERO, PANEL))
+	legend("RIVER SECTOR / FIELD MAP", Vector2(44, 34), 28, INK)
 	if reference_only:
-		legend("RIVER SECTOR", Vector2(80, 65), 40, INK)
-		legend("100 METRE GRID", Vector2(80, 104), 26, INK)
+		legend("100 METRE GRID", Vector2(80, 104), 24, INK)
 		_draw_map_grid()
 		_draw_landmarks()
 		return
-	legend("RIVER SECTOR / FIELD PLOTTING MAP", Vector2(34, 53), 36, INK)
-	legend("BEARING LINE + DISTANCE CIRCLE / MARK THEIR CROSSING", Vector2(36, 90), 22, INK)
-	draw_line(Vector2(34, 108), Vector2(1200, 108), INK, 2)
+	legend("DRAW ON THE CHART / RIGHT-CLICK ERASES", Vector2(650, 32), 18, INK)
 	_draw_map_grid()
 	_draw_landmarks()
 	_draw_constructions()
 	_draw_lines()
 	_draw_marks()
-	_draw_selected()
 	_draw_card()
-	legend("EACH SMALL SQUARE = 100 METRES", Vector2(390, 132), 18, INK)
-	legend(_message, Vector2(390, 884), 17, RED, 808)
+	legend(_selection_reading(), Vector2(44, 62), 23, RED)
+	legend(_message, Vector2(44, 834), 16, INK, 1152)
 
 
 func _draw_map_grid() -> void:
@@ -593,12 +587,12 @@ func _draw_map_grid() -> void:
 	var grid_font := 32 if reference_only else 24
 	draw_rect(chart, Color(0.95, 0.92, 0.78, 0.22))
 	draw_rect(chart, INK, false, 1.5)
-	for e in range(-1500, 1501, 100):
+	for e in range(int(E_MIN), int(E_MAX) + 1, 100):
 		var major := e % 500 == 0
 		draw_line(_to_map(Vector2(e, N_MIN)), _to_map(Vector2(e, N_MAX)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
 			centered("%03d" % int((e - Game.GRID_ORIGIN.x) / 10), _to_map(Vector2(e, N_MIN)) + Vector2(-34 if reference_only else -25, 37 if reference_only else 29), 68 if reference_only else 50, grid_font, INK)
-	for n in range(0, 2501, 100):
+	for n in range(int(N_MIN), int(N_MAX) + 1, 100):
 		var major := n % 500 == 0
 		draw_line(_to_map(Vector2(E_MIN, n)), _to_map(Vector2(E_MAX, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
@@ -624,7 +618,7 @@ func _draw_landmarks() -> void:
 	var tower := _to_map(Vector2.ZERO)
 	draw_circle(tower, 7, RED)
 	legend("TOWER 09", tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
-	var north := Vector2(1120, 94) if reference_only else Vector2(1151, 137)
+	var north := Vector2(1120, 94) if reference_only else Vector2(_chart_rect().end.x - 12, _chart_rect().position.y + 25)
 	legend("N", north - Vector2(41, 0), 32 if reference_only else 24, INK)
 	draw_line(north + Vector2(0, 4), north - Vector2(0, 18), INK, 2)
 	draw_colored_polygon(PackedVector2Array([north - Vector2(0, 25), north + Vector2(-6, -13), north + Vector2(6, -13)]), INK)
@@ -633,9 +627,8 @@ func _draw_landmarks() -> void:
 func _draw_lines() -> void:
 	for index in lines.size():
 		var line: Dictionary = lines[index]
-		_draw_measurement(line.start, line.end, index == selected_line, int(line.id))
-	if _drawing:
-		_draw_measurement(_start, _hover, true, 0)
+		if _drag_created and not _drag_moved and _drag_kind.begins_with("line") and index == _drag_index: continue
+		_draw_measurement(line.start, line.end, index == selected_line)
 
 
 func _draw_constructions() -> void:
@@ -648,28 +641,36 @@ func _draw_constructions() -> void:
 			var first := TAU * step / 180.0
 			var second := TAU * (step + 1) / 180.0
 			_chart_stroke(centre + Vector2(cos(first), sin(first)) * radius, centre + Vector2(cos(second), sin(second)) * radius, color, 3 if index == selected_circle else 2)
-		_chart_stroke(centre - Vector2(6, 0), centre + Vector2(6, 0), color)
-		_chart_stroke(centre - Vector2(0, 6), centre + Vector2(0, 6), color)
-		_construction_label("%d m" % int(round(circle.radius)), centre + Vector2(-radius * 0.72, -radius * 0.70), color)
+		_draw_origin(circle.origin, color)
+		if radius > 10:
+			_construction_label("%d m" % int(round(circle.radius)), centre + Vector2(-radius * 0.72, -radius * 0.70), color)
+		if selected_circle == index and is_dragging(): _chart_stroke(centre, _to_map(_hover), Color(color, 0.5), 1)
 	for index in bearing_rays.size():
 		var ray: Dictionary = bearing_rays[index]
 		var start := _to_map(ray.origin)
-		var end := _to_map(_ray_end(ray))
 		var color := BEARING_INK if index == selected_ray else BEARING_INK.lightened(0.12)
+		_draw_origin(ray.origin, color)
+		if _drag_created and not _drag_moved and _drag_kind.begins_with("ray") and index == _drag_index: continue
+		var end := _to_map(_ray_end(ray))
 		_chart_stroke(start, end, color, 3 if index == selected_ray else 2)
 		var backward := (start - end).normalized()
 		_chart_stroke(end, end + backward.rotated(0.45) * 16, color)
 		_chart_stroke(end, end + backward.rotated(-0.45) * 16, color)
-		_chart_stroke(start - Vector2(5, 0), start + Vector2(5, 0), color)
-		_chart_stroke(start - Vector2(0, 5), start + Vector2(0, 5), color)
-		_construction_label("%07.3f°" % float(ray.bearing), start.lerp(end, 0.86) + Vector2(12, -12), color)
+		_construction_label("%05.1f°" % float(ray.bearing), start.lerp(end, 0.86) + Vector2(12, -12), color)
 	if tool == "mark":
 		for fix: Dictionary in intersection_points():
 			var at := _to_map(fix.point)
 			var bright := at.distance_to(_to_map(_hover)) <= 2
 			draw_arc(at, 13 if bright else 8, 0, TAU, 32, RED if bright else INK, 2, true)
-			if bright:
-				_construction_label("SNAP / " + Game.grid_of(fix.point), at + Vector2(18, 38), INK, 20)
+
+
+func _draw_origin(origin: Vector2, color: Color) -> void:
+	var at := _to_map(origin)
+	_chart_stroke(at - Vector2(5, 0), at + Vector2(5, 0), color)
+	_chart_stroke(at - Vector2(0, 5), at + Vector2(0, 5), color)
+	var grip := _origin_grip_point(origin)
+	draw_rect(Rect2(grip - Vector2(4, 4), Vector2(8, 8)), color, false, 1.5)
+	_chart_stroke(at, grip, Color(color, 0.4), 1)
 
 
 func _draw_marks() -> void:
@@ -692,71 +693,37 @@ func _construction_label(value: String, at: Vector2, color: Color, font_size: in
 	legend(value, at, font_size, color)
 
 
-func _draw_measurement(start: Vector2, end: Vector2, selected: bool, line_id: int) -> void:
+func _draw_measurement(start: Vector2, end: Vector2, selected: bool) -> void:
 	var a := _to_map(start)
 	var b := _to_map(end)
-	var color := RED if selected else Color("494f48")
-	_chart_stroke(a + Vector2(2, 3), b + Vector2(2, 3), Color(0, 0, 0, 0.18), 3)
+	var color := RED if selected else INK
 	_chart_stroke(a, b, color, 3 if selected else 2)
-	draw_circle(a, 5, color)
-	draw_circle(b, 8 if selected else 6, color)
-	draw_circle(b, 3, PAPER)
-	var difference := end - start
-	var degrees := fposmod(rad_to_deg(atan2(difference.x, difference.y)), 360.0)
-	var text := "%05.1f° / %d m" % [degrees, int(round(difference.length()))]
-	var dimensions := mono_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26)
-	var label_at := (a + b) * 0.5 + Vector2(12, -12)
-	label_at.x = clampf(label_at.x, _chart_rect().position.x + 4, _chart_rect().end.x - dimensions.x - 7)
-	label_at.y = clampf(label_at.y, _chart_rect().position.y + 25, _chart_rect().end.y - 7)
-	draw_rect(Rect2(label_at + Vector2(-4, -30), dimensions + Vector2(8, 8)), Color(0.87, 0.82, 0.65, 0.93))
-	legend(text, label_at, 26, color)
-	if line_id > 0:
-		legend(str(line_id), b + Vector2(11, 17), 18, color)
+	for at: Vector2 in [a, b]:
+		draw_circle(at, 6, color)
+		draw_circle(at, 2, PAPER)
+	var offset := end - start
+	var degrees := fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0)
+	_construction_label("%05.1f° / %d m" % [degrees, int(round(offset.length()))], a.lerp(b, 0.5) + Vector2(12, -12), color)
 
 
-func _draw_selected() -> void:
-	legend("PENCIL TOOLS", Vector2(34, 132), 19, INK)
-	legend("BEARING / °", Vector2(34, 404), 18, BEARING_INK)
-	legend("DISTANCE / m", Vector2(194, 404), 18, DISTANCE_INK)
-	legend("Enter your handboard readings", Vector2(34, 500), 17, INK)
-	draw_line(Vector2(34, 520), Vector2(342, 520), Color(INK, 0.35), 1)
-	var heading := "NO MARK SELECTED"
-	var reading := "Choose a pencil tool"
-	var grid := "Click an origin on the chart"
-	if selected_point >= 0 and selected_point < marked_points.size():
+func _selection_reading() -> String:
+	if selected_point >= 0:
 		var mark: Dictionary = marked_points[selected_point]
-		heading = "MARKED INTERSECTION" if mark.snapped else "MARKED POINT"
-		reading = "%05.1f° / %d m" % [bearing, int(round(range_m))]
-		grid = "GRID " + Game.grid_of(mark.point)
-	elif selected_line >= 0 and selected_line < lines.size():
-		_sync_measurement()
-		heading = "MEASURED LINE %02d" % int(lines[selected_line].id)
-		reading = "%05.1f° / %d m" % [bearing, int(round(range_m))]
-		grid = "GRID " + Game.grid_of(_plot())
-	elif selected_ray >= 0 and selected_ray < bearing_rays.size():
-		heading = "BEARING LINE"
-		reading = "%07.3f°" % float(bearing_rays[selected_ray].bearing)
-		grid = "Origin " + Game.grid_of(bearing_rays[selected_ray].origin)
-	elif selected_circle >= 0 and selected_circle < distance_circles.size():
-		heading = "DISTANCE CIRCLE"
-		reading = "%d METRES" % int(round(distance_circles[selected_circle].radius))
-		grid = "Centre " + Game.grid_of(distance_circles[selected_circle].origin)
-	legend(heading, Vector2(34, 552), 18, INK)
-	legend(reading, Vector2(34, 588), 23, RED)
-	legend(grid, Vector2(34, 624), 21, INK)
+		return "GRID " + Game.grid_of(mark.point)
+	if selected_line >= 0:
+		var offset: Vector2 = lines[selected_line].end - lines[selected_line].start
+		return "%05.1f° / %d m / GRID %s" % [fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0), int(round(offset.length())), Game.grid_of(lines[selected_line].end)]
+	if selected_ray >= 0: return "BEARING %05.1f°" % float(bearing_rays[selected_ray].bearing)
+	if selected_circle >= 0: return "RANGE %d m" % int(round(distance_circles[selected_circle].radius))
+	return "100 METRE GRID / DRAG TO DRAW"
 
 
 func _draw_card() -> void:
-	if Game.card_mount != "map" or Game.printed_card.is_empty():
-		draw_rect(CARD_RECT, Color(0.25, 0.23, 0.16, 0.12))
-		draw_rect(CARD_RECT, Color(0.35, 0.31, 0.21, 0.35), false, 1)
-		legend("REFERENCE CARD", CARD_RECT.position + Vector2(14, 32), 22, INK)
-		legend("Pin a carried card here", CARD_RECT.position + Vector2(14, 70), 18, INK)
-		legend("to keep its figures in view.", CARD_RECT.position + Vector2(14, 98), 17, INK)
-		return
+	if Game.card_mount != "map" or Game.printed_card.is_empty(): return
 	paper(CARD_RECT)
-	draw_rect(Rect2(CARD_RECT.position + Vector2(103, -9), Vector2(98, 23)), STEEL)
+	draw_rect(Rect2(CARD_RECT.position + Vector2(90, -7), Vector2(76, 15)), STEEL)
 	var card: Dictionary = Game.printed_card
-	legend("%05.1f°  /  %d m" % [float(card.get("bearing", 0)), int(card.get("range", 0))], CARD_RECT.position + Vector2(14, 33), 21, INK)
-	legend("GRID " + str(card.get("grid", "--")), CARD_RECT.position + Vector2(14, 66), 24, RED)
-	legend("%.3f %s %s" % [float(card.get("frequency", 0)), card.get("set_id", ""), card.get("mode", "")], CARD_RECT.position + Vector2(14, 99), 19, INK)
+	legend("%05.1f° / %d m" % [float(card.get("bearing", 0)), int(card.get("range", 0))], CARD_RECT.position + Vector2(12, 32), 20, INK)
+	legend("GRID " + str(card.get("grid", "--")), CARD_RECT.position + Vector2(12, 63), 23, RED)
+	legend("%.3f %s %s" % [float(card.get("frequency", 0)), card.get("set_id", ""), card.get("mode", "")], CARD_RECT.position + Vector2(12, 96), 17, INK)
+	legend("CLICK TO TAKE", CARD_RECT.position + Vector2(12, 126), 16, INK)

@@ -16,7 +16,7 @@ func _ready() -> void:
 	get_window().size = Vector2i(1440, 900)
 	get_window().content_scale_size = Vector2i(1440, 900)
 	await _run()
-	Sound.set_muted(_muted)
+	Sound.set_muted(_muted, false)
 	Input.use_accumulated_input = _accumulated
 	await Sound.shutdown()
 	if _failures.is_empty():
@@ -50,7 +50,7 @@ func _run() -> void:
 	await _click_control(_main.views.title.find_child("StartButton", true, false))
 	if not _check(_main.mode == "walk" and Game.running, "native title button starts the real mission"):
 		return
-	Sound.set_muted(true)
+	Sound.set_muted(true, false)
 	_main.valley.set_process(false)
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "pointer remains visible during play")
 	_check(get_viewport().get_camera_3d() == _main.player.camera, "room uses the single player camera")
@@ -71,14 +71,13 @@ func _run() -> void:
 	await _surface_click("reference_map", Vector2(reference.viewport.size) * 0.5)
 	_check(Game.recorded_entries.is_empty() and (_main.views.map as MapView).lines.is_empty(), "clicking held paper cannot draw or record a measurement")
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
-	_main.focus_station("map") # Controlled operator pose, never a gameplay shortcut.
+	ReviewPose.at_station(_main, "map") # Controlled operator pose, never a gameplay shortcut.
 	await _frames()
 	_check(_main.views.map.get_viewport() == _main.surfaces.map.viewport, "map controls render on the world surface")
 	var map: MapView = _main.views.map
 	_assert_map_operator_pose(map)
-	await _surface_click("map", map.point_for_en(Vector2.ZERO))
-	await _surface_click("map", map.point_for_en(Vector2(510, 1020)))
-	_check(map.lines.size() == 1, "two actual world-paper clicks draw a measured line")
+	await _surface_drag("map", map.point_for_en(Vector2.ZERO), map.point_for_en(Vector2(510, 1020)))
+	_check(map.lines.size() == 1, "an actual held pencil drag draws a measured line")
 	_check(not Game.notepad.has("grid"), "drawing alone does not write observations")
 	await _surface_control("map", map.plot_button)
 	_check(str(Game.notepad.get("grid", "")) == "251-152", "RECORD GRID writes the line endpoint onto the handboard")
@@ -88,9 +87,8 @@ func _run() -> void:
 	var records_before: int = Game.recorded_entries.size()
 	await _surface_click("map", map.point_for_en(Vector2(510, 1020)))
 	_check(Game.recorded_entries.size() == records_before + 1, "clicking an existing endpoint writes a new observation")
-	await _surface_control("map", map.new_line_button)
-	await _surface_click("map", map.point_for_en(Vector2(-600, 1500)))
-	await _surface_click("map", map.point_for_en(Vector2(900, 1700)))
+	await _surface_control("map", map.tool_buttons.measure)
+	await _surface_drag("map", map.point_for_en(Vector2(-600, 1500)), map.point_for_en(Vector2(900, 1700)))
 	_check(map.lines.size() == 2, "multiple plotted lines remain on the paper")
 	records_before = Game.recorded_entries.size()
 	await _surface_click("map", map.point_for_en(Vector2(900, 1700)), MOUSE_BUTTON_RIGHT)
@@ -161,15 +159,18 @@ func _run() -> void:
 	_check(_main.ranging.equipped == "binoculars" and _main.ranging.optics_active, "B looks directly through the separate binocular tool")
 	await _key(KEY_B)
 	_check(not _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.player.camera, "lowering binoculars restores the room camera")
+	await _key(KEY_B)
+	await _key(KEY_V)
+	_check(_main.ranging.equipped == "" and not _main.ranging.optics_active and not _main.ranging.binocular_model.is_visible_in_tree(), "B followed by V fully stows the binocular prop")
 	await _clock_reading()
 
 	# AIR frequency and the two dedicated card-table actions are world hotspots.
 	await _printed_air_lines()
 	await _world_hotspot("card_print")
-	_check(Game.has_reference_card() and Game.card_mount == "printer", "dedicated print control produces a paper reference")
+	_check(Game.has_data_card() and Game.card_mount == "printer", "dedicated print control produces a paper reference")
 	await _world_hotspot("card_take")
 	_check(Game.card_carried, "separate card-table pickup hotspot takes the paper")
-	_main.focus_station("map")
+	ReviewPose.at_station(_main, "map")
 	await _frames()
 	await _surface_control("map", map.card_button)
 	_check(Game.card_mount == "map", "optional carried card can be pinned beside the map")
@@ -177,7 +178,7 @@ func _run() -> void:
 	_check(Game.card_carried, "pinned map card can be taken again")
 
 	# Card-free radio operation uses only the imported mechanical controls.
-	_main.focus_station("radio")
+	ReviewPose.at_station(_main, "transmit")
 	await _frames()
 	var initial: float = Game.radio.freq
 	_check(not Game.card_inserted, "no reference card is attached to the radio")
@@ -193,7 +194,7 @@ func _run() -> void:
 	await _mechanical_action("GridDigitWheel6", MOUSE_BUTTON_WHEEL_DOWN)
 	_check(str(Game.card.grid) == "251-152", "grid thumbwheel can restore the intended target")
 	_check(is_equal_approx(Game.radio.freq, initial), "grid wheels and carrying paper never tune the radio")
-	_main.focus_station("tuning")
+	ReviewPose.at_station(_main, "tuning")
 	await _frames()
 	await _click_control(_main.hud.find_child("ToolMap", true, false))
 	var covered_wheel: Vector2 = _main.player.camera.unproject_position(_main.mechanical_radio.control_position("CoarseTuneWheel"))
@@ -223,7 +224,7 @@ func _run() -> void:
 	await _mechanical_action("GeneratorLever")
 	Game.radio.tick(Radio.WARM_TIME + 0.1)
 	_check(str(Game.card.flight) == "dive_bomber", "tuning the printed net contacts its aircraft")
-	_main.focus_station("transmit")
+	ReviewPose.at_station(_main, "transmit")
 	await _frames()
 	await _mechanical_action("TransmitButton")
 	_check(Game.radio.phase == Radio.Phase.SENDING, "physical handset transmits without an attached data card")
@@ -243,7 +244,7 @@ func _run() -> void:
 	_check(Game.radio.cleared, "physical clearance control clears the run-in")
 	await _mechanical_action("AbortLever")
 	_check(Game.radio.phase == Radio.Phase.IDLE, "physical abort control remains usable")
-	_main.focus_station("map")
+	ReviewPose.at_station(_main, "map")
 	await _frames()
 	var saved_count := map.lines.size()
 	var saved_rotation: float = _main.player.rotation.y
@@ -274,7 +275,9 @@ func _assert_map_operator_pose(map: MapView) -> void:
 	_check(is_equal_approx(_main.player.position.y, Tower.FLOOR_Y) and is_equal_approx(_main.player.camera.position.y, Player.EYE_HEIGHT), "plotting fixture uses normal standing height with feet on the floor")
 	_check(is_equal_approx(_main.player.camera.fov, Player.FOV_NORMAL), "plotting fixture uses the normal walking field of view")
 	var paper: WorldSurface = _main.surfaces.map
-	var controls: Array[Control] = [map.bearing_input, map.range_input, map.plot_button]
+	var controls: Array[Control] = [map.plot_button]
+	_check(map.find_child("BearingInput", true, false) == null and map.find_child("RangeInput", true, false) == null, "plotting has no typed bearing or radius fields")
+	_check(map._chart_rect().size.x > MapView.PANEL.x * 0.75 and map._chart_rect().get_area() > MapView.PANEL.x * MapView.PANEL.y * 0.6, "chart occupies most of the sheet instead of a side control panel")
 	for button: Button in map.tool_buttons.values():
 		controls.append(button)
 	for control: Control in controls:
@@ -306,48 +309,59 @@ func _rangefinder_reach() -> void:
 func _map_constructions(map: MapView) -> void:
 	var original_lines := map.lines.size()
 	var manual_grid := str(Game.card.grid)
+	var heading := rad_to_deg(atan2(510, 1020))
 	await _surface_control("map", map.tool_buttons.bearing)
-	await _surface_control("map", map.bearing_input.get_line_edit())
-	await _key(KEY_A, true)
-	await _type_text("26.565")
-	await _key(KEY_ENTER)
-	_check(is_equal_approx(map.bearing_input.value, 26.565), "paper bearing field accepts a manually typed instrument reading")
-	await _surface_click("map", map.point_for_en(Vector2.ZERO))
-	_check(map.bearing_rays.size() == 1 and map.bearing_rays[0].origin == Vector2.ZERO, "bearing pencil places its ray at the clicked tower origin")
-	await _surface_control("map", map.tool_buttons.distance)
-	await _surface_control("map", map.range_input.get_line_edit())
-	await _key(KEY_A, true)
-	await _type_text("1140")
-	await _key(KEY_ENTER)
-	await _surface_click("map", map.point_for_en(Vector2.ZERO))
-	if not _check(map.distance_circles.size() == 1, "distance pencil draws a circle at the clicked origin"):
+	await _surface_drag("map", map.point_for_en(Vector2.ZERO), map.point_for_en(Vector2(510, 1020)))
+	if not _check(map.bearing_rays.size() == 1, "dragging from tower toward the chart target draws a bearing ray"):
 		return
-	_check(is_equal_approx(float(map.distance_circles[0].radius), 1140), "distance circle uses the manually entered metres")
+	_check(map.bearing_rays[0].origin == Vector2.ZERO and absf(float(map.bearing_rays[0].bearing) - heading) < 0.001, "bearing ray derives its heading from the actual mouse stroke")
+	await _surface_drag("map", map.point_for_en(Game.en_from_polar(heading, 1600)), map.point_for_en(Game.en_from_polar(30, 1000)))
+	_check(map.bearing_rays.size() == 1 and absf(float(map.bearing_rays[0].bearing) - 30) < 0.001, "pulling an existing bearing line turns it without creating a second ray")
+	await _surface_drag("map", map.point_for_en(Game.en_from_polar(30, 1600)), map.point_for_en(Vector2(510, 1020)))
+	var shift := map.point_for_en(Vector2(100, 100)) - map.point_for_en(Vector2.ZERO)
+	var grip := map.origin_grip_for(map.bearing_rays[0])
+	await _surface_drag("map", grip, grip + shift)
+	_check((map.bearing_rays[0].origin as Vector2).distance_to(Vector2(100, 100)) < 0.1, "dragging a bearing's square grip moves its origin")
+	grip = map.origin_grip_for(map.bearing_rays[0])
+	await _surface_drag("map", grip, grip - shift)
+	await _surface_control("map", map.tool_buttons.distance)
+	await _surface_drag("map", map.point_for_en(Vector2.ZERO), map.point_for_en(Vector2(1140, 0)))
+	if not _check(map.distance_circles.size() == 1, "dragging centre to edge draws a range circle directly on the chart"):
+		return
+	_check(absf(float(map.distance_circles[0].radius) - 1140) < 0.1, "circle radius comes from the mouse distance in chart metres")
+	await _surface_drag("map", map.point_for_en(Vector2(1140, 0)), map.point_for_en(Vector2(1300, 0)))
+	_check(map.distance_circles.size() == 1 and absf(float(map.distance_circles[0].radius) - 1300) < 0.1, "pulling an existing circle's rim resizes it")
+	grip = map.origin_grip_for(map.distance_circles[0])
+	await _surface_drag("map", grip, grip + shift)
+	_check((map.distance_circles[0].origin as Vector2).distance_to(Vector2(100, 100)) < 0.1, "dragging a circle's square grip moves its centre")
+	grip = map.origin_grip_for(map.distance_circles[0])
+	await _surface_drag("map", grip, grip - shift)
+	await _surface_drag("map", map.point_for_en(Vector2(1300, 0)), map.point_for_en(Vector2(1140, 0)))
 	var fixes := map.intersection_points()
-	if not _check(fixes.size() == 1, "forward bearing ray has one in-chart crossing with the range circle"):
+	if not _check(fixes.size() == 1, "forward bearing ray has one in-chart crossing with the dragged circle"):
 		return
 	var crossing: Vector2 = fixes[0].point
-	_check(crossing.distance_to(Vector2(510, 1020)) < 1, "26.565 degrees and 1140 m locate the expected chart intersection")
-	var clipped := map._clip_chart_segment(map._to_map(Vector2(-2000, 1000)), map._to_map(Vector2(2000, 1000)))
+	_check(crossing.distance_to(Vector2(510, 1020)) < 1, "drawn bearing and 1140 m radius locate the expected intersection")
+	var clipped := map._clip_chart_segment(map._to_map(Vector2(-2400, 1000)), map._to_map(Vector2(2400, 1000)))
 	var chart := map._chart_rect().grow(0.01)
-	_check(clipped.size() == 2 and chart.has_point(clipped[0]) and chart.has_point(clipped[1]), "bearing construction strokes stop at the printed chart border")
+	_check(clipped.size() == 2 and chart.has_point(clipped[0]) and chart.has_point(clipped[1]), "bearing strokes stop at the printed chart border")
 	var clipped_circle := map._clip_chart_segment(map._to_map(Vector2(1140, 0)), map._to_map(Vector2(0, -1140)))
-	_check(clipped_circle.size() == 2 and chart.has_point(clipped_circle[0]) and chart.has_point(clipped_circle[1]), "range-circle strokes crossing the lower border stay inside the chart")
+	_check(clipped_circle.size() == 2 and chart.has_point(clipped_circle[0]) and chart.has_point(clipped_circle[1]), "circle strokes crossing the lower border stay on the chart")
 	await _surface_control("map", map.tool_buttons.mark)
 	await _surface_click("map", map.point_for_en(crossing) + Vector2(7, -4))
-	if not _check(map.marked_points.size() == 1, "mark pencil places a point near the line/circle crossing"):
+	if not _check(map.marked_points.size() == 1, "point pencil marks a clicked line/circle crossing"):
 		return
-	_check(bool(map.marked_points[0].snapped) and (map.marked_points[0].point as Vector2).distance_to(crossing) < 0.01, "point pencil snaps a near click to the exact construction intersection")
-	_check(str(Game.notepad.get("grid", "")) == "251-152" and is_equal_approx(float(Game.notepad.get("range", 0)), 1140), "marking the intersection writes its grid and measured range onto the handboard")
-	_check(str(Game.card.grid) == manual_grid, "constructing and recording a fix never changes the manual radio grid")
+	_check(bool(map.marked_points[0].snapped) and (map.marked_points[0].point as Vector2).distance_to(crossing) < 0.01, "point snaps a near click to the exact drawn intersection")
+	_check(str(Game.notepad.get("grid", "")) == "251-152" and absf(float(Game.notepad.get("range", 0)) - 1140) < 0.1, "marking the crossing records its grid and measured range on the handboard")
+	_check(str(Game.card.grid) == manual_grid, "drawing and recording a fix never changes the manual radio grid")
 	var records := Game.recorded_entries.size()
 	await _surface_click("map", map.point_for_en(crossing), MOUSE_BUTTON_RIGHT)
-	_check(map.marked_points.is_empty(), "right-click erases the marked intersection independently")
+	_check(map.marked_points.is_empty(), "right-click erases the marked crossing independently")
 	await _surface_click("map", map.point_for_en(Vector2(-1140, 0)), MOUSE_BUTTON_RIGHT)
 	_check(map.distance_circles.is_empty(), "right-click on the circle erases the range construction")
-	await _surface_click("map", map.point_for_en(Game.en_from_polar(26.565, 1800)), MOUSE_BUTTON_RIGHT)
-	_check(map.bearing_rays.is_empty() and map.lines.size() == original_lines, "right-click erases the bearing ray without deleting measured lines")
-	_check(Game.recorded_entries.size() == records and str(Game.notepad.get("grid", "")) == "251-152", "erasing pencil constructions preserves the written fix")
+	await _surface_click("map", map.point_for_en(Game.en_from_polar(heading, 1800)), MOUSE_BUTTON_RIGHT)
+	_check(map.bearing_rays.is_empty() and map.lines.size() == original_lines, "right-click erases the ray without deleting measured lines")
+	_check(Game.recorded_entries.size() == records and str(Game.notepad.get("grid", "")) == "251-152", "erasing drawn constructions preserves the written fix")
 	await _surface_control("map", map.tool_buttons.measure)
 
 
@@ -450,16 +464,17 @@ func _surface_click(id: String, point: Vector2, button: int = MOUSE_BUTTON_LEFT)
 	await _click_at(_main.surfaces[id].viewport_point_on_screen(_main.player.camera, point), button)
 
 
-func _surface_wheel(id: String, point: Vector2, direction: int = 1) -> void:
-	await _click_at(_main.surfaces[id].viewport_point_on_screen(_main.player.camera, point), MOUSE_BUTTON_WHEEL_UP if direction > 0 else MOUSE_BUTTON_WHEEL_DOWN)
-
-
 func _surface_drag(id: String, from: Vector2, to: Vector2) -> void:
 	var surface: WorldSurface = _main.surfaces[id]
 	var first := surface.viewport_point_on_screen(_main.player.camera, from)
 	var last := surface.viewport_point_on_screen(_main.player.camera, to)
 	_move(first)
 	_button(first, MOUSE_BUTTON_LEFT, true)
+	await _frames(1)
+	_check((_main.views.map as MapView).is_dragging(), "physical paper captures the pressed pencil for a continuous drag")
+	_move(first.lerp(last, 0.5), MOUSE_BUTTON_MASK_LEFT)
+	await _frames(1)
+	_check((_main.views.map as MapView).is_dragging(), "pencil preview updates while the left button remains held")
 	_move(last, MOUSE_BUTTON_MASK_LEFT)
 	_button(last, MOUSE_BUTTON_LEFT, false)
 	await _frames()

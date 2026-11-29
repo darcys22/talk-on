@@ -73,13 +73,19 @@ func _ready() -> void:
 
 
 func start_session() -> void:
-	if session_started:
+	if players.is_empty():
 		return
+	var first_start := not session_started
 	session_started = true
-	(players.wind as AudioStreamPlayer).play()
-	(players.generator as AudioStreamPlayer).play()
-	(players.static as AudioStreamPlayer).play()
-	(players.teleprinter as AudioStreamPlayer).play()
+	_apply_mute()
+	# Re-enabling sound is also a recovery gesture if a background loop stopped.
+	# Leave already-playing loops alone so this never resets their phase.
+	for key: String in ["wind", "generator", "static"]:
+		var player: AudioStreamPlayer = players[key]
+		if not player.playing:
+			player.play()
+	if first_start:
+		(players.teleprinter as AudioStreamPlayer).play()
 
 
 func click() -> void:
@@ -98,9 +104,13 @@ func paper() -> void:
 	(players.paper as AudioStreamPlayer).play()
 
 
-func set_muted(value: bool) -> void:
+func set_muted(value: bool, persist: bool = true) -> void:
 	_muted = value
 	_apply_mute()
+	# Capture/test silence must survive an interrupted process without changing
+	# the player's saved preference. Only an explicit UI toggle is persistent.
+	if not persist:
+		return
 	var config := ConfigFile.new()
 	config.set_value("mix", "muted", _muted)
 	config.save(CONFIG_PATH)
@@ -256,7 +266,10 @@ func _on_mission_ended(_result: Dictionary) -> void:
 func _ensure_bus(bus_name: String) -> void:
 	if AudioServer.get_bus_index(bus_name) >= 0:
 		return
-	AudioServer.add_bus()
+	# Godot 4.7.2's web Sample backend misorders runtime add_bus(-1) appends,
+	# disconnecting Master. Growing the bus count uses the correct append path.
+	# https://github.com/godotengine/godot/issues/119026
+	AudioServer.bus_count += 1
 	var index := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, bus_name)
 	AudioServer.set_bus_send(index, "Master")

@@ -384,7 +384,7 @@ func _refresh_readouts() -> void:
 	match radio.phase:
 		Radio.Phase.SENDING: message = "CALLING " + radio.callsign()
 		Radio.Phase.READBACK:
-			message = "%s / READBACK\nGRID %s / HDG %03d\n%s" % [radio.callsign(), radio.pending.get("heard_grid", ""), int(radio.pending.heading), "RED SMOKE" if radio.pending.mark else "NO MARK"]
+			message = "%s / READBACK\nGRID %s / HDG %03d\n%s" % [radio.callsign(), radio.pending.get("heard_grid", ""), int(radio.pending.heading), "NO MARK"]
 		Radio.Phase.INBOUND: message = "%s INBOUND / %d SEC" % [radio.callsign(), int(ceil(radio.timer))]
 		Radio.Phase.RUN_IN: message = "%s / RUNNING IN %d\n%s" % [radio.callsign(), int(ceil(radio.timer)), "CLEARED HOT" if radio.cleared else "REQUEST CLEARANCE"]
 	_text("contact", message)

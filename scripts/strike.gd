@@ -17,12 +17,11 @@ static func impact_points(
 		heading: float,
 		wind_from: float,
 		wind_speed: float,
-		marked: bool,
 		rng: RandomNumberGenerator) -> Array[Vector2]:
 	var points: Array[Vector2] = []
 	var dir := dir_from_bearing(heading)
 	var downwind := dir_from_bearing(wind_from + 180.0)
-	var cep := float(ac.get("cep", 20.0)) * (0.4 if marked else 1.0)
+	var cep := float(ac.get("cep", 20.0))
 	var sigma := cep * 0.6
 	var centre := aim + Vector2(rng.randfn(0.0, sigma), rng.randfn(0.0, sigma))
 	centre += downwind * wind_speed * float(ac.get("wind_drift", 0.0))

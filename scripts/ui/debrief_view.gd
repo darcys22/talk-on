@@ -27,7 +27,8 @@ func _draw() -> void:
 	begin_panel()
 	plate(Rect2(Vector2.ZERO, design_size), Color("2c3026"))
 	paper(Rect2(32, 31, 756, 475))
-	legend("AFTER-ACTION REPORT", Vector2(58, 83), 30, INK)
+	var training := bool(_result.get("tutorial", false))
+	legend("TRAINING COMPLETE" if training else "AFTER-ACTION REPORT", Vector2(58, 83), 30, INK)
 	legend("TOWER NINE / " + str(Game.mission.get("title", "")).to_upper(), Vector2(59, 114), 15, INK)
 	draw_line(Vector2(58, 135), Vector2(760, 135), INK, 1)
 	var lines := [
@@ -37,6 +38,14 @@ func _draw() -> void:
 		"TRANSMISSIONS   %d" % int(_result.get("transmissions", 0)),
 		"SCORE           %d" % int(_result.get("score", 0)),
 	]
+	if training:
+		lines = [
+			"LESSONS         %d OF %d COMPLETE" % [int(_result.get("lessons_completed", 0)), Game.tutorial_lesson_count()],
+			"PRACTICE        UNTIMED / REPEAT SORTIES",
+			"TRANSMISSIONS   %d" % int(_result.get("transmissions", 0)),
+			"NEXT            OPERATIONAL ASSIGNMENTS",
+			"                TIME AND SORTIE LIMITS APPLY",
+		]
 	for i in lines.size():
 		legend(lines[i], Vector2(61, 179 + i * 44), 18, INK)
 	var stamp_color := GREEN.darkened(0.35) if _result.get("success", false) else RED

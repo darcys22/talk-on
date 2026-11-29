@@ -916,46 +916,12 @@ def build_binoculars():
     return root
 
 
-def build_scope():
-    root = group("BrassOpticalRangefinder")
-    for i in range(3):
-        a = i * math.tau / 3 + math.pi / 6
-        foot = (math.cos(a) * 0.40, 0.05, math.sin(a) * 0.40)
-        knee = (math.cos(a) * 0.17, 0.93, math.sin(a) * 0.17)
-        rod(root, "Telescoping brass lower leg", foot, knee, 0.021, BRASS)
-        rod(root, "Cast tripod upper leg", knee, (0, 1.27, 0), 0.032, OLIVE)
-        rod(root, "Tripod spreader", (0, 0.56, 0), (foot[0] * 0.70, 0.44, foot[2] * 0.70), 0.012, IRON)
-        ball(root, "Rubber tripod foot", foot, (0.057, 0.025, 0.057), RUBBER)
-        rod(root, "Leg adjustment wing bolt", (knee[0] - 0.035, knee[1], knee[2]), (knee[0] + 0.035, knee[1], knee[2]), 0.012, BRASS)
-    rod(root, "Traverse column", (0, 1.10, 0), (0, 1.40, 0), 0.07, IRON, 36)
-    torus(root, "Graduated traverse collar", (0, 1.26, 0), 0.11, 0.023, BRASS, "y")
-    for i in range(24):
-        a = i * math.tau / 24
-        rod(root, "Traverse graduation", (math.cos(a) * 0.10, 1.285, math.sin(a) * 0.10), (math.cos(a) * 0.12, 1.285, math.sin(a) * 0.12), 0.0025, IRON, 4)
-    for x in (-0.14, 0.14):
-        box(root, "Optic trunnion cheek", (0.045, 0.19, 0.18), (x, 1.43, 0), OLIVE, 0.02)
-    rod(root, "Optical tube", (0, 1.54, -0.37), (0, 1.54, 0.31), 0.108, OLIVE, 48)
-    for z in (-0.35, -0.19, 0.13, 0.28):
-        rod(root, "Machined lens cell", (0, 1.54, z - 0.022), (0, 1.54, z + 0.022), 0.119, BRASS, 48)
-    rod(root, "Eyepiece extension", (0, 1.54, 0.28), (0, 1.54, 0.43), 0.067, BAKELITE, 40)
-    torus(root, "Rubber eyecup", (0, 1.54, 0.44), 0.064, 0.015, RUBBER)
-    rod(root, "Deep objective glass", (0, 1.54, -0.389), (0, 1.54, -0.382), 0.095, BLUE, 48)
-    torus(root, "Lens sun hood", (0, 1.54, -0.40), 0.108, 0.017, IRON)
-    handwheel(root, "ElevationHandwheel", (0.24, 1.36, 0.02), 0.095, RED, "x")
-    rod(root, "Worm gear casing", (0.12, 1.31, 0), (0.25, 1.31, 0), 0.045, BRASS)
-    for i in range(16):
-        a = i * math.tau / 16
-        box(root, "Elevation gear tooth", (0.024, 0.025, 0.033), (0.162, 1.43 + math.cos(a) * 0.11, math.sin(a) * 0.11), BRASS, 0.002)
-    plaque(root, "OPTICAL RANGEFINDER / Mk.IV", (0, 1.17, 0.078), 0.27, 0.047)
-    return root
-
-
 def build_table():
     root = group("AdjustableOakDraftingTable")
     # The base stays upright. A real front hinge and slotted quadrants carry
     # the inclined deck; tilting the whole old table would tilt its legs too.
-    for x in (-1.03, 1.03):
-        for z in (-0.58, 0.58):
+    for x in (-1.24, 1.24):
+        for z in (-0.72, 0.72):
             vertices = [(x + sx * half, y, z + sz * half)
                         for y, half in ((0.06, 0.045), (0.73, 0.067))
                         for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -965,15 +931,15 @@ def build_table():
             box(root, "Leg mortise iron collar", (0.15, 0.12, 0.15), (x, 0.67, z), IRON, 0.009)
             for yy in (0.635, 0.705):
                 rod(root, "Collar through bolt", (x - 0.085, yy, z), (x + 0.085, yy, z), 0.009, BRASS, 8)
-        box(root, "Oak base side stretcher", (0.095, 0.10, 1.30), (x, 0.23, 0), WOOD, 0.012)
-        box(root, "Level cast upper side rail", (0.10, 0.10, 1.30), (x, 0.70, 0), IRON, 0.012)
-        rod(root, "Base diagonal tension stay", (x, 0.28, -0.51), (x, 0.66, 0.51), 0.017, BRASS, 16)
-    for z in (-0.58, 0.58):
-        box(root, "Through-tenoned oak cross stretcher", (2.24, 0.10, 0.09), (0, 0.23, z), WOOD, 0.012)
-        box(root, "Level front and rear apron", (2.20, 0.12, 0.08), (0, 0.69, z), WOOD, 0.012)
-    rod(root, "Full-width deck hinge shaft", (-1.17, 0.735, 0.685), (1.17, 0.735, 0.685), 0.027, STEEL, 36)
-    for x in (-1.03, -0.65, 0.65, 1.03):
-        rod(root, "Interleaved brass hinge knuckle", (x - 0.075, 0.735, 0.685), (x + 0.075, 0.735, 0.685), 0.037, BRASS, 28)
+        box(root, "Oak base side stretcher", (0.095, 0.10, 1.58), (x, 0.23, 0), WOOD, 0.012)
+        box(root, "Level cast upper side rail", (0.10, 0.10, 1.58), (x, 0.70, 0), IRON, 0.012)
+        rod(root, "Base diagonal tension stay", (x, 0.28, -0.65), (x, 0.66, 0.65), 0.017, BRASS, 16)
+    for z in (-0.72, 0.72):
+        box(root, "Through-tenoned oak cross stretcher", (2.66, 0.10, 0.09), (0, 0.23, z), WOOD, 0.012)
+        box(root, "Level front and rear apron", (2.62, 0.12, 0.08), (0, 0.69, z), WOOD, 0.012)
+    rod(root, "Full-width deck hinge shaft", (-1.40, 0.748, 0.827), (1.40, 0.748, 0.827), 0.027, STEEL, 36)
+    for x in (-1.24, -0.80, 0.80, 1.24):
+        rod(root, "Interleaved brass hinge knuckle", (x - 0.09, 0.748, 0.827), (x + 0.09, 0.748, 0.827), 0.037, BRASS, 28)
     # True curved adjustment slots, with open gaps rather than painted strips.
     def quadrant_strip(x, inner, outer, begin, end):
         segments = max(2, round((end - begin) * 1.5))
@@ -982,7 +948,7 @@ def build_table():
             for radius in (inner, outer):
                 for i in range(segments + 1):
                     a = math.radians(begin + (end - begin) * i / segments)
-                    vertices.append((xx, 0.735 + math.sin(a) * radius, 0.685 - math.cos(a) * radius))
+                    vertices.append((xx, 0.748 + math.sin(a) * radius, 0.827 - math.cos(a) * radius))
         n = segments + 1
         faces = []
         for i in range(segments):
@@ -991,25 +957,25 @@ def build_table():
         faces.extend(((0, n, 3 * n, 2 * n), (n - 1, 3 * n - 1, 4 * n - 1, 2 * n - 1)))
         mesh(root, "Machined open quadrant adjustment slot", vertices, faces, IRON, 0.002)
     for side in (-1, 1):
-        x = side * 1.055
-        quadrant_strip(x, 1.17, 1.19, 6, 38)
-        quadrant_strip(x, 1.23, 1.25, 6, 38)
-        quadrant_strip(x, 1.17, 1.25, 6, 7.5)
-        quadrant_strip(x, 1.17, 1.25, 36.5, 38)
+        x = side * 1.49
+        quadrant_strip(x, 1.39, 1.41, 6, 38)
+        quadrant_strip(x, 1.45, 1.47, 6, 38)
+        quadrant_strip(x, 1.39, 1.47, 6, 7.5)
+        quadrant_strip(x, 1.39, 1.47, 36.5, 38)
         angle = math.radians(38)
-        clamp = (side * 1.145, 0.735 + math.sin(angle) * 1.21, 0.685 - math.cos(angle) * 1.21)
-        rod(root, "Quadrant clamp threaded spindle", (x - 0.09, clamp[1], clamp[2]), (x + 0.09, clamp[1], clamp[2]), 0.014, BRASS, 24)
+        clamp = (side * 1.595, 0.748 + math.sin(angle) * 1.43, 0.827 - math.cos(angle) * 1.43)
+        rod(root, "Quadrant clamp threaded spindle", (x - 0.11, clamp[1], clamp[2]), (x + 0.11, clamp[1], clamp[2]), 0.014, BRASS, 24)
         handwheel(root, "DraftingTiltClamp", clamp, 0.065, BAKELITE, "x")
-        rod(root, "Quadrant rear floor-frame brace", (x, 0.74, -0.58), (x, 0.86, -0.55), 0.025, STEEL, 20)
-    deck = group("HingedDraftingDeck", root, (0, 1.35, 0), True)
+        rod(root, "Quadrant rear floor-frame brace", (side * 1.24, 0.70, -0.72), (x, 0.91, -0.58), 0.025, STEEL, 20)
+    deck = group("HingedDraftingDeck", root, (0, 1.46, 0), True)
     deck.rotation_euler.x = math.radians(38)
-    box(deck, "Thick oiled oak drafting slab", (2.56, 0.104, 1.85), (0, -0.052, 0), WOOD, 0.025)
-    box(deck, "Inset steel linen mounting bed", (2.34, 0.012, 1.73), (0, -0.002, 0), IRON, 0.008)
-    for x in (-1.24, 1.24):
-        box(deck, "Brass bound drafting-board edge", (0.026, 0.055, 1.82), (x, -0.016, 0), BRASS, 0.005)
-        box(deck, "Oak underside deck bearer", (0.11, 0.12, 1.75), (x * 0.84, -0.118, 0), WOOD, 0.010)
-    box(deck, "Raised front pencil retaining lip", (2.50, 0.035, 0.045), (0, 0.014, 0.900), WOOD, 0.008)
-    width, height = 2.24, 2.24 * 900 / 1240
+    box(deck, "Thick oiled oak drafting slab", (3.04, 0.104, 2.18), (0, -0.052, 0), WOOD, 0.025)
+    box(deck, "Inset steel linen mounting bed", (2.82, 0.012, 2.08), (0, -0.002, 0), IRON, 0.008)
+    for x in (-1.48, 1.48):
+        box(deck, "Brass bound drafting-board edge", (0.026, 0.055, 2.15), (x, -0.016, 0), BRASS, 0.005)
+        box(deck, "Oak underside deck bearer", (0.11, 0.12, 2.08), (x * 0.84, -0.118, 0), WOOD, 0.010)
+    box(deck, "Raised front pencil retaining lip", (2.98, 0.035, 0.045), (0, 0.014, 1.065), WOOD, 0.008)
+    width, height = 2.72, 2.72 * 900 / 1240
     vertices = [(-width / 2, 0.008, -height / 2), (width / 2, 0.008, -height / 2),
                 (width / 2, 0.008, height / 2), (-width / 2, 0.008, height / 2)]
     paper = mesh(deck, "Linen-backed inset plotting sheet", vertices, [(0, 3, 2, 1)], PAPER, 0)
@@ -1023,12 +989,12 @@ def build_table():
             uv.data[loop].uv = coords[paper.data.loops[loop].vertex_index]
     anchor = group("MapPaperAnchor", deck, (0, 0.011, 0))
     anchor.rotation_euler.x = -math.pi / 2
-    for x in (-0.92, 0.92):
-        box(deck, "Spring steel map retaining clip", (0.13, 0.015, 0.055), (x, 0.018, -0.858), STEEL, 0.005)
-        rod(deck, "Map clip hinge pin", (x - 0.065, 0.026, -0.873), (x + 0.065, 0.026, -0.873), 0.004, BRASS, 16)
-    rod(deck, "Hexagonal plotting pencil in edge tray", (-1.18, 0.032, 0.42), (-1.18, 0.032, 0.77), 0.007, RED, 6)
-    rod(deck, "Exposed graphite pencil point", (-1.18, 0.032, 0.77), (-1.18, 0.032, 0.80), 0.007, WOOD, 6, 0)
-    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 0.633), 0.84, 0.065)
+    for x in (-1.12, 1.12):
+        box(deck, "Spring steel map retaining clip", (0.13, 0.015, 0.055), (x, 0.018, -1.035), STEEL, 0.005)
+        rod(deck, "Map clip hinge pin", (x - 0.065, 0.026, -1.050), (x + 0.065, 0.026, -1.050), 0.004, BRASS, 16)
+    rod(deck, "Hexagonal plotting pencil in edge tray", (-1.42, 0.032, 0.55), (-1.42, 0.032, 0.98), 0.007, RED, 6)
+    rod(deck, "Exposed graphite pencil point", (-1.42, 0.032, 0.98), (-1.42, 0.032, 1.01), 0.007, WOOD, 6, 0)
+    plaque(root, "RIVER SECTOR / DRAFTING TABLE 09", (0, 0.66, 0.773), 0.84, 0.065)
     return root
 
 

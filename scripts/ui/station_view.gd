@@ -2,7 +2,6 @@ class_name StationView
 extends Control
 ## Shared physical-panel styling and responsive mouse coordinates.
 
-signal exit_requested
 signal action_requested(action: String)
 
 const PAPER := Color("cbbd96")
@@ -62,10 +61,6 @@ func opened() -> void:
 	queue_redraw()
 
 
-func handle_key(_key: int, _event: InputEventKey) -> void:
-	pass
-
-
 func handle_mouse(_event: InputEvent) -> void:
 	pass
 
@@ -123,37 +118,6 @@ func centered(value: String, at: Vector2, width: float, font_size: int = 16, col
 	draw_string(mono_font(), at, value, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
 
 
-func dial(at: Vector2, radius: float, fraction: float, label_text: String = "", major_ticks: int = 10) -> void:
-	draw_circle(at + Vector2(0, 4), radius + 7, Color("0a0c0b"))
-	draw_circle(at, radius + 4, BRASS.darkened(0.25))
-	draw_circle(at, radius, PAPER.darkened(0.08))
-	for i in major_ticks * 5 + 1:
-		var angle := lerpf(PI * 0.8, PI * 2.2, float(i) / float(major_ticks * 5))
-		var radial := Vector2(cos(angle), sin(angle))
-		var major := i % 5 == 0
-		draw_line(at + radial * (radius - (12.0 if major else 7.0)), at + radial * (radius - 3.0), INK, 1.5 if major else 1.0)
-	var needle_angle := lerpf(PI * 0.8, PI * 2.2, clampf(fraction, 0, 1))
-	var needle := Vector2(cos(needle_angle), sin(needle_angle))
-	draw_line(at - needle * 9, at + needle * radius * 0.72, RED, 3)
-	draw_circle(at, 5, INK)
-	if not label_text.is_empty():
-		centered(label_text, at + Vector2(-radius, radius * 0.57), radius * 2, 12, INK)
-
-
-func knob(at: Vector2, radius: float, fraction: float) -> void:
-	draw_circle(at + Vector2(1, 5), radius + 5, Color("090c0a"))
-	draw_circle(at, radius + 3, BRASS.darkened(0.1))
-	draw_circle(at, radius, Color("151b18"))
-	for i in 32:
-		var angle := TAU * i / 32.0
-		var v := Vector2(cos(angle), sin(angle))
-		draw_line(at + v * (radius - 5), at + v * radius, Color("42483d"), 1.5)
-	var angle := lerpf(PI * 0.75, PI * 2.25, clampf(fraction, 0, 1))
-	var v := Vector2(cos(angle), sin(angle))
-	draw_circle(at, radius * 0.66, Color("252a25"))
-	draw_line(at + v * radius * 0.35, at + v * radius * 0.81, PAPER, 3)
-
-
 func make_button(value: String, rect: Rect2, callback: Callable, color: Color = STEEL, small: bool = false) -> Button:
 	var button := Button.new()
 	button.text = value
@@ -189,12 +153,6 @@ func make_button(value: String, rect: Rect2, callback: Callable, color: Color = 
 	return button
 
 
-func leave_button(rect: Rect2 = Rect2(930, 590, 160, 40)) -> Button:
-	var button := make_button("STEP AWAY", rect, func() -> void: exit_requested.emit(), STEEL, true)
-	button.visible = not in_world
-	return button
-
-
 func make_text(value: String, rect: Rect2, font_size: int = 18, color: Color = PAPER) -> Label:
 	var label := Label.new()
 	label.text = value
@@ -212,21 +170,3 @@ func click_sound() -> void:
 	var sound := get_node_or_null("/root/Sound")
 	if sound != null and sound.has_method("click"):
 		sound.call("click")
-
-
-## Kept for compatibility with simple extension views.
-func make_panel(panel_size: Vector2, background: Color, text_color: Color, font_size: int = 18) -> Label:
-	design_size = panel_size
-	var panel := Panel.new()
-	panel.size = panel_size
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.bg_color = background
-	panel.add_theme_stylebox_override("panel", style)
-	frame.add_child(panel)
-	return make_text("", Rect2(Vector2(28, 22), panel_size - Vector2(56, 44)), font_size, text_color)
-
-
-static func bar(value: float, width: int = 10) -> String:
-	var filled := clampi(int(round(value * width)), 0, width)
-	return "#".repeat(filled) + "-".repeat(width - filled)

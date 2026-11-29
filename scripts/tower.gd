@@ -4,12 +4,6 @@ extends Node3D
 ## Live paper, radio displays and instrument pivots remain ordinary Godot nodes.
 
 const FLOOR_Y := 30.0
-const HALF := 4.5
-const HALF_DEPTH := 4.0
-const WALL_H := 3.4
-const SILL := 0.9
-const LINTEL := 2.65
-const THICK := 0.3
 
 var stations: Array = []
 var radio_model: Node3D
@@ -74,15 +68,13 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	var table := _place("map_table", Vector3(0, FLOOR_Y, -0.8))
+	var table := _place("map_table", Vector3(0, FLOOR_Y, -1.1))
 	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
 	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")
-	_add_station("map", map_paper.global_position, 1.2, "Plotting table")
-	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.24, 2.24 * 900.0 / 1240.0)})
+	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.72, 2.72 * 900.0 / 1240.0)})
 	radio_model = _place("radio", Vector3(-1.30, FLOOR_Y, 3.60), PI)
 	radio_model.scale = Vector3.ONE * 1.05
 	transmission_model = _place("transmission_desk", Vector3(1.05, FLOOR_Y, 2.30), PI)
-	_add_station("radio", Vector3(-1.30, FLOOR_Y + 1.25, 3.10), 1.0, "Receiver tuning")
 	var orders := _place("wall_teleprinter", Vector3(-3.05, FLOOR_Y - 0.28, 3.68), PI)
 	orders.scale = Vector3.ONE * 1.35
 	_orders_anchor = orders.find_child("PaperTextAnchor", true, false) as Node3D
@@ -125,7 +117,7 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. B BINOCULARS / C SIGHTING COMPASS\n3. F RANGEFINDER / V LOOK / LOWER\n   P PLACE / PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAW BEARING + RANGE; MARK GRID\n6. MAIN POWER / TYPE / HOLD LEFT + PULL WHEELS\n7. DESK: ENTER GRID / TRANSMIT / CHECK READBACK\n   MATCH: READBACK CORRECT / WRONG: REPEAT\n8. RUN-IN: CLEARED HOT / ABORT BEFORE RELEASE"
+	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. B BINOCULARS / C SIGHTING COMPASS\n3. F RANGEFINDER / V LOOK / LOWER\n   P PLACE / PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG BEARING / CIRCLE; MARK CROSSING\n6. MAIN POWER / TYPE / HOLD LEFT + PULL WHEELS\n7. DESK: ENTER GRID / TRANSMIT / CHECK READBACK\n   MATCH: READBACK CORRECT / WRONG: REPEAT\n8. RUN-IN: CLEARED HOT / ABORT BEFORE RELEASE"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
@@ -143,15 +135,6 @@ func _build_stations() -> void:
 	_speed_needle = wind.find_child("SpeedNeedle", true, false) as Node3D
 	_add_station("wind_direction", _wind_needle.global_position, 0.30, "Write wind direction on handboard")
 	_add_station("wind_speed", _speed_needle.global_position, 0.30, "Write wind speed on handboard")
-
-
-func _control_surface(id: String, at: Vector3, size: Vector2, angles: Vector3 = Vector3.ZERO) -> void:
-	var anchor := Node3D.new()
-	anchor.name = id.capitalize() + "ControlSurface"
-	anchor.position = at
-	anchor.rotation = angles
-	add_child(anchor)
-	_control_surfaces.append({"id": id, "anchor": anchor, "size": size})
 
 
 func get_control_surfaces() -> Array[Dictionary]:
@@ -177,8 +160,12 @@ func _update_paper() -> void:
 	if mission.is_empty():
 		lines.append("AWAITING FIELD ORDERS")
 	else:
-		lines.append(str(mission.get("title", "")).to_upper())
-		lines.append("")
+		if Game.is_tutorial():
+			lines.append("TRAINING %d/%d / NO TIME LIMIT" % [Game.tutorial_stage + 1, Game.tutorial_lesson_count()])
+			lines.append(str(mission.get("lesson_title", "")).to_upper())
+		else:
+			lines.append(str(mission.get("title", "")).to_upper())
+			lines.append("")
 		for order: String in mission.get("orders", []):
 			lines.append_array(_wrap_ink(order, 35))
 
@@ -212,8 +199,7 @@ func _update_paper() -> void:
 
 
 func clock_seconds_since_midnight() -> float:
-	var elapsed := maxf(float(Game.mission.get("time_limit", Game.time_left)) - Game.time_left, 0.0)
-	return 31200.0 + elapsed # 08:40:00; a time-of-day clock, never a countdown.
+	return 31200.0 + Game.elapsed_time # 08:40:00; a time-of-day clock, never a countdown.
 
 
 func _update_clock() -> void:
@@ -280,42 +266,6 @@ func _wrap_ink(text: String, columns: int) -> PackedStringArray:
 	if not current.is_empty():
 		lines.append(current)
 	return lines
-
-
-func station_camera_transform(id: String) -> Transform3D:
-	var camera := Camera3D.new()
-	add_child(camera)
-	match id:
-		"map":
-			camera.position = Vector3(0, FLOOR_Y + Player.EYE_HEIGHT, 1.40)
-			camera.look_at((_control_surfaces[0].anchor as Node3D).global_position)
-		"radio":
-			camera.position = Vector3(0, FLOOR_Y + 1.60, 1.10)
-			camera.look_at(Vector3(0, FLOOR_Y + 1.19, 3.60))
-		_:
-			camera.position = Vector3(0, FLOOR_Y + 1.6, 1.5)
-			camera.look_at(Vector3(0, FLOOR_Y + 1.4, -2.5))
-	var result := camera.global_transform
-	camera.free()
-	return result
-
-
-func station_in_view(cam: Camera3D) -> Dictionary:
-	var origin := cam.global_position
-	var forward := -cam.global_transform.basis.z
-	var best := {}
-	var best_angle := 999.0
-	for station: Dictionary in stations:
-		var to: Vector3 = (station.pos as Vector3) - origin
-		var distance := to.length()
-		if distance > 3.2 or distance < 0.01:
-			continue
-		var angle := forward.angle_to(to)
-		var allowed := atan2(float(station.radius), distance) + 0.12
-		if angle < allowed and angle < best_angle:
-			best = station
-			best_angle = angle
-	return best
 
 
 func _add_station(id: String, position: Vector3, radius: float, prompt: String, metadata: Dictionary = {}) -> void:

@@ -63,7 +63,7 @@ func _run() -> void:
 	_check(not main.surfaces.has("scope") and not main.surfaces.has("radio"), "optics and radio are physical mechanisms rather than monitor panels")
 	_check(main.mechanical_radio.binding_errors.is_empty(), "receiver cabinet and transmission desk bind their authored wheels, switches and handset")
 	for station: String in ["map", "transmit", "tuning"]:
-		main.set_mode(station)
+		ReviewPose.at_station(main, station)
 		await _frames(3)
 		_check(main.mode == "walk" and main.player.active, "test fixture poses at physical equipment without opening a station screen: " + station)
 	_check(get_viewport().get_camera_3d() == main.player.camera, "the room camera remains current while using physical stations")
@@ -74,9 +74,17 @@ func _run() -> void:
 	_check(main.player.camera.get_node_or_null("HandboardInHand") != null, "authored handboard is loaded in the player's hand")
 	_check(Sound.session_started and Sound.streams.size() >= 10, "starting the game enables the soundscape")
 	var was_muted: bool = Sound.is_muted()
-	Sound.set_muted(not was_muted)
+	var sound_config_before := FileAccess.get_file_as_bytes(Sound.CONFIG_PATH) if FileAccess.file_exists(Sound.CONFIG_PATH) else PackedByteArray()
+	var sound_config_existed := FileAccess.file_exists(Sound.CONFIG_PATH)
+	Sound.set_muted(not was_muted, false)
 	_check(Sound.is_muted() != was_muted, "sound can be muted")
-	Sound.set_muted(was_muted)
+	Sound.set_muted(was_muted, false)
+	_check(FileAccess.file_exists(Sound.CONFIG_PATH) == sound_config_existed and (not sound_config_existed or FileAccess.get_file_as_bytes(Sound.CONFIG_PATH) == sound_config_before), "temporary test muting never changes the saved sound preference")
+	(Sound.players.wind as AudioStreamPlayer).stop()
+	Sound.start_session()
+	_check((Sound.players.wind as AudioStreamPlayer).playing, "enabling sound repairs a stopped ambient loop during an existing session")
+	for bus_name: String in [Sound.AMBIENCE_BUS, Sound.EFFECTS_BUS]:
+		_check(AudioServer.get_bus_send(AudioServer.get_bus_index(bus_name)) == "Master", "sound buses route to the output: " + bus_name)
 	var observer_pose: Transform3D = main.player.transform
 	var camera_pose: Transform3D = main.player.camera.transform
 	for removed_shortcut in [KEY_T, KEY_R, KEY_U]:
@@ -88,8 +96,7 @@ func _run() -> void:
 	_check(main.player.map_raised and main.mode == "walk", "M raises a held map without entering a station mode")
 	_check(main.player.transform.is_equal_approx(observer_pose) and main.player.camera.transform.is_equal_approx(camera_pose), "raising the reference map preserves player position and camera sightline")
 	_check(reference.reference_only and reference.plot_button == null and not main.surfaces.reference_map.accepts_pointer, "held map has no plotting tools or interactive surface hit target")
-	_map_click(reference, Vector2.ZERO)
-	_map_click(reference, Vector2(510, 1020))
+	_map_drag(reference, Vector2.ZERO, Vector2(510, 1020))
 	reference._commit()
 	_check(reference.lines.is_empty() and main.views.map.lines.is_empty() and Game.notepad.is_empty() and Game.recorded_entries.is_empty(), "held reference paper cannot create map lines or record measurements")
 	_key_press(main, KEY_M)
@@ -174,6 +181,10 @@ func _run() -> void:
 	_check(is_equal_approx(float(Game.notepad.estimated_range), 850.0) and is_equal_approx(float(Game.notepad.range), 1140.0), "binocular estimate is recorded separately from the measured range")
 	_key_press(main, KEY_B)
 	_check(ranging.equipped == "" and not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "B again stows binoculars and restores the freely controlled room camera")
+	_key_press(main, KEY_B)
+	_key_press(main, KEY_V)
+	await _frames(2)
+	_check(ranging.equipped == "" and not ranging.optics_active and not (ranging.get("_binocular_rig") as Node3D).visible and get_viewport().get_camera_3d() == main.player.camera, "V fully stows binoculars without leaving the carried model raised")
 	# The handheld compass measures the observer's sightline independently.
 	main.player.look_heading(26.7, -1.6)
 	main._open_tool("compass")
@@ -187,22 +198,22 @@ func _run() -> void:
 	_check(is_equal_approx(main.player.compass_reading(), 26.7), "handheld sighting compass reports one-decimal precision")
 	main._use_station({"id": "compass_note"})
 	_check(is_equal_approx(float(Game.notepad.bearing), 26.7), "sighting compass reading can be copied to the handboard without coarser rounding")
-	main._leave_station()
+	main._open_tool("compass")
 	_check(main.mode == "walk" and not main.player.compass_raised, "lowering the compass preserves room control")
 	main._open_tool("handboard")
 	_check(main.mode == "walk" and main.player.handboard_raised, "the writable handboard raises without a modal")
-	main._leave_station()
+	main._open_tool("handboard")
 	main._use_station({"id": "frequency_note"})
 	_check(is_equal_approx(float(Game.notepad.frequency), float(Game.mission.frequency)), "printed orders supply the AIR frequency")
 	var map: MapView = main.views.map
-	main.focus_station("map") # Test fixture only; players walk to this table.
+	ReviewPose.at_station(main, "map") # Test fixture only; players walk to this table.
 	await _frames(2)
 	_check(not main.player.map_raised, "working at the physical plotting table keeps the held reference map stowed")
 	Game.set_card_grid("222-111")
 	var plotted := Vector2(510, 1020)
-	_map_click(map, Vector2.ZERO)
-	_map_click(map, plotted)
-	_check(map.lines.size() == 1 and map._plot().distance_to(plotted) < 0.1, "two clicks draw a measured line from the tower to the target")
+	map.select_tool("measure")
+	_map_drag(map, Vector2.ZERO, plotted)
+	_check(map.lines.size() == 1 and (map.lines[0].end as Vector2).distance_to(plotted) < 0.1, "dragging draws a measured line from the tower to the target")
 	map.plot_button.pressed.emit()
 	_check(str(Game.notepad.grid) == Game.grid_of(plotted) and str(Game.card.grid) == "222-111", "map records the endpoint grid on the handboard without changing manual radio digits")
 	_check(is_equal_approx(float(Game.notepad.range), plotted.length()), "map records the measured line's distance")
@@ -216,7 +227,7 @@ func _run() -> void:
 	centre /= Game.targets.size()
 	Game.set_card_grid(Game.grid_of(centre))
 	main._use_station({"id": "card_print"})
-	_check(Game.has_current_printed_card() and Game.card_mount == "printer", "card table produces a physical reference snapshot")
+	_check((Game.has_data_card() and not Game.printed_card_stale) and Game.card_mount == "printer", "card table produces a physical reference snapshot")
 	main.tower._process(0.3)
 	var tray_card: Node3D = main.tower.get("_printed_card")
 	_check(tray_card != null and tray_card.visible, "printed data card is visible in the output tray")
@@ -224,7 +235,7 @@ func _run() -> void:
 	_check(Game.card_carried, "collecting the output takes the physical card")
 	map.card_button.pressed.emit()
 	_check(Game.card_mount == "map" and not Game.card_carried, "the optional reference can be pinned beside the plotting chart")
-	main.focus_station("transmit")
+	ReviewPose.at_station(main, "transmit")
 	_check(not Game.card_inserted and Game.card_mount == "map", "no physical reference card is attached to the radio")
 	var mechanism: MechanicalRadio = main.mechanical_radio
 	mechanism._step("HeadingCoarseWheel", 9)
@@ -255,7 +266,7 @@ func _run() -> void:
 	radio.pending.heard_grid = radio.pending.grid
 	_mechanism_click(mechanism, "ConfirmButton")
 	_check(radio.phase == Radio.Phase.INBOUND, "flight is inbound")
-	_check(not Game.flights_left.has("dive_bomber"), "flight is used up")
+	_check(Game.flights_left.has("dive_bomber"), "the training flight stays available for another practice sortie")
 	var guard := 0
 	while radio.phase != Radio.Phase.RUN_IN and guard < 400:
 		Game.tick(0.5)
@@ -272,13 +283,9 @@ func _run() -> void:
 	_check(Game.friendlies_alive() == 2, "no friendly losses")
 	await _frames(3)
 
-	# --- Smoke, exposure, mission end ---
-	var before := Game.smoke_rounds
-	Game.fire_smoke()
-	_check(Game.smoke_rounds == before - 1 and not Game.smoke.is_empty(), "smoke round fires")
-	var smoke_start: Vector2 = Game.smoke.en
-	Game.tick(10.0)
-	_check((Game.smoke.en as Vector2).distance_to(smoke_start) > 1.0, "smoke drifts with the wind")
+	# --- Operational exposure and mission end ---
+	main.start_mission(1)
+	Game.paused = true
 	Game.add_exposure(200.0, false)
 	guard = 0
 	while Game.running and guard < 100:
@@ -305,12 +312,18 @@ func _run() -> void:
 	await _frames(2)
 
 
-func _map_click(map: MapView, en: Vector2) -> void:
+func _map_drag(map: MapView, start: Vector2, end: Vector2) -> void:
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
-	press.position = map.point_for_en(en)
+	press.position = map.point_for_en(start)
 	map.handle_mouse(press)
+	var motion := InputEventMouseMotion.new()
+	motion.position = map.point_for_en(end)
+	motion.relative = motion.position - press.position
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	map.handle_mouse(motion)
+	press.position = motion.position
 	press.pressed = false
 	map.handle_mouse(press)
 
@@ -375,12 +388,12 @@ func _test_room_clock(tower: Tower) -> void:
 	var second_angle := second.rotation.z
 	Game.tick(10.0)
 	tower._update_clock()
-	_check(is_equal_approx(Game.time_left, time_left - 10.0) and is_equal_approx(tower.clock_seconds_since_midnight(), clock_start + 10.0), "the wall clock advances in time of day while mission time remaining decreases")
+	_check(is_equal_approx(Game.time_left, time_left) and is_equal_approx(tower.clock_seconds_since_midnight(), clock_start + 10.0), "the wall clock advances while training remains untimed")
 	_check(is_equal_approx(angle_difference(second_angle, second.rotation.z), -TAU / 6.0), "ten simulated seconds move the second hand clockwise by sixty degrees")
 	var minute_angle := minute.rotation.z
 	Game.tick(60.0)
 	tower._update_clock()
-	_check(is_equal_approx(Game.time_left, time_left - 70.0) and is_equal_approx(angle_difference(minute_angle, minute.rotation.z), -TAU / 60.0), "another minute moves the minute hand forward by six degrees while preserving mission time limits")
+	_check(is_equal_approx(Game.time_left, time_left) and is_equal_approx(angle_difference(minute_angle, minute.rotation.z), -TAU / 60.0), "another minute moves the minute hand by six degrees without imposing a training deadline")
 	Game.paused = was_paused
 
 

@@ -29,7 +29,7 @@
     "radius": 40,
     "cep": 30,
     "kills": ["truck", "tank", "infantry", "bunker"],
-    "note": "One heavy bomb. Much more accurate on a smoke mark."
+    "note": "One heavy bomb. Effective against concentrated vehicles."
   },
   "level_bomber": {
     "name": "Level bomber",
