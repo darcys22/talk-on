@@ -178,7 +178,8 @@ func _test_panel_faces() -> void:
 	_check(str(_radio.hit_test(_camera, point).get("id", "")) != "FineTuneWheel", "front-facing pointer cannot operate the cabinet's side-facing tuning wheel")
 	_camera_owner = null
 	_point("RadioSelectWheel")
-	_check(_radio.controls.RadioSelectWheel.hit.global_basis.z.normalized().dot(_radio.controls.FineTuneWheel.hit.global_basis.z.normalized()) < 0.1, "memory selector is front-facing and tuning controls are on the authored side panel")
+	_check(_radio.controls.RadioSelectWheel.hit.global_basis.z.normalized().dot(_radio.controls.FineTuneWheel.hit.global_basis.z.normalized()) > 0.99, "memory selector and tuning controls share the actual right-hand receiver face")
+	_check(not _radio.controls.RadioSelectWheel.pivot.is_ancestor_of(_radio.model.find_child("Radio1Lamp", true, false)), "front indicators remain independent of the side selector")
 	_camera_owner = null
 
 
@@ -200,7 +201,7 @@ func _check_memory_lamps() -> void:
 		_check(Game.radio.active_radio == radio_id and Game.radio.sets[radio_id] == states[radio_id], "real memory wheel retains the programmed controls for " + radio_id)
 		_check(str((_radio.readouts.radio as Label3D).text) == radio_id, "selected memory readout follows " + radio_id)
 		for lamp_id: String in Radio.RADIO_IDS:
-			_check(materials.has(lamp_id) and not (materials.get(lamp_id, []) as Array).is_empty(), "numbered lamp has an authored lens material: " + lamp_id)
+			_check(materials.has(lamp_id) and (materials.get(lamp_id, []) as Array).size() >= 2, "front and side indicator lenses both bind: " + lamp_id)
 			for material: BaseMaterial3D in materials.get(lamp_id, []):
 				_check(material.emission_enabled == (lamp_id == radio_id), "only selected radio's numbered lamp is illuminated")
 		await _wheel("RadioSelectWheel", 1)

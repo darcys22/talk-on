@@ -40,8 +40,10 @@ stows binoculars when leaving their optical view.
 Design the equipment around frequent work: one integrated cabinet with large
 grid digits on the front and handset/TRANSMIT, CLEARED HOT and ABORT vertically
 on its front right. Tuning, signal and secondary audio controls belong to its
-actual right side face. Five numbered lights and a selector recall independent
-programmable radios R1–R5. Use one clearly labelled MAIN POWER action.
+actual right side face, including the R1–R5 memory selector. Matching numbered
+lights on the front and side show the active radio. Clicking an R-number records
+that slot's saved channel and assigned callsign without selecting or tuning it.
+Use one clearly labelled MAIN POWER action.
 The radio face shows only physical instrument settings and manual inputs.
 Pilot messages, readbacks and strike progress belong exclusively to the wall
 radio log under the clock; never show a countdown or conversation on the radio.
@@ -58,6 +60,8 @@ The rangefinder can only be used optically when placed. V only lowers binoculars
 Small authored reference cards retain their printed snapshot and can be dragged
 freely around the handboard, map paper and radio front face. Use large, distinct
 reference figures rather than dense paragraphs; never fill or gate controls.
+The printer's physical FIELD/RADIOS selector prints separate field and saved-radio
+references. Multiple cards coexist and must be moved or discarded individually.
 Right-clicking a reference card discards only that card; right-dragging across
 it still looks around. Resting notes sit low in the bottom-right; Tab raises them.
 
@@ -67,6 +71,10 @@ shaft, tread run and navigation heights must agree with the authored model.
 Tripods require a flat surface on the operator's level; they cannot sit over a
 stair shaft or be reached from another floor. The roof has a clear valley view;
 the downstairs windows are deliberately narrower.
+The flight climbs west along the front wall, with a clear east approach and a
+wide aisle before the plotting table. Keep the spanner rack clear of the vent.
+The drafting table's side clamps raise and lower its hinged deck from 15° to
+55°; paper, plotting marks and attached cards follow while the base stays upright.
 
 ## Training
 

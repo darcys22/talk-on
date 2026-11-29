@@ -12,7 +12,7 @@ var _entries: VBoxContainer
 var _scroll: ScrollContainer
 var _notes: TextEdit
 var _entry_signature := ""
-var _card_guard: Control
+var _card_guards: Dictionary = {}
 
 
 func _ready() -> void:
@@ -59,14 +59,6 @@ func _build() -> void:
 	frame.add_child(_notes)
 	# The authored card is rendered above this paper by CardDrag. This invisible
 	# guard prevents an unhandled card click from editing or erasing notes below.
-	_card_guard = Control.new()
-	_card_guard.name = "PhysicalReferenceCardGuard"
-	_card_guard.mouse_filter = Control.MOUSE_FILTER_STOP
-	_card_guard.mouse_default_cursor_shape = Control.CURSOR_MOVE
-	_card_guard.tooltip_text = "Drag the reference card to move it; right-click to discard it."
-	_card_guard.gui_input.connect(func(_event: InputEvent) -> void: _card_guard.accept_event())
-	frame.add_child(_card_guard)
-
 
 func _layout() -> void:
 	if frame == null:
@@ -88,30 +80,44 @@ func _process(_delta: float) -> void:
 	_refresh_card_guard()
 
 
-func _card_design_rect() -> Rect2:
+func _card_design_rect(serial: int = -1) -> Rect2:
 	var dimensions := REFERENCE_CARD_SIZE / PAPER_PHYSICAL_SIZE * PAPER_SIZE
-	return Rect2(Game.card_offset("handboard") * PAPER_SIZE - dimensions * 0.5, dimensions)
+	return Rect2(Game.card_offset("handboard", serial) * PAPER_SIZE - dimensions * 0.5, dimensions)
 
 
-func reference_card_rect() -> Rect2:
-	if Game.card_mount != "handboard" or not Game.has_data_card():
-		return Rect2()
-	var rect := _card_design_rect()
+func reference_card_rect(serial: int = -1) -> Rect2:
+	var physical := Game.get_data_card(serial)
+	if physical.is_empty() or str(physical.mount) != "handboard": return Rect2()
+	var rect := _card_design_rect(serial)
 	var start := viewport_point(rect.position)
 	return Rect2(start, viewport_point(rect.end) - start)
 
 
 func _refresh_card_guard() -> void:
-	if _card_guard == null:
-		return
-	var show_card := Game.card_mount == "handboard" and Game.has_data_card()
-	if show_card and not _card_guard.visible and _notes.has_focus():
-		_notes.release_focus()
-	_card_guard.visible = show_card
-	if show_card:
-		var rect := _card_design_rect()
-		_card_guard.position = rect.position
-		_card_guard.size = rect.size
+	if frame == null: return
+	var mounted: Array[int] = []
+	for serial: int in Game.data_card_serials():
+		if str(Game.get_data_card(serial).mount) == "handboard": mounted.append(serial)
+	for serial: int in _card_guards.keys():
+		if serial not in mounted:
+			(_card_guards[serial] as Control).hide()
+			(_card_guards[serial] as Control).queue_free()
+			_card_guards.erase(serial)
+	for serial in mounted:
+		if not _card_guards.has(serial):
+			var created_guard := Control.new()
+			created_guard.name = "PhysicalReferenceCardGuard%03d" % serial
+			created_guard.mouse_filter = Control.MOUSE_FILTER_STOP
+			created_guard.mouse_default_cursor_shape = Control.CURSOR_MOVE
+			created_guard.tooltip_text = "Drag the reference card to move it; right-click to discard it."
+			created_guard.gui_input.connect(func(_event: InputEvent) -> void: created_guard.accept_event())
+			frame.add_child(created_guard)
+			_card_guards[serial] = created_guard
+		var rect := _card_design_rect(serial)
+		var guard := _card_guards[serial] as Control
+		guard.position = rect.position
+		guard.size = rect.size
+	if not mounted.is_empty() and _notes.has_focus(): _notes.release_focus()
 
 
 func _layout_content() -> void:

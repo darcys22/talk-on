@@ -1,0 +1,177 @@
+extends Node
+## Real world pointer drags operate the articulated board and printer selector.
+
+var _main: Node
+var _failures: PackedStringArray = []
+var _pointer := Vector2.ZERO
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition: _failures.append(message)
+
+
+func _frames(count: int = 3) -> void:
+	for frame in count:
+		Game.paused = true
+		if _main != null: _main.player.active = false
+		await get_tree().process_frame
+
+
+func _ready() -> void:
+	var accumulated := Input.use_accumulated_input
+	var muted := Sound.is_muted()
+	Input.use_accumulated_input = false
+	Sound.set_muted(true, false)
+	get_window().size = Vector2i(1440, 900)
+	get_window().content_scale_size = Vector2i(1440, 900)
+	await _run()
+	Input.use_accumulated_input = accumulated
+	Sound.set_muted(muted, false)
+	await Sound.shutdown()
+	if _failures.is_empty():
+		print("WORKSHOP TEST PASSED")
+		get_tree().quit(0)
+	else:
+		for message in _failures: printerr("FAILED: " + message)
+		get_tree().quit(1)
+
+
+func _run() -> void:
+	_main = load("res://scenes/main.tscn").instantiate()
+	add_child(_main)
+	await _frames()
+	_main.start_mission(0)
+	await _frames()
+	var workshop: WorkshopControls = _main.workshop
+	_check(workshop.binding_errors.is_empty(), "all authored hinge, clamp and printer mechanisms bind: " + str(workshop.binding_errors))
+	if not workshop.binding_errors.is_empty(): return
+	var map: MapView = _main.views.map
+	var surface: WorldSurface = _main.surfaces.map
+	var table: Node3D = _main.tower.map_table_model
+	var base_pose := table.global_transform
+	var paper_pose := surface.global_transform
+	Game.note_plot(Vector2.ZERO, Vector2(510, 1020))
+	var notes := Game.recorded_entries.duplicate(true)
+	var manual_grid := str(Game.card.grid)
+	_check(Game.print_strike_card() and Game.take_data_card() and Game.attach_data_card("map", Vector2(0.3, 0.7)), "the plotting paper holds a physical printed reference before adjustment")
+	await _frames()
+	var reference: Node3D = _main.card_drag.card
+	var reference_pose := reference.global_transform
+	var reference_local := surface.to_local(reference.global_position)
+	var snapshot := Game.printed_card.duplicate(true)
+	_aim_control("TiltLeft", Vector3(-2.4, Tower.FLOOR_Y, 1.2))
+	await _frames()
+	var observer: Transform3D = _main.player.transform
+	var eye: Transform3D = _main.player.camera.transform
+	var left_wheel: Node3D = workshop.controls.TiltLeft.pivot
+	var left_pose := left_wheel.transform
+	await _drag("TiltLeft", Vector2(0, -80))
+	_check(absf(workshop.tilt_degrees - 50.0) < 0.05, "pulling the actual clamp upward raises the plotting deck")
+	_check(not left_wheel.transform.is_equal_approx(left_pose), "the imported clamp wheel turns while the deck moves")
+	_check(not surface.global_transform.is_equal_approx(paper_pose) and table.global_transform.is_equal_approx(base_pose), "paper follows the hinge while the table base remains upright")
+	_check(not reference.global_transform.is_equal_approx(reference_pose) and surface.to_local(reference.global_position).distance_to(reference_local) < 0.001, "the pinned physical card moves with the tilted paper without sliding")
+	_check(Game.printed_card == snapshot, "tilting the board never rewrites the printed reference")
+	_check(_main.player.transform.is_equal_approx(observer) and _main.player.camera.transform.is_equal_approx(eye), "adjusting the board never moves the observer or camera")
+	_check(Game.recorded_entries == notes and str(Game.card.grid) == manual_grid, "changing board angle preserves observations and manual radio settings")
+	await _drag("TiltLeft", Vector2(0, -200))
+	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MAX_TILT), "the upper physical angle stop limits a large upward pull")
+	_aim_control("TiltRight", Vector3(2.4, Tower.FLOOR_Y, 1.2))
+	await _frames()
+	await _drag("TiltRight", Vector2(0, 400))
+	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MIN_TILT), "the other actual clamp lowers the same deck to its lower stop")
+	var point := _point("TiltRight")
+	_button(point, true)
+	await _frames()
+	_move(Vector2(80, 870), MOUSE_BUTTON_MASK_LEFT)
+	_button(Vector2(80, 870), false)
+	await _frames()
+	_check(not workshop.is_dragging() and _main._drag_mechanism == null and not _main.player.map_raised, "releasing over a toolbar ends the clamp drag without activating the toolbar")
+	workshop.set_tilt(38.0)
+	_aim_control("CardKind", Vector3(-4.65, Tower.FLOOR_Y, 1.35))
+	await _frames()
+	var printer: Node3D = workshop.controls.CardKind.pivot
+	var printer_pose := printer.transform
+	await _click("CardKind")
+	_check(Game.reference_card_kind == "radio" and not printer.transform.is_equal_approx(printer_pose), "the physical printer selector switches to radio-reference printing")
+	await _click("CardKind")
+	_check(Game.reference_card_kind == "field", "the same selector restores field-data printing")
+	var bank_states: Dictionary = Game.radio.sets.duplicate(true)
+	var active_radio: String = Game.radio.active_radio
+	_aim_radio_note("NoteR2", Vector3(3.4, Tower.FLOOR_Y, -0.1))
+	await _frames()
+	await _radio_note("NoteR2")
+	_check(Game.recorded_entries.back().kind == "radio_memory_R2", "clicking the front R2 label writes its saved-memory observation")
+	_aim_radio_note("SideNoteR4", Vector3(0.75, Tower.FLOOR_Y, 2.8))
+	await _frames()
+	await _radio_note("SideNoteR4")
+	_check(Game.recorded_entries.back().kind == "radio_memory_R4", "the duplicated side label also records a specific preset")
+	_check(Game.radio.active_radio == active_radio and Game.radio.sets == bank_states, "reading either preset label never selects, tunes or modifies a radio")
+	_main.start_mission(0)
+	await _frames()
+	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.DEFAULT_TILT), "a new mission restores the default drafting angle")
+
+
+func _aim_control(id: String, at: Vector3) -> void:
+	var marker: Node3D = _main.workshop.controls[id].hit
+	_main.player.focus_at(at, marker.global_position)
+
+
+func _aim_radio_note(id: String, at: Vector3) -> void:
+	var marker: Node3D = _main.mechanical_radio.controls[id].hit
+	_main.player.focus_at(at, marker.global_position)
+
+
+func _point(id: String) -> Vector2:
+	var marker: Node3D = _main.workshop.controls[id].hit
+	var point: Vector2 = _main.player.camera.unproject_position(marker.global_position)
+	_check(str(_main.interactable_at(point).get("id", "")) == id, "actual player ray reaches workshop control " + id)
+	return point
+
+
+func _drag(id: String, delta: Vector2) -> void:
+	var from := _point(id)
+	_move(from)
+	_button(from, true)
+	await _frames()
+	_move(from + delta, MOUSE_BUTTON_MASK_LEFT)
+	await _frames()
+	_button(from + delta, false)
+	await _frames()
+
+
+func _click(id: String) -> void:
+	var point := _point(id)
+	_move(point)
+	_button(point, true)
+	_button(point, false)
+	await _frames()
+
+
+func _radio_note(id: String) -> void:
+	var marker: Node3D = _main.mechanical_radio.controls[id].hit
+	var point: Vector2 = _main.player.camera.unproject_position(marker.global_position)
+	_check(str(_main.interactable_at(point).get("id", "")) == id, "actual player ray reaches preset label " + id)
+	_move(point)
+	_button(point, true)
+	_button(point, false)
+	await _frames()
+
+
+func _move(point: Vector2, mask: int = 0) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	event.global_position = point
+	event.relative = point - _pointer
+	event.button_mask = mask
+	_pointer = point
+	Input.parse_input_event(event)
+
+
+func _button(point: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = point
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	Input.parse_input_event(event)

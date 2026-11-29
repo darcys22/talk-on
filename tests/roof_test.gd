@@ -59,21 +59,91 @@ func _check_authored_stairs() -> void:
 	var stairs := room.find_child("ObservationRoofStairs", true, false) as Node3D
 	_check(stairs != null and ImportedAssets.first_mesh(stairs) != null, "stairs contain authored imported mesh geometry")
 	var expected := {
-		"StairBaseAnchor": Vector3(Tower.STAIRS_RECT.get_center().x, Tower.FLOOR_Y, Tower.STAIRS_RECT.end.y),
-		"StairTopAnchor": Vector3(Tower.STAIRS_RECT.get_center().x, Tower.ROOF_Y, Tower.STAIRS_RECT.position.y),
+		"StairBaseAnchor": Vector3(Tower.stair_base().x, Tower.FLOOR_Y, Tower.stair_base().y),
+		"StairTopAnchor": Vector3(Tower.stair_top().x, Tower.ROOF_Y, Tower.stair_top().y),
 		"RoofDeckAnchor": Vector3(0, Tower.ROOF_Y, 0),
 	}
 	for anchor_name: String in expected:
 		var anchor := room.find_child(anchor_name, true, false) as Node3D
 		_check(anchor != null and anchor.global_position.distance_to(expected[anchor_name]) < 0.005, "imported " + anchor_name + " agrees with continuous walking geometry")
 	if stairs != null:
-		var low := INF
-		var high := -INF
-		for mesh: MeshInstance3D in stairs.find_children("*", "MeshInstance3D", true, false):
-			var bounds := mesh.global_transform * mesh.get_aabb()
-			low = minf(low, bounds.position.y)
-			high = maxf(high, bounds.end.y)
-		_check(low <= Tower.FLOOR_Y + Tower.MAX_WALK_STEP and high >= Tower.ROOF_Y - 0.005, "authored stair meshes span the actual lower floor and roof")
+		var stair_faces := _asset_faces(stairs)
+		var bounds := _face_bounds(stair_faces)
+		_check(bounds.position.y <= Tower.FLOOR_Y + Tower.MAX_WALK_STEP and bounds.end.y >= Tower.ROOF_Y - 0.005, "authored stair meshes span the actual lower floor and roof")
+		var table: Node3D = _main.tower.map_table_model
+		var table_bounds := _face_bounds(_asset_faces(table))
+		# The foot-end wayfinding sign is outside both walking corridors. A
+		# combined AABB projects it across the table and the stair approach.
+		var beside_table := _face_bounds(stair_faces, 0, table_bounds.position.x, table_bounds.end.x)
+		var base_z := Tower.stair_base().y
+		var approach := _face_bounds(stair_faces, 2, base_z - 0.25, base_z + 0.25)
+		_check(table_bounds.position.z - beside_table.end.z >= 1.5 - 0.005, "authored table and stair rail leave at least1.5m of clear floor between them")
+		_check(Tower.PLAY_BOUNDS.end.x - approach.end.x >= 1.1 - 0.005, "stair rail hardware does not consume the eastern approach")
+		var workshop: WorkshopControls = _main.workshop
+		var default_tilt := workshop.tilt_degrees
+		for tilt: float in [WorkshopControls.MIN_TILT, WorkshopControls.MAX_TILT]:
+			workshop.set_tilt(tilt)
+			var tilted_bounds := _face_bounds(_asset_faces(table))
+			var tilted_rail := _face_bounds(stair_faces, 0, tilted_bounds.position.x, tilted_bounds.end.x)
+			_check(tilted_bounds.position.z - tilted_rail.end.z >= 1.1 - 0.005, "the authored table leaves at least1.1m of aisle at its %.0f-degree stop" % tilt)
+		workshop.set_tilt(default_tilt)
+	var base := room.find_child("StairBaseAnchor", true, false) as Node3D
+	if base != null:
+		_check(Tower.PLAY_BOUNDS.end.x - base.global_position.x >= 1.3 - 0.005, "the imported stair base leaves at least1.3m for the eastern foot approach")
+
+
+func _asset_faces(root: Node3D) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if mesh.owner == null:
+			continue # The live paper viewport is not part of the authored frame.
+		for vertex: Vector3 in mesh.mesh.get_faces():
+			result.append(mesh.to_global(vertex))
+	_check(not result.is_empty(), "clearance measurement uses authored meshes from " + str(root.name))
+	return result
+
+
+func _face_bounds(faces: PackedVector3Array, axis: int = -1, lower: float = 0, upper: float = 0) -> AABB:
+	var result := AABB()
+	var first := true
+	for i in range(0, faces.size(), 3):
+		var polygon := PackedVector3Array([faces[i], faces[i + 1], faces[i + 2]])
+		if axis >= 0:
+			polygon = _clip_axis(_clip_axis(polygon, axis, lower, true), axis, upper, false)
+		for vertex: Vector3 in polygon:
+			result = AABB(vertex, Vector3.ZERO) if first else result.expand(vertex)
+			first = false
+	_check(not first, "the clearance corridor intersects authored geometry")
+	return result
+
+
+func _clip_axis(polygon: PackedVector3Array, axis: int, limit: float, keep_greater: bool) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	if polygon.is_empty():
+		return result
+	var previous := polygon[polygon.size() - 1]
+	var previous_inside := previous[axis] >= limit if keep_greater else previous[axis] <= limit
+	for current: Vector3 in polygon:
+		var inside := current[axis] >= limit if keep_greater else current[axis] <= limit
+		if inside != previous_inside:
+			result.append(previous.lerp(current, (limit - previous[axis]) / (current[axis] - previous[axis])))
+		if inside:
+			result.append(current)
+		previous = current
+		previous_inside = inside
+	return result
+
+
+func _side_direction(ascent: Vector2) -> Vector2:
+	var side := Vector2(-ascent.y, ascent.x)
+	var half_width := absf(side.x) * Tower.STAIRS_RECT.size.x * 0.5 + absf(side.y) * Tower.STAIRS_RECT.size.y * 0.5
+	if not Tower.PLAY_BOUNDS.has_point(Tower.STAIRS_RECT.get_center() + side * (half_width + 0.1)):
+		side = -side
+	return side
+
+
+func _edge_projection(rect: Rect2, direction: Vector2) -> float:
+	return rect.get_center().dot(direction) + (absf(direction.x) * rect.size.x + absf(direction.y) * rect.size.y) * 0.5
 
 
 func _pointer_to(target: Vector3) -> Vector2:
@@ -131,16 +201,19 @@ func _run() -> void:
 	_check_authored_stairs()
 	_player.active = false # The test supplies the same walk_step calls as WASD.
 	var stairs := Tower.STAIRS_RECT
-	var centre_x := stairs.get_center().x
-	var foot := Vector2(centre_x, stairs.end.y + 0.10)
-	var landing := Vector2(centre_x, stairs.position.y - 0.30)
+	var ascent := (Tower.stair_top() - Tower.stair_base()).normalized()
+	var side := _side_direction(ascent)
+	var half_width := absf(side.x) * stairs.size.x * 0.5 + absf(side.y) * stairs.size.y * 0.5
+	var foot := Tower.stair_base() - ascent * 0.8
+	var landing := Tower.stair_top() + ascent * 0.3
 	var roof_centre := Vector2.ZERO
 
 	# Start beside the middle of the stairs: a side approach must not snap the
 	# observer1.8m up to a disconnected tread, or up through the roof opening.
-	_player.position = Vector3(stairs.position.x - 0.10, Tower.FLOOR_Y, stairs.get_center().y)
+	var side_entry := stairs.get_center() + side * (half_width + 0.1)
+	_player.position = Vector3(side_entry.x, Tower.FLOOR_Y, side_entry.y)
 	var beside := _player.transform
-	_check(not _player.walk_step(Vector3(0.20, 0, 0)) and _player.transform.is_equal_approx(beside), "walking into the middle of the stair side cannot teleport to its height")
+	_check(not _player.walk_step(Vector3(-side.x * 0.2, 0, -side.y * 0.2)) and _player.transform.is_equal_approx(beside), "walking into the middle of the stair side cannot teleport to its height")
 	_check(is_nan(Tower.walk_height(stairs.get_center(), Tower.FLOOR_Y)), "the middle stair height is disconnected from the room floor")
 	_check(is_equal_approx(Tower.walk_height(roof_centre, Tower.FLOOR_Y), Tower.FLOOR_Y), "standing downstairs does not select the roof above it")
 
@@ -148,11 +221,11 @@ func _run() -> void:
 	# descent below uses actual continuous movement through the staircase.
 	_player.position = Vector3(foot.x, Tower.FLOOR_Y, foot.y)
 	_player.leave_focus()
-	if not _walk_to(landing, "climbing from the room to the north roof landing", 1):
+	if not _walk_to(landing, "climbing from the front foot approach to the roof landing", 1):
 		return
 	_check(is_equal_approx(_player.position.y, Tower.ROOF_Y), "the real stair path reaches the roof deck")
-	var north_roof := Vector2(0, landing.y)
-	if not _walk_to(north_roof, "crossing the roof landing"):
+	var roof_turn := ascent * landing.dot(ascent)
+	if not _walk_to(roof_turn, "walking clear of the roof opening"):
 		return
 	if not _walk_to(roof_centre, "walking onto the open roof"):
 		return
@@ -162,17 +235,19 @@ func _run() -> void:
 
 	# Entering the open shaft sideways from the roof must be rejected. Choose
 	# the small opening margin outside the stair footprint, using both bounds.
-	var shaft_x := (Tower.ROOF_OPENING.position.x + stairs.position.x) * 0.5
-	var shaft_z := Tower.ROOF_OPENING.get_center().y
-	_check(is_nan(Tower.walk_height(Vector2(shaft_x, shaft_z), Tower.ROOF_Y)) and is_nan(Tower.flat_floor_height(Vector2(shaft_x, shaft_z), Tower.ROOF_Y)), "an uncovered roof opening is neither a walkable deck nor a tripod surface")
-	var shaft_edge := Vector2(Tower.ROOF_OPENING.position.x - 0.10, shaft_z)
-	if not _walk_to(Vector2(shaft_edge.x, 0), "approaching the shaft from the clear roof"):
+	var opening_edge := _edge_projection(Tower.ROOF_OPENING, side)
+	var stair_edge := _edge_projection(stairs, side)
+	var shaft := ascent * Tower.ROOF_OPENING.get_center().dot(ascent) + side * (opening_edge + stair_edge) * 0.5
+	_check(is_nan(Tower.walk_height(shaft, Tower.ROOF_Y)) and is_nan(Tower.flat_floor_height(shaft, Tower.ROOF_Y)), "an uncovered roof opening is neither a walkable deck nor a tripod surface")
+	var clear_corner := side * (opening_edge + 0.1)
+	var shaft_edge := ascent * Tower.ROOF_OPENING.get_center().dot(ascent) + clear_corner
+	if not _walk_to(clear_corner, "approaching the shaft from the clear roof"):
 		return
 	if not _walk_to(shaft_edge, "approaching the guarded opening edge"):
 		return
 	var edge := _player.transform
-	_check(not _player.walk_step(Vector3(shaft_x - shaft_edge.x, 0, 0)) and _player.transform.is_equal_approx(edge), "the player cannot step off the roof into the stair shaft")
-	if not _walk_to(Vector2(0, shaft_z), "walking away from the opening"):
+	_check(not _player.walk_step(Vector3(shaft.x - shaft_edge.x, 0, shaft.y - shaft_edge.y)) and _player.transform.is_equal_approx(edge), "the player cannot step off the roof into the stair shaft")
+	if not _walk_to(clear_corner, "walking away from the opening"):
 		return
 	if not _walk_to(roof_centre, "returning to the roof working area"):
 		return
@@ -186,11 +261,11 @@ func _run() -> void:
 	_check(_player.transform.is_equal_approx(observer) and _player.camera.transform.is_equal_approx(observer_camera), "roof placement and optical entry never move the observer")
 	_check(_ranging.pick_up() and not _ranging.deployed, "the roof rangefinder can be picked up within reach")
 
-	if not _walk_to(north_roof, "returning to the north roof landing"):
+	if not _walk_to(roof_turn, "returning beside the roof landing"):
 		return
 	if not _walk_to(landing, "approaching the stair head"):
 		return
-	var middle := Vector2(centre_x, stairs.get_center().y)
+	var middle := stairs.get_center()
 	if not _walk_to(middle, "descending to the middle of the stairs", -1):
 		return
 	_check(_player.position.y > Tower.FLOOR_Y and _player.position.y < Tower.ROOF_Y and is_nan(Tower.flat_floor_height(middle, _player.position.y)), "the ramp has an intermediate walking height but no flat equipment surface")
@@ -203,7 +278,7 @@ func _run() -> void:
 	# A real mission restart must also collect a deployed upstairs instrument.
 	if not _walk_to(landing, "climbing again for the restart check", 1):
 		return
-	if not _walk_to(north_roof, "crossing the landing before restart"):
+	if not _walk_to(roof_turn, "crossing the landing before restart"):
 		return
 	if not _walk_to(roof_centre, "reaching the roof before restart"):
 		return

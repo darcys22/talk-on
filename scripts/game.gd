@@ -22,6 +22,7 @@ const EXPOSURE_SHORT := 4.0
 const END_DELAY := 5.0
 const TOWER_LOST := "Tower knocked out"
 const CARD_MOUNTS := ["printer", "map", "radio", "handboard"]
+const MAX_REFERENCE_CARDS := 16
 const DEFAULT_CARD_OFFSETS := {
 	"printer": Vector2(0.5, 0.5), "map": Vector2(0.82, 0.75),
 	"radio": Vector2(0.5, 0.5), "handboard": Vector2(0.5, 0.82),
@@ -54,11 +55,19 @@ var card: Dictionary = {}
 var notepad: Dictionary = {}
 var recorded_entries: Array[Dictionary] = []
 var field_notes_text := ""
-var printed_card: Dictionary = {}
-var card_mount := ""
-## Normalized card-centre UV, remembered independently on each physical mount.
-var card_offsets: Dictionary = DEFAULT_CARD_OFFSETS.duplicate()
-var printed_card_stale := false
+## Each serial owns one immutable printed snapshot and a movable placement.
+var reference_cards: Dictionary = {}
+var active_card_serial := -1
+var reference_card_kind := "field"
+## Active-card views keep the last printed/picked reference convenient to inspect.
+var printed_card: Dictionary:
+	get: return get_data_card().get("snapshot", {})
+var card_mount: String:
+	get: return str(get_data_card().get("mount", ""))
+var card_offsets: Dictionary:
+	get: return get_data_card().get("offsets", {})
+var printed_card_stale: bool:
+	get: return bool(get_data_card().get("stale", false))
 var card_carried: bool:
 	get: return not printed_card.is_empty() and card_mount == ""
 var card_inserted: bool:
@@ -67,6 +76,7 @@ var card_status := "Record a bearing, range and grid to print a reference data c
 var last_impacts: Array = []
 
 var _print_serial := 0
+var _card_order := 0
 var _next_note_id := 0
 
 var _end_timer := -1.0
@@ -367,10 +377,10 @@ func _finish() -> void:
 
 func _reset_card() -> void:
 	card = {"grid": "", "flight": "", "heading": 0}
-	printed_card = {}
-	card_mount = ""
-	printed_card_stale = false
-	card_offsets = DEFAULT_CARD_OFFSETS.duplicate()
+	reference_cards.clear()
+	_card_order = 0
+	active_card_serial = -1
+	reference_card_kind = "field"
 	card_status = "Record a bearing, range and grid to print a reference data card."
 	data_card_changed.emit()
 
@@ -413,6 +423,25 @@ func note_frequency(value: float, set_id: String, mode: String = "") -> void:
 	_record_note("frequency", {"frequency": value, "radio_set": set_id, "set_id": set_id, "mode": selected_mode})
 
 
+func note_radio_memory(radio_id: String) -> bool:
+	var description := radio.memory_description(radio_id)
+	if description.is_empty():
+		return false
+	var key := "radio_memory_" + radio_id
+	if notepad.get(key, {}) == description:
+		return true
+	_record_note(key, {key: description})
+	return true
+
+
+func recorded_radio_memories() -> Array[Dictionary]:
+	var memories: Array[Dictionary] = []
+	for id: String in Radio.RADIO_IDS:
+		var key := "radio_memory_" + id
+		if notepad.has(key): memories.append((notepad[key] as Dictionary).duplicate(true))
+	return memories
+
+
 func note_plot(start_en: Vector2, end_en: Vector2) -> bool:
 	if not start_en.is_finite() or not end_en.is_finite() or start_en.distance_to(end_en) < 0.01:
 		return false
@@ -433,7 +462,7 @@ func note_reading(key: String, value: float, label: String = "", unit: String = 
 	if key == "range":
 		note_range(value)
 		return
-	if key in ["frequency", "radio_set", "set_id", "mode", "grid", "plot_start", "plot_end"]:
+	if key in ["frequency", "radio_set", "set_id", "mode", "grid", "plot_start", "plot_end"] or key.begins_with("radio_memory_"):
 		return
 	if key == "wind_direction":
 		value = fposmod(value, 360.0)
@@ -458,6 +487,11 @@ func _record_note(kind: String, values: Dictionary, label: String = "", unit: St
 
 func _entry_text(values: Dictionary, label: String = "", unit: String = "", key: String = "") -> String:
 	var parts: PackedStringArray = []
+	if key.begins_with("radio_memory_") and values.has(key):
+		var memory: Dictionary = values[key]
+		var identity := str(memory.radio_id)
+		if str(memory.get("callsign", "")) != "": identity += " / " + str(memory.callsign).to_upper()
+		return "%s / %s %.3f %s" % [identity, str(memory.type), float(memory.frequency), str(memory.mode)]
 	if values.has("time"):
 		parts.append("TIME " + format_time_of_day(float(values.time)))
 	if values.has("bearing"):
@@ -529,6 +563,12 @@ func set_field_notes(text: String) -> void:
 func print_card_problem() -> String:
 	if not running:
 		return "Start a mission before preparing a data card."
+	if reference_cards.size() >= MAX_REFERENCE_CARDS:
+		return "The post has 16 reference cards. Right-click an older card to discard it before printing another."
+	if reference_card_kind == "radio":
+		return "Click a numbered radio memory to write it on the handboard." if recorded_radio_memories().is_empty() else ""
+	if reference_card_kind != "field":
+		return "Choose FIELD or RADIOS on the card printer."
 	if not notepad.has("bearing"):
 		return "Write the compass bearing on the handboard."
 	if not notepad.has("range") or float(notepad.range) <= 0.0:
@@ -544,89 +584,117 @@ func print_strike_card() -> bool:
 		card_status = problem
 		return false
 	_print_serial += 1
-	var reference_grid := str(notepad.get("grid", card.grid))
-	printed_card = {
-		"serial": _print_serial,
-		"mission_id": str(mission.get("id", mission_index)),
-		"grid": reference_grid, "bearing": float(notepad.bearing),
-		"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
-		"radio_set": str(notepad.get("radio_set", "")), "set_id": str(notepad.get("radio_set", "")),
-		"mode": str(notepad.get("mode", "")),
-		"plot_start": notepad.get("plot_start", Vector2.ZERO),
-		"plot_end": notepad.get("plot_end", en_of_grid(reference_grid)),
-		"entries": recorded_entries.duplicate(true),
-		"readings": notepad.duplicate(true),
-		"flight": str(card.flight), "heading": int(card.heading),
-		"notes": field_notes_text,
-	}
-	card_mount = "printer"
-	printed_card_stale = false
-	card_status = "Data card %03d printed. Take it from the card table." % _print_serial
+	var snapshot := {"serial": _print_serial, "kind": reference_card_kind,
+		"mission_id": str(mission.get("id", mission_index))}
+	if reference_card_kind == "radio":
+		snapshot.memories = recorded_radio_memories()
+	else:
+		var reference_grid := str(notepad.get("grid", card.grid))
+		snapshot.merge({
+			"grid": reference_grid, "bearing": float(notepad.bearing),
+			"range": float(notepad.range), "frequency": float(notepad.get("frequency", 0.0)),
+			"radio_set": str(notepad.get("radio_set", "")), "set_id": str(notepad.get("radio_set", "")),
+			"mode": str(notepad.get("mode", "")),
+			"plot_start": notepad.get("plot_start", Vector2.ZERO),
+			"plot_end": notepad.get("plot_end", en_of_grid(reference_grid)),
+			"entries": recorded_entries.duplicate(true), "readings": notepad.duplicate(true),
+			"flight": str(card.flight), "heading": int(card.heading), "notes": field_notes_text,
+		})
+	_card_order += 1
+	reference_cards[_print_serial] = {"snapshot": snapshot, "mount": "printer",
+		"offsets": DEFAULT_CARD_OFFSETS.duplicate(), "stale": false, "order": _card_order}
+	active_card_serial = _print_serial
+	card_status = "%s card %03d printed. Drag it from the card table." % ["Radio" if reference_card_kind == "radio" else "Field", _print_serial]
 	data_card_changed.emit()
 	return true
 
 
-func has_data_card() -> bool:
-	return not printed_card.is_empty()
+func get_data_card(serial: int = -1) -> Dictionary:
+	return reference_cards.get(active_card_serial if serial < 0 else serial, {})
 
 
-func discard_data_card() -> bool:
-	if not has_data_card():
+func data_card_serials() -> Array[int]:
+	var serials: Array[int] = []
+	for serial: int in reference_cards: serials.append(serial)
+	serials.sort()
+	return serials
+
+
+func has_data_card(serial: int = -1) -> bool:
+	return not get_data_card(serial).is_empty()
+
+
+func discard_data_card(serial: int = -1) -> bool:
+	serial = active_card_serial if serial < 0 else serial
+	if not has_data_card(serial):
 		return false
-	printed_card = {}
-	card_mount = ""
-	printed_card_stale = false
+	reference_cards.erase(serial)
+	if active_card_serial == serial:
+		var remaining := data_card_serials()
+		active_card_serial = remaining.back() if not remaining.is_empty() else -1
 	card_status = "Reference card discarded. You can print another at the card table."
 	data_card_changed.emit()
 	return true
 
 
-func take_data_card() -> bool:
-	if not has_data_card() or card_carried:
+func take_data_card(serial: int = -1) -> bool:
+	serial = active_card_serial if serial < 0 else serial
+	var physical := get_data_card(serial)
+	if physical.is_empty() or str(physical.mount) == "":
 		card_status = "Print a data card at the card table, then take it."
 		return false
-	card_mount = ""
-	card_status = "Carrying data card %03d. Place it on the map, clipboard or radio." % int(printed_card.serial)
+	active_card_serial = serial
+	physical.mount = ""
+	card_status = "Carrying data card %03d. Place it on the map, clipboard or radio." % serial
 	data_card_changed.emit()
 	return true
 
 
-func attach_data_card(mount: String, offset: Vector2 = Vector2(-1, -1)) -> bool:
-	if mount not in CARD_MOUNTS or not has_data_card() or not card_carried:
+func attach_data_card(mount: String, offset: Vector2 = Vector2(-1, -1), serial: int = -1) -> bool:
+	serial = active_card_serial if serial < 0 else serial
+	var physical := get_data_card(serial)
+	if mount not in CARD_MOUNTS or physical.is_empty() or str(physical.mount) != "":
 		card_status = "Take a printed data card before attaching it."
 		return false
 	if offset != Vector2(-1, -1) and not offset.is_finite():
 		return false
 	if offset != Vector2(-1, -1):
-		card_offsets[mount] = offset.clamp(Vector2.ZERO, Vector2.ONE)
-	card_mount = mount
-	card_status = "Data card %03d placed on the %s as a reference." % [int(printed_card.serial), "clipboard" if mount == "handboard" else mount]
+		physical.offsets[mount] = offset.clamp(Vector2.ZERO, Vector2.ONE)
+	physical.mount = mount
+	_card_order += 1
+	physical.order = _card_order
+	active_card_serial = serial
+	card_status = "Data card %03d placed on the %s as a reference." % [serial, "clipboard" if mount == "handboard" else mount]
 	data_card_changed.emit()
 	return true
 
 
-func card_offset(mount: String = "") -> Vector2:
-	return card_offsets.get(card_mount if mount == "" else mount, Vector2(0.5, 0.5))
+func card_offset(mount: String = "", serial: int = -1) -> Vector2:
+	var physical := get_data_card(serial)
+	return (physical.get("offsets", {}) as Dictionary).get(str(physical.get("mount", "")) if mount == "" else mount, Vector2(0.5, 0.5))
 
 
-func set_card_offset(mount: String, offset: Vector2) -> bool:
-	if not has_data_card() or mount not in CARD_MOUNTS or card_mount != mount or not offset.is_finite():
+func set_card_offset(mount: String, offset: Vector2, serial: int = -1) -> bool:
+	var physical := get_data_card(serial)
+	if physical.is_empty() or mount not in CARD_MOUNTS or str(physical.mount) != mount or not offset.is_finite():
 		return false
 	var position := offset.clamp(Vector2.ZERO, Vector2.ONE)
-	if card_offset(mount).is_equal_approx(position):
+	if card_offset(mount, serial).is_equal_approx(position):
 		return true
-	card_offsets[mount] = position
+	physical.offsets[mount] = position
 	data_card_changed.emit()
 	return true
 
 
 func _invalidate_printed_card() -> void:
-	if not printed_card.is_empty():
-		var was_stale := printed_card_stale
-		printed_card_stale = true
-		card_status = "Notes changed. The physical data card retains its earlier readings."
-		if not was_stale:
-			data_card_changed.emit()
+	var changed := false
+	for physical: Dictionary in reference_cards.values():
+		if not bool(physical.stale):
+			physical.stale = true
+			changed = true
+	if changed:
+		card_status = "Notes changed. Physical cards retain their printed readings."
+		data_card_changed.emit()
 
 
 func set_attack_heading(degrees: float) -> void:

@@ -53,6 +53,7 @@ func setup(authored_model: Node3D) -> void:
 	for index in 6:
 		_bind_control("GridDigitWheel%d" % (index + 1), ["wheel", 0.09, "Target grid — turn digit %d" % (index + 1)], true)
 	_bind_lamps()
+	_bind_memory_notes()
 	_needle = model.find_child("SignalNeedle", true, false) as Node3D
 	if _needle != null:
 		_rest["SignalNeedle"] = _needle.transform
@@ -79,23 +80,37 @@ func setup(authored_model: Node3D) -> void:
 func _bind_lamps() -> void:
 	_lamp_materials.clear()
 	for index in RADIO_IDS.size():
-		var lamp := model.find_child("Radio%dLamp" % (index + 1), true, false) as Node3D
-		if lamp == null:
-			binding_errors.append("Missing authored radio indicator: Radio%dLamp" % (index + 1))
-			continue
 		var materials: Array[BaseMaterial3D] = []
-		var meshes: Array[Node] = lamp.find_children("*", "MeshInstance3D", true, false)
-		if lamp is MeshInstance3D:
-			meshes.push_front(lamp)
-		for mesh: MeshInstance3D in meshes:
-			for surface in mesh.mesh.get_surface_count():
-				var source := mesh.get_active_material(surface) as BaseMaterial3D
-				if source == null:
-					continue
-				var material := source.duplicate() as BaseMaterial3D
-				mesh.set_surface_override_material(surface, material)
-				materials.append(material)
+		for prefix: String in ["", "Side"]:
+			var name := "%sRadio%dLamp" % [prefix, index + 1]
+			var lamp := model.find_child(name, true, false) as Node3D
+			if lamp == null:
+				binding_errors.append("Missing authored radio indicator: " + name)
+				continue
+			var meshes: Array[Node] = lamp.find_children("*", "MeshInstance3D", true, false)
+			if lamp is MeshInstance3D: meshes.push_front(lamp)
+			for mesh: MeshInstance3D in meshes:
+				for surface in mesh.mesh.get_surface_count():
+					var source := mesh.get_active_material(surface) as BaseMaterial3D
+					if source == null: continue
+					var material := source.duplicate() as BaseMaterial3D
+					mesh.set_surface_override_material(surface, material)
+					materials.append(material)
 		_lamp_materials[RADIO_IDS[index]] = materials
+
+
+func _bind_memory_notes() -> void:
+	for index in RADIO_IDS.size():
+		for prefix: String in ["", "Side"]:
+			var marker_name := "%sRadio%dNoteHit" % [prefix, index + 1]
+			var marker := model.find_child(marker_name, true, false) as Node3D
+			if marker == null:
+				binding_errors.append("Missing authored preset label: " + marker_name)
+				continue
+			controls[prefix + "Note" + RADIO_IDS[index]] = {"pivot": marker, "hit": marker,
+				"owner": model, "kind": "preset", "radio_id": RADIO_IDS[index],
+				"radius": 0.065, "rect": Vector2(0.065, 0.075),
+				"prompt": "Write %s saved channel on handboard" % RADIO_IDS[index]}
 
 
 func _bind_control(id: String, definition: Array, required: bool) -> void:
@@ -202,6 +217,10 @@ func handle_pointer(event: InputEvent, hit: Dictionary) -> void:
 			if not controls.has(id):
 				return
 			var kind := str(controls[id].kind)
+			if kind == "preset":
+				Game.note_radio_memory(str(controls[id].radio_id))
+				_sound("paper")
+				return
 			if kind == "reading":
 				Game.note_frequency(Game.radio.freq, Game.radio.active_type(), str(_definition().mode))
 				_sound("paper")

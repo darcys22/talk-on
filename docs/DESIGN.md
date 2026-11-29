@@ -27,8 +27,9 @@ wall. One radio cabinet stands beneath a suspended operator's drill in the
 other corner. Its transmission controls face the room; its tuning controls
 face inward from the cabinet's right side. Wall shelves, manuals, a thermos, mug,
 headphones and a tool rack add working detail above the walking paths.
-The roof is 3.6 metres above the room floor. Open grating stairs, bolted
-handrails and a guarded landing give a clear route up; perimeter rails sit
+The roof is 3.6 metres above the room floor. The open-grating stair flight climbs
+west along the front wall, with an east approach and a wide aisle separating
+it from the plotting table. Bolted handrails and a guarded landing give a clear route up; perimeter rails sit
 below eye level for an unobstructed view of the valley. The wind bank is
 mounted on a braced weather mast high on the roof.
 
@@ -50,10 +51,14 @@ mounted on a braced weather mast high on the roof.
    available. Optionally print a small reference card beside the orders
    typewriter. Its large readings are an immutable snapshot; drag it to a
    useful position on the clipboard or across the radio's front face.
-7. Switch on MAIN POWER. Choose one of the five numbered radio memories,
-   walk to the cabinet's right side, turn the type cog and tune the desired
+7. Switch on MAIN POWER. On the cabinet's right face, choose one of the five
+   numbered radio memories, turn the type cog and tune the desired
    flight's working channel. Each memory retains its own tuning and audio
    settings. Return to the front to enter grid and heading and transmit.
+   Either face's R-number can be clicked to record that preset's current
+   channel and flight without selecting or changing it. The printer's
+   FIELD/RADIOS selector produces separate immutable cards; several references
+   can coexist on the clipboard, chart or radio face.
 8. Read the pilot's response on the wall radio-log printer. Use READBACK CORRECT for matching target instructions,
    or REPEAT for a wrong readback. Neither authorizes weapon release.
 9. During the run-in, CLEARED HOT authorizes release. ABORT remains available

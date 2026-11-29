@@ -139,13 +139,55 @@ func _run() -> void:
 	_check(Game.has_data_card() and Game.card_mount == "handboard" and Game.recorded_entries.size() == records and Game.field_notes_text == written_notes, "looking by right-drag preserves the card and the notes underneath")
 	var old_serial := int(snapshot.serial)
 	await _click(_main.surfaces.handboard.viewport_point_on_screen(_main.player.camera, entry_point), MOUSE_BUTTON_RIGHT)
-	_check(not Game.has_data_card() and not _main.card_drag.card.is_visible_in_tree(), "right-click discards the physical reference card")
+	_check(not Game.has_data_card() and _main.card_drag.cards.is_empty(), "right-click discards the physical reference card")
 	_check(Game.recorded_entries.size() == records and Game.field_notes_text == written_notes, "discarding a card never erases the recorded row or writing below it")
 	var empty_hit: Dictionary = _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(_main.card_drag.card_position()))
 	_check(empty_hit.is_empty() and not _main.card_drag.is_dragging(), "discarded paper cannot be picked up or dragged")
 	_check(str(Game.card.grid) == "321-654" and int(Game.card.heading) == 127 and is_equal_approx(Game.radio.freq, original_frequency), "discarding paper preserves all manual radio settings")
 	_check(Game.print_strike_card() and int(Game.printed_card.serial) == old_serial + 1 and Game.card_mount == "printer", "discarding allows a fresh print without resetting its serial number")
+	await _coexisting_cards()
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "card dragging preserves the visible pointer")
+
+
+func _coexisting_cards() -> void:
+	var field_serial := Game.active_card_serial
+	var field_snapshot := Game.printed_card.duplicate(true)
+	_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+	await _frames()
+	await _raise_board()
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.23)), field_serial)
+	var net: Dictionary = Game.radio.air_nets[1]
+	Game.radio.select_radio("R2")
+	Game.radio.set_type(str(net.set_id))
+	Game.radio.set_mode(str(net.mode))
+	Game.radio.set_frequency(float(net.frequency))
+	Game.radio.select_radio("R1")
+	Game.note_radio_memory("R2")
+	Game.reference_card_kind = "radio"
+	_check(Game.print_strike_card(), "a radio-only reference prints alongside the mounted field card")
+	var radio_serial := Game.active_card_serial
+	var radio_snapshot := Game.printed_card.duplicate(true)
+	await _frames()
+	_check(_main.card_drag.cards.size() == 2 and Game.get_data_card(field_serial).snapshot == field_snapshot, "both printed snapshots have their own authored 3D card")
+	var printed: Node3D = _main.card_drag.cards[radio_serial]
+	var tray: Node3D = _main.tower.card_output_anchor
+	_check(tray.to_local(printed.global_position).distance_to(Vector3(0, 0.006, 0)) < 0.0001, "a card on the clipboard never raises the new printer output stack")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)), radio_serial)
+	_check(str(Game.get_data_card(field_serial).mount) == "handboard" and str(Game.get_data_card(radio_serial).mount) == "handboard", "field and radio cards coexist at separate clipboard positions")
+	ReviewPose.at_station(_main, "transmit")
+	await _frames()
+	await _raise_board()
+	await _drag_card_to(_radio_point(Vector2(0.25, 0.25)), field_serial)
+	var board: WorldSurface = _main.surfaces.handboard
+	var board_card: Node3D = _main.card_drag.cards[radio_serial]
+	_check(is_equal_approx(board.to_local(board_card.global_position).z, CardDrag.FACE_GAP), "a card on the radio never lifts the lone clipboard card away from its paper")
+	await _drag_card_to(_radio_point(Vector2(0.65, 0.55)), radio_serial)
+	_check(str(Game.get_data_card(field_serial).mount) == "radio" and str(Game.get_data_card(radio_serial).mount) == "radio", "each coexisting card can be moved independently onto the radio")
+	await _click(_main.player.camera.unproject_position(_main.card_drag.card_position(field_serial)), MOUSE_BUTTON_RIGHT)
+	_check(not Game.has_data_card(field_serial) and Game.has_data_card(radio_serial) and _main.card_drag.cards.size() == 1, "right-click deletes the indicated older card rather than the most recently active card")
+	_check(Game.get_data_card(radio_serial).snapshot == radio_snapshot, "moving or deleting the field card never rewrites the radio reference")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.65)), radio_serial)
+	_check(str(Game.get_data_card(radio_serial).mount) == "handboard", "the surviving radio reference remains draggable after individual deletion")
 
 
 func _authored_card_size(card: Node3D) -> Vector2:
@@ -189,17 +231,19 @@ func _radio_point(uv: Vector2) -> Vector2:
 	return _main.player.camera.unproject_position(model.to_global(position))
 
 
-func _drag_card_to(target: Vector2) -> void:
-	var from: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position())
+func _drag_card_to(target: Vector2, serial: int = -1) -> void:
+	serial = Game.active_card_serial if serial < 0 else serial
+	var from: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position(serial))
 	_check(get_viewport().get_visible_rect().has_point(from) and get_viewport().get_visible_rect().has_point(target), "card and drop target are both visible to the operator")
-	var original: Vector3 = _main.card_drag.card_position()
+	var original: Vector3 = _main.card_drag.card_position(serial)
 	_move(from)
 	_button(from, MOUSE_BUTTON_LEFT, true)
 	await _frames()
 	_check(Game.card_carried, "pressing the actual card picks it up for a captured drag")
 	_move(from.lerp(target, 0.5), MOUSE_BUTTON_MASK_LEFT)
 	await _frames()
-	_check(_main.card_drag.card.is_visible_in_tree() and _main.card_drag.card_position().distance_to(original) > 0.01, "authored card follows the held pointer instead of a flat proxy")
+	var model := _main.card_drag.cards.get(serial) as Node3D
+	_check(model != null and model.is_visible_in_tree() and _main.card_drag.card_position(serial).distance_to(original) > 0.01, "authored card follows the held pointer instead of a flat proxy")
 	_move(target, MOUSE_BUTTON_MASK_LEFT)
 	await _frames()
 	_button(target, MOUSE_BUTTON_LEFT, false)

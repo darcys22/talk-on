@@ -11,6 +11,7 @@ var surfaces: Dictionary = {}
 var mechanical_radio: MechanicalRadio
 var ranging: RangingTool
 var card_drag: CardDrag
+var workshop: WorkshopControls
 var _drag_mechanism: Node
 var _last_result: Dictionary = {}
 var _notice := ""
@@ -57,6 +58,9 @@ func _ready() -> void:
 	mechanical_radio = MechanicalRadio.new()
 	add_child(mechanical_radio)
 	mechanical_radio.setup(tower.radio_model)
+	workshop = WorkshopControls.new()
+	add_child(workshop)
+	workshop.setup(tower.map_table_model, tower.card_printer_model)
 	ranging = RangingTool.new()
 	add_child(ranging)
 	ranging.setup(player)
@@ -136,6 +140,14 @@ func _input(event: InputEvent) -> void:
 	# Preserve a paper drag when the pointer crosses a toolbar button.
 	if mode == "walk" and card_drag != null and card_drag.is_dragging() and event is InputEventMouse:
 		card_drag.handle_pointer(event, {})
+		get_viewport().set_input_as_handled()
+	elif mode == "walk" and _drag_mechanism != null and _drag_mechanism.is_dragging() and event is InputEventMouse:
+		var hit: Dictionary = _drag_mechanism.hit_test(player.camera, event.position, true)
+		if not hit.is_empty() and _deck_distance(event.position) + 0.03 >= float(hit.distance):
+			_drag_mechanism.handle_pointer(event, hit)
+		else:
+			_drag_mechanism.cancel_drag()
+		if not _drag_mechanism.is_dragging(): _drag_mechanism = null
 		get_viewport().set_input_as_handled()
 
 
@@ -271,6 +283,7 @@ func _route_pointer(event: InputEventMouse) -> void:
 	if mechanism != null:
 		var paper_hit := surface_at(event.position)
 		if _drag_mechanism != null or paper_hit.is_empty() or float(mechanism_hit.distance) < float(paper_hit.distance):
+			if event is InputEventMouseButton and event.pressed: _release_text_focus()
 			mechanism.handle_pointer(event, mechanism_hit)
 			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 				_drag_mechanism = mechanism if event.pressed and mechanism.is_dragging() else null
@@ -325,7 +338,7 @@ func mechanism_at(pointer: Vector2) -> Dictionary:
 	var obstruction := _foreground_obstruction(pointer)
 	var reference_obstruction := _reference_map_distance(pointer)
 	var deck_obstruction := _deck_distance(pointer)
-	for mechanism: Node in [mechanical_radio, ranging]:
+	for mechanism: Node in [mechanical_radio, ranging, workshop]:
 		var hit: Dictionary = mechanism.hit_test(player.camera, pointer)
 		if not hit.is_empty() and deck_obstruction + 0.03 < float(hit.distance): continue
 		if not hit.is_empty() and reference_obstruction + 0.03 < float(hit.distance): continue
@@ -470,6 +483,7 @@ func _cancel_pointer_drag() -> void:
 	_right_travel = 0
 	mechanical_radio.cancel_drag()
 	ranging.cancel_drag()
+	if workshop != null: workshop.cancel_drag()
 	(views.map as MapView).cancel_drag()
 	if card_drag != null: card_drag.cancel_drag()
 
@@ -543,7 +557,7 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 func _station_prompt(station: Dictionary) -> String:
 	match str(station.id):
 		"frequency_note": return "Click AIR frequency to write it down"
-		"card_print": return "Print a data card"
+		"card_print": return "Print a RADIO PRESETS card" if Game.reference_card_kind == "radio" else "Print a FIELD DATA card"
 		"wind_direction": return "Write wind direction"
 		"wind_speed": return "Write wind speed"
 	return str(station.get("prompt", ""))

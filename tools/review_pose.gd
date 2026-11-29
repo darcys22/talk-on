@@ -9,8 +9,8 @@ static func at_station(main: Node, id: String) -> void:
 	main.player.handboard_raised = false
 	match id:
 		"map":
-			main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 1.4), (main.surfaces.map as WorldSurface).global_position + Vector3(0.25, 0, 0), Player.FOV_NORMAL)
+			main.player.focus_at(Vector3(0, Tower.FLOOR_Y, 2.5), (main.surfaces.map as WorldSurface).global_position + Vector3(0.25, 0, 0), Player.FOV_NORMAL)
 		"transmit":
 			main.player.focus_at(Vector3(3.40, Tower.FLOOR_Y, -0.10), Vector3(3.40, Tower.FLOOR_Y + 1.40, 1.65), 66.0)
 		"tuning":
-			main.player.focus_at(Vector3(0.75, Tower.FLOOR_Y, 2.80), Vector3(1.76, Tower.FLOOR_Y + 1.32, 2.80), 68.0)
+			main.player.focus_at(Vector3(-0.05, Tower.FLOOR_Y, 2.80), Vector3(1.76, Tower.FLOOR_Y + 1.38, 2.80), 68.0)

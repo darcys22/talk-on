@@ -617,7 +617,20 @@ def build_receiver_panel(parent):
         for i in range(15):
             box(head, "Receiver case pressed ventilation louver", (0.012, 0.025, 0.32), (side * 0.855, 0.45 + i * 0.078, 0), IRON, 0.004)
         tube(head, "Cast lifting handle", [(side * 0.67, 1.92, -0.12), (side * 0.67, 2.00, -0.12), (side * 0.48, 2.00, -0.12), (side * 0.48, 1.92, -0.12)], 0.022, IRON)
-    plaque(head, "RECEIVER / TUNE SELECTED BANK", (0, 1.78, 0.50), 1.20, 0.085, large=True)
+    # Memory selection is beside the tuning controls. A separate bolted head
+    # rail repeats the front indicators so a side-on operator sees the bank.
+    box(head, "Receiver memory strip cast extension", (1.55, .24, .12), (0, 2.005, .43), OLIVE, .018)
+    bolts(head, (0, 2.005, 0), 1.43, .15, .50, .008)
+    cast_control_wheel(head, "RadioSelectWheel", (-.57, 1.78, .56), .105, RED)
+    readout_pod(head, "RadioSelectWheelReadout", (-.27, 1.78, .50), .20, .066)
+    plaque(head, "SELECT RADIO", (.31, 1.80, .50), .64, .065, large=True)
+    for i, x in enumerate((-.49, -.235, .02, .275, .53)):
+        rod(head, "Side memory lamp brass bezel", (x, 1.995, .505), (x, 1.995, .535), .036, BRASS, 28)
+        lens = ball(head, "SideRadio%dLamp" % (i+1), (x, 1.995, .542), (.025, .025, .015), CREAM, 24)
+        lens.data.materials.clear(); lens.data.materials.append(GLOW); del lens["atlas_palette"]
+        lens["dynamic_part"] = True
+        plaque(head, "R%d" % (i+1), (x, 2.08, .515), .13, .055, large=True)
+        group("SideRadio%dNoteHit" % (i+1), head, (x, 2.08, .538))
     readout_pod(head, "FrequencyReadoutAnchor", (0.15, 1.37, 0.50), 0.75, 0.10)
     group("CoarseTuneWheelReadout", head, (0.15, 1.37, 0.514))
     cast_control_wheel(head, "TypeWheel", (-0.48, 1.22, 0.56), 0.16, RED, (-0.48, 1.54, 0.50))
@@ -635,7 +648,7 @@ def build_receiver_panel(parent):
     control_lever(head, "SquelchLever", (-0.55, 0.27, 0.52), "SQUELCH", BAKELITE)
     group("SquelchLeverReadout", head, (-0.55, 0.48, 0.48))
     plaque(head, "FIELD RECEIVER / No.09", (-0.02, 0.13, 0.47), 1.12, 0.06)
-    lamp = ball(head, "SignalLens", (-0.64, 1.77, 0.53), (0.019, 0.019, 0.015), CREAM)
+    lamp = ball(head, "SignalLens", (.68, 1.78, .53), (0.019, 0.019, 0.015), CREAM)
     lamp.data.materials.clear(); lamp.data.materials.append(GLOW)
     del lamp["atlas_palette"]
     lamp["dynamic_part"] = True
@@ -706,14 +719,14 @@ def build_radio():
         for side in (-1, 1):
             rod(front, "Guarded critical-action quadrant", (1.03 + side * 0.105, y - 0.06, 1.015), (1.03 + side * 0.105, y + 0.22, 1.13), 0.012, IRON, 16)
         group(name + "Readout", front, (1.03, caption_y + 0.09, 1.010))
-    cast_control_wheel(front, "RadioSelectWheel", (-1.06, 2.08, 1.05), 0.105, RED, (-1.06, 2.29, 0.995))
     for i in range(5):
         x = -0.54 + i * 0.26
         rod(front, "Memory lamp brass mounting bezel", (x, 2.16, 0.985), (x, 2.16, 1.015), 0.042, BRASS, 32)
         lens = ball(front, "Radio%dLamp" % (i + 1), (x, 2.16, 1.022), (0.030, 0.030, 0.018), CREAM, 24)
         lens.data.materials.clear(); lens.data.materials.append(GLOW); del lens["atlas_palette"]
         lens["dynamic_part"] = True
-        plaque(front, str(i + 1), (x, 2.255, 0.990), 0.10, 0.060, large=True)
+        plaque(front, "R%d" % (i+1), (x, 2.255, 0.990), 0.13, 0.060, large=True)
+        group("Radio%dNoteHit" % (i+1), front, (x, 2.255, 1.013))
     group("ReferenceCardMount", front, (-0.96, 0.50, 1.004))
     plaque(front, "TOWER NINE / FIVE-BANK FIELD RADIO", (-0.20, 0.255, 0.983), 1.65, 0.055)
     build_receiver_panel(root)
@@ -999,17 +1012,28 @@ def build_table():
         mesh(root, "Machined open quadrant adjustment slot", vertices, faces, IRON, 0.002)
     for side in (-1, 1):
         x = side * 1.49
-        quadrant_strip(x, 1.39, 1.41, 6, 38)
-        quadrant_strip(x, 1.45, 1.47, 6, 38)
-        quadrant_strip(x, 1.39, 1.47, 6, 7.5)
-        quadrant_strip(x, 1.39, 1.47, 36.5, 38)
-        angle = math.radians(38)
-        clamp = (side * 1.595, 0.748 + math.sin(angle) * 1.43, 0.827 - math.cos(angle) * 1.43)
-        rod(root, "Quadrant clamp threaded spindle", (x - 0.11, clamp[1], clamp[2]), (x + 0.11, clamp[1], clamp[2]), 0.014, BRASS, 24)
-        handwheel(root, "DraftingTiltClamp", clamp, 0.065, BAKELITE, "x")
+        quadrant_strip(x, 1.39, 1.41, 10, 58)
+        quadrant_strip(x, 1.45, 1.47, 10, 58)
+        quadrant_strip(x, 1.39, 1.47, 10, 11.5)
+        quadrant_strip(x, 1.39, 1.47, 56.5, 58)
         rod(root, "Quadrant rear floor-frame brace", (side * 1.24, 0.70, -0.72), (x, 0.91, -0.58), 0.025, STEEL, 20)
-    deck = group("HingedDraftingDeck", root, (0, 1.46, 0), True)
-    deck.rotation_euler.x = math.radians(38)
+        for angle in (15,25,35,45,55):
+            a = math.radians(angle)
+            tick = group("Engraved drafting angle scale", root, (x+side*.018, .748+math.sin(a)*1.51, .827-math.cos(a)*1.51))
+            tick.rotation_euler.z = side*math.pi/2
+            label(tick, str(angle), (0,0,0), .019, CREAM)
+    pivot = group("DeckPivot", root, (0, .748, .827), True)
+    pivot.rotation_euler.x = math.radians(38)
+    for side, suffix in ((-1,"L"),(1,"R")):
+        x = side*1.49
+        rod(pivot, "Sliding quadrant clamp threaded spindle", (x-.11,0,-1.43), (x+.11,0,-1.43), .014, BRASS, 24)
+        wheel = handwheel(pivot, "SideClampWheel"+suffix, (side*1.595,0,-1.43), .065, BAKELITE, "x")
+        wheel["dynamic_part"] = True
+        rod(wheel, "Side clamp crank spindle", (side*.015,.065,0), (side*.075,.065,0), .008, STEEL, 16)
+        rod(wheel, "Side clamp rotating bakelite grip", (side*.055,.065,0), (side*.110,.065,0), .011, BAKELITE, 16)
+        hit = group("SideClampWheel"+suffix+"Hit", wheel, (side*.12,0,0))
+        hit.rotation_euler.z = side*math.pi/2
+    deck = group("HingedDraftingDeck", pivot, (0, .0519116164736666, -1.0900358636646277), True)
     box(deck, "Thick oiled oak drafting slab", (3.04, 0.104, 2.18), (0, -0.052, 0), WOOD, 0.025)
     box(deck, "Inset steel linen mounting bed", (2.82, 0.012, 2.08), (0, -0.002, 0), IRON, 0.008)
     for x in (-1.48, 1.48):
@@ -1097,6 +1121,13 @@ def build_card_printer():
     rod(root, "Card print push-button collar", (-0.32, 1.28, 0.16), (-0.32, 1.31, 0.16), 0.085, BRASS, 32)
     rod(root, "Large red PRINT push-button", (-0.32, 1.31, 0.16), (-0.32, 1.35, 0.16), 0.066, RED, 32)
     group("PrintButtonAnchor", root, (-0.32, 1.365, 0.16))
+    box(root, "Card format selector cast top riser", (.33,.16,.11), (.29,1.35,.20), OLIVE, .018)
+    bolts(root, (.29,1.35,0), .27,.11,.259,.006)
+    selector = knob(root, "CardKindWheel", (.29,1.35,.29), .045)
+    selector["dynamic_part"] = True
+    group("CardKindWheelHit", selector, (0,0,.078))
+    readout_pod(root, "CardKindReadout", (.02,1.35,.28), .20,.056)
+    plaque(root, "FIELD / RADIOS", (.15,1.445,.24), .43,.038)
     plaque(root, "PRINT DATA CARD", (0, 1.12, 0.38), 0.72, 0.11)
     box(root, "Card output slot", (0.17, 0.020, 0.018), (0.10, 1.015, 0.381), BAKELITE, 0.006)
     box(root, "Separate data-card delivery tray", (0.23, 0.035, 0.25), (0.10, 0.985, 0.53), IRON, 0.013)
@@ -1344,7 +1375,7 @@ def add_room_details(parent):
         rod(phones, "Headphone articulated hanger", (side * .12, .12, 0), (side * .12, .19, 0), .006, BRASS, 16)
     tube(phones, "Headphone lead on wall hook", [(.12, .065, 0), (.16, .035, .01), (.17, -.02, -.03), (.12, -.02, -.07)], .004, RUBBER)
     rod(shelf, "Headphone brass wall hook", (.40, -.02, .03), (.40, -.10, .15), .010, BRASS, 16)
-    rack = group("WallMountedToolRack", parent, (-5.35, 2.65, .05))
+    rack = group("WallMountedToolRack", parent, (-5.35, 2.65, 1.20))
     rack.rotation_euler.z = math.pi / 2
     box(rack, "Tool rack oak mounting board", (.92, .48, .035), (0, 0, 0), WOOD, .012)
     bolts(rack, (0, 0, 0), .84, .40, .025, .008)
@@ -1371,14 +1402,21 @@ def add_roof_access(parent):
     group("StairTopAnchor", stairs, (4.55, 3.60, -2.80))
     roof = group("WalkableObservationRoof", parent, dynamic=True)
     group("RoofDeckAnchor", roof, (0, 3.60, 0))
+    # The flight is built in its original work frame, then turned west as a
+    # complete authored assembly. The roof cutout uses the final room frame.
+    shaft = group("RoofStairwellFrame", roof, dynamic=True)
+    opening = (-.10, 2.15, -3.95, -2.40)
+    left, right, front, rear = opening
+    group("RoofOpeningMinAnchor", roof, (left, 3.6, front))
+    group("RoofOpeningMaxAnchor", roof, (right, 3.6, rear))
     # A real cut slab, not a black painted hatch. Its underside stays at3.40m.
-    for x0, x1, z0, z1 in ((-5.8, 3.8, -4.3, 4.3), (5.35, 5.8, -4.3, 4.3),
-                           (3.8, 5.35, -4.3, -2.75), (3.8, 5.35, -.5, 4.3)):
+    for x0, x1, z0, z1 in ((-5.8, left, -4.3, 4.3), (right, 5.8, -4.3, 4.3),
+                           (left, right, -4.3, front), (left, right, rear, 4.3)):
         box(roof, "Cut reinforced-concrete roof slab", (x1-x0, .18, z1-z0), ((x0+x1)/2, 3.49, (z0+z1)/2), CONCRETE, .004)
     # Continuous plate cells include inset dark seam bands without overlapping
     # coplanar faces. Every walkable point is exactly roofY3.60.
-    east = {-5.8, 5.8, 3.8, 5.35}
-    north = {-4.3, 4.3, -2.75, -.5}
+    east = {-5.8, 5.8, left, right}
+    north = {-4.3, 4.3, front, rear}
     for i in range(-5, 6): east.update((i-.007, i+.007))
     for i in range(-4, 5): north.update((i-.007, i+.007))
     east, north = sorted(east), sorted(north)
@@ -1386,18 +1424,18 @@ def add_roof_access(parent):
     for x0, x1 in zip(east[:-1], east[1:]):
         for z0, z1 in zip(north[:-1], north[1:]):
             x, z = (x0+x1)/2, (z0+z1)/2
-            if 3.8 < x < 5.35 and -2.75 < z < -.5: continue
+            if left < x < right and front < z < rear: continue
             index = len(vertices)
             vertices += [(x0, 3.6, z0), (x1, 3.6, z0), (x1, 3.6, z1), (x0, 3.6, z1)]
             faces.append((index, index+3, index+2, index+1))
             palettes.append(IRON if x1-x0 < .02 or z1-z0 < .02 else FLOOR)
     deck = mesh(roof, "Continuous seamed traction-plate roof deck", vertices, faces, FLOOR, 0)
     for poly, palette in zip(deck.data.polygons, palettes): poly.material_index = palette
-    for x in (3.78, 5.37):
-        box(roof, "Stairwell cut-edge steel channel", (.075, .19, 2.33), (x, 3.495, -1.625), IRON, .008)
-        box(roof, "Raised stairwell safety curb", (.040, .10, 2.25), (x, 3.65, -1.625), BRASS, .004)
+    for x in (3.73, 5.32):
+        box(shaft, "Stairwell cut-edge steel channel", (.075, .19, 2.33), (x, 3.495, -1.625), IRON, .008)
+        box(shaft, "Raised stairwell safety curb", (.040, .10, 2.25), (x, 3.65, -1.625), BRASS, .004)
     for z in (-2.77, -.48):
-        box(roof, "Hatch end folded steel flashing", (1.62, .035, .07), (4.575, 3.585, z), STEEL, .005)
+        box(shaft, "Hatch end folded steel flashing", (1.62, .035, .07), (4.525, 3.585, z), STEEL, .005)
     # Edited C-channel stringers. The open channel points into the stair.
     section = [(-.05,-.10), (.05,-.10), (.05,-.085), (-.035,-.085),
                (-.035,.085), (.05,.085), (.05,.10), (-.05,.10)]
@@ -1429,8 +1467,8 @@ def add_roof_access(parent):
         box(stairs, "Folded worn tread nosing", (1.28,.045,.022), (4.55,height-.0225,centre+.095), BRASS, .003)
         for x in (3.98,5.12):
             rod(stairs, "Tread fixing hex bolt", (x,height-.008,centre+.060), (x,height+.008,centre+.060), .008, IRON, 6)
-    # Railings follow the rise; roof guards protect the shaft sides while the
-    # north landing stays open so the observer can exit to the west.
+    # Railings follow the rise. Turning the finished flight west gives a clear
+    # east approach and open west landing, away from the radio cabinet.
     for x in (3.88,5.22):
         for k in range(6):
             z = 1.20-k*.80
@@ -1439,19 +1477,25 @@ def add_roof_access(parent):
             box(stairs, "Stair handrail welded gusset", (.065,.13,.04), (x,y+.10,z), STEEL, .005)
         for above, radius in ((1.04,.029),(.54,.019)):
             rod(stairs, "Continuous inclined handrail", (x,above,1.22), (x,3.60+above,-2.82), radius, BRASS if above>1 else IRON, 24)
-    def guard(a,b):
+    def guard(a, b, owner=roof):
         length = math.dist(a,b)
         count = max(1,math.ceil(length/1.6))
         for i in range(count+1):
             f=i/count;x=a[0]+(b[0]-a[0])*f;z=a[2]+(b[2]-a[2])*f
-            box(roof, "Roof rail bolted footplate", (.15,.025,.15), (x,3.6125,z), IRON, .004)
-            rod(roof, "Roof safety rail stanchion", (x,3.62,z), (x,4.65,z), .025, IRON, 20)
+            box(owner, "Roof rail bolted footplate", (.15,.025,.15), (x,3.6125,z), IRON, .004)
+            rod(owner, "Roof safety rail stanchion", (x,3.62,z), (x,4.65,z), .025, IRON, 20)
             for xx in (-.048,.048):
-                rod(roof, "Roof guard anchor bolt", (x+xx,3.61,z+.045), (x+xx,3.643,z+.045), .006, BRASS, 8)
-        rod(roof, "Continuous rounded roof handrail", (a[0],4.65,a[2]), (b[0],4.65,b[2]), .029, IRON, 24)
-        rod(roof, "Roof intermediate guard rail", (a[0],4.13,a[2]), (b[0],4.13,b[2]), .020, STEEL, 20)
-    for a,b in (((-5.5,0,-4),(5.5,0,-4)),((5.5,0,-4),(5.5,0,4)),((5.5,0,4),(-5.5,0,4)),((-5.5,0,4),(-5.5,0,-4)),
-                ((3.78,0,-2.75),(3.78,0,-.50)),((5.37,0,-2.75),(5.37,0,-.50)),((3.78,0,-.50),(5.37,0,-.50))):guard(a,b)
+                rod(owner, "Roof guard anchor bolt", (x+xx,3.61,z+.045), (x+xx,3.643,z+.045), .006, BRASS, 8)
+        rod(owner, "Continuous rounded roof handrail", (a[0],4.65,a[2]), (b[0],4.65,b[2]), .029, IRON, 24)
+        rod(owner, "Roof intermediate guard rail", (a[0],4.13,a[2]), (b[0],4.13,b[2]), .020, STEEL, 20)
+    for a,b in (((-5.5,0,-4),(5.5,0,-4)),((5.5,0,-4),(5.5,0,4)),
+                ((5.5,0,4),(-5.5,0,4)),((-5.5,0,4),(-5.5,0,-4))):
+        guard(a,b)
+    # The front perimeter rail already guards the outer shaft edge. Adding a
+    # second parallel rail there would intersect it; only the inner side and
+    # closed lower end need separate guards. The west stair head stays open.
+    for a,b in (((3.73,0,-2.75),(3.73,0,-.50)),((3.73,0,-.50),(5.32,0,-.50))):
+        guard(a,b,shaft)
     for x in (-5.50,5.50):
         box(roof, "Roof perimeter folded toe board", (.035,.13,8.0), (x,3.665,0), IRON, .004)
     for z in (-4.,4.):
@@ -1478,6 +1522,12 @@ def add_roof_access(parent):
     plaque(sign,"ROOF ACCESS",(0,.045,0),.52,.15,large=True)
     arrow=[(-.018,-.15,.014),(.018,-.15,.014),(.018,-.09,.014),(.06,-.09,.014),(0,-.025,.014),(-.06,-.09,.014),(-.018,-.09,.014)]
     mesh(sign,"Embossed upward roof access arrow",arrow,[tuple(range(7))],CREAM,0)
+
+    # R_y(+90): old base(4.55,0,1.20) becomes(3.85,0,-3.20),
+    # and old top(4.55,3.60,-2.80) becomes(-.15,3.60,-3.20).
+    for assembly in (stairs, shaft):
+        assembly.location = p((2.65, 0, 1.35))
+        assembly.rotation_euler.z = math.pi / 2
 
 
 def build_room():
@@ -1511,12 +1561,15 @@ def build_room():
     box(root, "Timber front sill", (11.08, 0.065, 0.34), (0, 1.3, -3.99), WOOD, 0.015)
     for x in (-3.7, 0, 3.7):
         box(root, "Front mullion", (0.055, 1.00, 0.055), (x, 1.80, -4.02), IRON, 0.007)
-    for x in (-4.2, 0):
-        box(root, "Deep ceiling rib", (0.12, 0.16, 8.05), (x, 3.30, 0), IRON, 0.012)
-    for z0, z1 in ((-4.025, -2.75), (-.50, 4.025)):
-        box(root, "Stair-opening split ceiling rib", (.12,.16,z1-z0), (4.2,3.30,(z0+z1)/2),IRON,.008)
+    # Ceiling structure is trimmed to the actual transverse roof opening.
+    for x in (-4.2, 0, 4.2):
+        spans = ((-4.025, -3.95), (-2.40, 4.025)) if -.16 < x < 2.21 else ((-4.025, 4.025),)
+        for z0,z1 in spans:
+            box(root, "Roof-opening trimmed ceiling rib", (.12,.16,z1-z0), (x,3.30,(z0+z1)/2), IRON, .008)
     for z in (-2.8, 0, 2.8):
-        box(root, "Cross ceiling rib", (11.05, 0.09, 0.12), (0, 3.35, z), IRON, 0.009)
+        spans = ((-5.525, -.10), (2.15, 5.525)) if -4.01 < z < -2.34 else ((-5.525, 5.525),)
+        for x0,x1 in spans:
+            box(root, "Cross ceiling rib", (x1-x0,.09,.12), ((x0+x1)/2,3.35,z), IRON, .009)
     for y in (2.78, 2.94, 3.10):
         tube(root, "Back wall service pipe", [(-5.4, y, 3.88), (-2.2, y, 3.88), (-2.0, y + 0.08, 3.88), (1.6, y + 0.08, 3.88)], 0.022, IRON)
         for x in (-4.6, -1.7, 0.3):

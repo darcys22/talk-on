@@ -289,6 +289,25 @@ func contact_flight() -> String:
 	return str(contact_data().get("flight", ""))
 
 
+## Describe a stored channel without selecting, powering or listening to it.
+func memory_description(radio_id: String) -> Dictionary:
+	if not sets.has(radio_id):
+		return {}
+	var saved: Dictionary = sets[radio_id]
+	var description := {"radio_id": radio_id, "type": str(saved.type),
+		"frequency": float(saved.frequency), "mode": str(saved.mode), "flight": "", "callsign": ""}
+	for net: Dictionary in air_nets:
+		if normalize_type(str(net.set_id)) != str(saved.type) or str(net.mode) != str(saved.mode):
+			continue
+		if absf(float(net.frequency) - float(saved.frequency)) > tuning_tolerance:
+			continue
+		description.flight = str(net.flight)
+		var aircraft: Dictionary = game.aircraft.get(str(net.flight), {})
+		description.callsign = str(aircraft.get("callsign", net.flight))
+		break
+	return description
+
+
 func _sync_idle_contact() -> void:
 	if phase != Phase.IDLE or game.card.is_empty():
 		return

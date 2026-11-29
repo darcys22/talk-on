@@ -6,21 +6,32 @@ extends Node3D
 const FLOOR_Y := 30.0
 const ROOF_Y := FLOOR_Y + 3.60
 const PLAY_BOUNDS := Rect2(-5.15, -3.65, 10.30, 7.30)
-const STAIRS_RECT := Rect2(3.95, -2.80, 1.20, 4.00)
-const ROOF_OPENING := Rect2(3.80, -2.75, 1.55, 2.25)
+const STAIRS_RECT := Rect2(-0.15, -3.80, 4.00, 1.20)
+const ROOF_OPENING := Rect2(-0.10, -3.95, 2.25, 1.55)
 const ROOF_BOUNDS := Rect2(-5.80, -4.30, 11.60, 8.60)
 const ROOF_UNDERSIDE_Y := FLOOR_Y + 3.40
 const MAX_WALK_STEP := 0.25
+const TABLE_FOOTPRINT := Rect2(-1.72, -1.30, 3.44, 2.30)
 
 
-## Authored stair treads rise north from the room to the roof landing. Choose
+static func stair_base() -> Vector2:
+	return Vector2(STAIRS_RECT.end.x, STAIRS_RECT.get_center().y)
+
+
+static func stair_top() -> Vector2:
+	return Vector2(STAIRS_RECT.position.x, STAIRS_RECT.get_center().y)
+
+
+## Authored front stair treads rise west from the room to the roof landing. Choose
 ## only a nearby connected surface, so approaching a stair side or shaft never
 ## snaps the observer between floors. The smooth walking slope avoids head bob.
 static func walk_height(at: Vector2, current_height: float) -> float:
 	if not PLAY_BOUNDS.has_point(at): return NAN
 	var lower := FLOOR_Y
 	if STAIRS_RECT.has_point(at):
-		lower += (STAIRS_RECT.end.y - at.y) / STAIRS_RECT.size.y * (ROOF_Y - FLOOR_Y)
+		var run := stair_top() - stair_base()
+		var progress := (at - stair_base()).dot(run) / run.length_squared()
+		lower += clampf(progress, 0.0, 1.0) * (ROOF_Y - FLOOR_Y)
 	var nearest := lower
 	if not ROOF_OPENING.has_point(at) and absf(ROOF_Y - current_height) < absf(lower - current_height):
 		nearest = ROOF_Y
@@ -39,6 +50,7 @@ static func flat_floor_height(at: Vector2, current_height: float) -> float:
 
 var stations: Array = []
 var radio_model: Node3D
+var map_table_model: Node3D
 var card_printer_model: Node3D
 var card_output_anchor: Node3D
 var _orders_label: Label3D
@@ -99,7 +111,8 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	var table := _place("map_table", Vector3(0, FLOOR_Y, -1.1))
+	map_table_model = _place("map_table", Vector3(0, FLOOR_Y, 0))
+	var table := map_table_model
 	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
 	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")
 	_control_surfaces.append({"id": "map", "anchor": map_paper, "size": Vector2(2.72, 2.72 * 900.0 / 1240.0)})
@@ -140,7 +153,7 @@ func _build_stations() -> void:
 	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
 	_left_ink(instructions)
 	instructions.position.y = -0.09
-	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. STAIRS TO ROOF / B BINOCULARS / C COMPASS\n3. R CARRY RANGEFINDER; P PLACE + LOOK\n   R LEAVE / RETURN; P PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG BEARING / CIRCLE; MARK CROSSING\n6. MAIN POWER / SELECT R1-R5 / TUNE SIDE DIALS\n7. ENTER GRID + HEADING / KEY HANDSET\n   WALL LOG: MATCH READBACK / CONFIRM\n8. CLEARED HOT / ABORT BEFORE RELEASE"
+	instructions.text = "1. ORDERS: CLICK CLOCK / AIR LINE TO NOTE\n2. STAIRS TO ROOF / B BINOCULARS / C COMPASS\n3. R CARRY RANGEFINDER; P PLACE + LOOK\n   R LEAVE / RETURN; P PICK UP\n4. LOWER RF; CLICK RANGE + BEARING READINGS\n5. TABLE: DRAG LINE / CIRCLE; CLAMPS TILT\n6. MAIN POWER / SIDE SELECT R1-R5 / TUNE\n7. CLICK R# TO NOTE ITS SAVED CHANNEL\n   PRINTER: FIELD / RADIOS; DRAG CARDS\n8. ENTER GRID + HEADING / KEY HANDSET\n   WALL LOG: MATCH READBACK / CONFIRM\n9. CLEARED HOT / ABORT BEFORE RELEASE"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D

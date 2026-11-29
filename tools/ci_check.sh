@@ -19,7 +19,7 @@ echo "== Importing project =="
 "$GODOT" --headless --path . --import 2>&1 | tee "$log_dir/import.log"
 check_errors "$log_dir/import.log"
 
-for suite in smoke procedure mouse mechanical_radio card_drag roof tutorial effects audio; do
+for suite in smoke procedure mouse mechanical_radio card_drag radio_card workshop roof tutorial effects audio; do
   echo "== Running $suite test =="
   set +e
   "$GODOT" --headless --max-fps 100 --quit-after 6000 --path . "res://tests/${suite}_test.tscn" 2>&1 | tee "$log_dir/$suite.log"

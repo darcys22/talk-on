@@ -158,6 +158,7 @@ func _test_print_carry_attach() -> void:
 	_check(Game.take_data_card() and not Game.card_inserted and not Game.attach_data_card("invalid"), "a radio reference can be taken but cannot be attached to an unknown mount")
 	_check(Game.attach_data_card("map"), "a reference card can return to the plotting board")
 	_check(Game.print_strike_card() and int(Game.printed_card.serial) > serial and Game.card_mount == "printer", "reprinting creates a fresh data card in the output tray")
+	_check(Game.reference_cards.size() == 2 and str(Game.get_data_card(serial).mount) == "map" and Game.get_data_card(serial).snapshot == snapshot, "reprinting preserves the earlier mounted physical reference")
 	_check(str(Game.printed_card.grid) == "240-110" and str(Game.card.grid) == "777-888", "reference printing prefers the recorded map grid over separately entered radio digits")
 	var plot_id := int(Game.recorded_entries[0].id)
 	Game.remove_recorded_entry(plot_id)

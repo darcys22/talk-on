@@ -27,19 +27,21 @@ roof at Y3.60. The narrower downstairs windows have a clear band from Y1.30
 to Y2.30. Steel/wood joinery, weather seals, caged lamps and pipework are
 authored geometry. A wall shelf holds an enamel mug, thermos, bound manuals
 and padded headphones; a separate rack carries tools and spare wire. These
-details sit above the walking paths. Room concrete uses a separate subtle
+details sit above the walking paths. The tool rack is offset along the west
+wall to Z1.20, clear of the high ventilation grille. Room concrete uses a separate subtle
 plaster map with world-scale planar UVs; machinery retains its shared paint,
 wood and metal atlas.
 
 `ObservationRoofStairs` contains edited open-channel stringers, twenty open
 grating treads, folded nosings, bolts and continuous inclined handrails. The
-clear stair width is X3.95–5.15; it climbs north from Z1.20 to Z−2.80, with
-twenty 0.18m rises and 0.20m treads. `StairBaseAnchor` is `(4.55, 0, 1.20)`;
-`StairTopAnchor` is `(4.55, 3.60, -2.80)`. The top landing has a clear west
-exit, and a physical ROOF ACCESS sign marks the route from the room.
+clear stair width is Z−3.80–−2.60. The flight climbs west along the front
+wall from X3.85 to X−0.15, with twenty 0.18m rises and 0.20m treads.
+`StairBaseAnchor` is `(3.85, 0, -3.20)`; `StairTopAnchor` is
+`(-0.15, 3.60, -3.20)`. The east approach is clear of the radio cabinet and
+the upper landing exits west. A physical ROOF ACCESS sign marks the route.
 
 `RoofDeckAnchor` is `(0, 3.60, 0)`. The real roof opening covers
-X3.80–5.35/Z−2.75–−0.50; roof slabs, ceiling ribs and deck plates stop around
+X−0.10–2.15/Z−3.95–−2.40; roof slabs, ceiling ribs and deck plates stop around
 that opening. The continuous traction-plate surface avoids overlapping seam
 planes. Perimeter guards reach Y4.65, below the observer's roof eye height.
 `RoofWeatherInstrumentMast` has twin bolted posts, braces, mounting brackets
@@ -62,6 +64,14 @@ attaches to `MapPaperAnchor`: model-local position
 top of the sheet; +Z points above the paper toward the operator. The live
 paper sits 3mm above the authored sheet.
 
+`DeckPivot` lies at the actual full-width hinge `(0, 0.748, 0.827)` and has a
+default X rotation of +38°. `HingedDraftingDeck` is its child, at local offset
+`(0, 0.051911616, -1.090035864)`, preserving the original default paper pose.
+Runtime tilt is 15–55° around that hinge. Fixed base quadrants retain the
+slots; the clamp followers, spindles and `SideClampWheelL` / `SideClampWheelR`
+travel with the pivot. Each wheel turns around local X and has a corresponding
+`SideClampWheelLHit` / `SideClampWheelRHit` marker facing outward along ±X.
+
 ## Unified radio contract
 
 `radio.glb` is one cabinet. Its front is local +Z. `FrontControls` contains
@@ -72,10 +82,15 @@ Use each control's actual basis when testing pointer facing or dragging.
 
 Moving controls retain separate named nodes, with `<Name>Hit` anchors on
 their visible faces. Wheels rotate around local Z; levers rotate around
-local X; push-buttons move along local −Z. `RadioSelectWheel` selects one
-of five memories; `TypeWheel` changes the selected memory's radio type.
+local X; push-buttons move along local −Z. `RadioSelectWheel` is on `ReceiverSidePanel`, beside its selected-bank
+readout, and selects one of five memories. `TypeWheel` changes that memory's
+radio type.
 `Radio1Lamp` through `Radio5Lamp` are separate lens-only meshes, so changing
 selected-lamp emission leaves the brass bezels and number plates unchanged.
+`SideRadio1Lamp` through `SideRadio5Lamp` repeat those indications on the
+receiver face. Front `Radio1NoteHit`–`Radio5NoteHit` and side
+`SideRadio1NoteHit`–`SideRadio5NoteHit` sit on the R1–R5 labels, so clicking an
+actual label can record that memory without selecting or retuning it.
 
 The front-right action column places handset/transmit above clearance and
 abort. Confirm/repeat accompany a static CHECK WALL LOG plaque. Runtime
@@ -95,7 +110,10 @@ owns the physical printed card. `ReferenceCardMount` lies on the cabinet's
 front plane at `(-0.96, 0.50, 1.004)`. Its broad usable rectangle in mount-local
 XY is `Rect2(-0.27, -0.32, 2.46, 2.14)`, allowing free placement across the
 front. Raised controls require the positioned card to clear their geometry.
-The separate printer's `OutputTrayAnchor` is `(0.10, 0.998, 0.53)`; rotate
+The printer's `CardKindWheel` is a front-facing, two-position FIELD/RADIOS
+selector beside the red print button, with `CardKindWheelHit` and a separate
+`CardKindReadout` anchor. Its delivery tray's `OutputTrayAnchor` is
+`(0.10, 0.998, 0.53)`; rotate
 the card −90° around X and offset its centre upward 6mm to rest face-up on
 the tray. The operator's drill uses authored folded-brass ceiling hangers;
 at position Y2.85 and scale 1.25 its mounting plates meet the 3.4m ceiling.

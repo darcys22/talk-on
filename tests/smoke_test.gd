@@ -372,11 +372,11 @@ func _key_press(main: Node, key: int) -> void:
 func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 	ranging.toggle_rangefinder()
 	for blocked: Dictionary in [
-		{"at": Vector2(0, -1.1), "heading": 0.0, "name": "drafting table"},
+		{"at": Vector2.ZERO, "heading": 0.0, "name": "drafting table"},
 		{"at": Vector2(3.2, 2.4), "heading": 180.0, "name": "power cabinet"},
 		{"at": Vector2(-4.65, 2.7), "heading": 180.0, "name": "card printer"},
 		{"at": Vector2(0, 3.1), "heading": 180.0, "name": "back-wall equipment"},
-		{"at": Vector2(4.6, -0.8), "heading": 0.0, "name": "stair ramp"},
+		{"at": Tower.STAIRS_RECT.get_center(), "heading": 0.0, "name": "stair ramp"},
 	]:
 		var forward := Game.world_of(Strike.dir_from_bearing(float(blocked.heading)))
 		var at := Vector3(blocked.at.x, Tower.FLOOR_Y, blocked.at.y)
@@ -388,13 +388,13 @@ func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 	_check(ranging.deploy() and ranging.optics_active, "tripod places in the widened west aisle away from the stairs")
 	_check(absf(ranging.tripod.global_position.x + 4.6) < 0.01, "outer-aisle placement is not clamped to the former narrow room")
 	_check(ranging.pick_up(), "outer-aisle tripod can be picked up directly from its view")
-	player.position = Vector3(3.7, Tower.FLOOR_Y, 1.5)
+	player.position = Vector3(Tower.STAIRS_RECT.get_center().x, Tower.FLOOR_Y, Tower.STAIRS_RECT.end.y + 0.2 + 0.9)
 	player.look_heading(0, -1.5)
 	_check(not ranging.deploy(), "tripod feet cannot overhang the stair ramp even when its centre is beside it")
-	player.position = Vector3(3.6, Tower.ROOF_Y, -0.1)
+	player.position = Vector3(Tower.ROOF_OPENING.get_center().x, Tower.ROOF_Y, Tower.ROOF_OPENING.end.y + 0.2 + 0.9)
 	_check(not ranging.deploy(), "tripod feet cannot overhang the open roof shaft")
 	# Downstairs furniture must not block the flat deck directly above it.
-	player.position = Vector3(0, Tower.ROOF_Y, -0.2)
+	player.position = Vector3(0, Tower.ROOF_Y, 0.9)
 	var roof_pose := player.global_transform
 	var roof_eye := player.camera.transform
 	_check(ranging.deploy() and ranging.optics_active, "tripod can use the roof deck above the downstairs plotting table")

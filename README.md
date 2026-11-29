@@ -39,8 +39,8 @@ Or download a ready-made build from the **Actions** tab of this repository
 | 3 | Quick observations | **B** looks directly through the binoculars; press it again to stow them. **V** also fully stows them. Their mil scale and manual range estimate help with a quick look. **C** presents a handheld sighting compass at eye level: align its sight with the target, then click the bearing reading to note it. |
 | 4 | Handboard | Start with blank paper. Instrument readings collect beneath the heading; click the remaining paper to write your own notes. Right-click a recorded reading to erase it. The board stays beside you while plotting and using the radio. |
 | 5 | Plotting table | **M** raises a reference map without moving you. Walk to the larger sloped drafting table. Choose a small pencil label along its near edge: **BEARING** drags from an origin toward your bearing; **CIRCLE** drags from a centre out to your range. Read the changing figures beside your stroke. Drag a line or circle to adjust it, or its small square grip to move its origin. **POINT** marks their crossing and writes the fix on the handboard. **MEASURE** draws a measured line with one drag. Plotting never fills radio digits. |
-| 6 | Card table, optional | Beside the orders typewriter, press the red **PRINT DATA CARD** button. Drag the small card from its tray onto a chosen spot on your handboard, plotting paper or radio face. Drag to reposition; right-click to discard the card without erasing notes beneath it. Right-drag still looks around. Printing retains an immutable snapshot. |
-| 7 | Radio right side | Pull **MAIN POWER** and let the valves warm. Select a numbered radio **R1–R5** using the top wheel. On the cabinet’s right face, choose VHF and tune the assigned AIR channel with the coarse/fine wheels. The signal needle shows reception. Program another numbered radio for a second flight, then switch between your saved channels. |
+| 6 | Card printer, optional | Choose **FIELD** or **RADIOS** with the physical selector, then press **PRINT DATA CARD**. FIELD snapshots bearing/range/grid; RADIOS prints the preset labels you recorded, without requiring a plot. Multiple cards coexist. Drag each onto your handboard, plotting paper or radio; right-click discards only that card. Printed snapshots do not change when you edit notes or tune radios. |
+| 7 | Radio right side | Pull **MAIN POWER** and let the valves warm. The right receiver face holds the **R1–R5** selector, type and tuning wheels. Program separate flight channels and switch between them. Matching lights on the front and side show the active radio. Click an **R-number** on either face to note that slot's saved channel and assigned callsign; recording never selects or tunes it. |
 | 8 | Radio front | On the integrated radio front, turn the six grid digit wheels to enter your target. The heading wheels provide 10° / 1° adjustment. Key the handset or press **TRANSMIT**. Neither plotting nor attaching a reference card fills the controls. |
 | 9 | Wall radio log | Read the pilot’s replies on the typewriter under the clock. Check the readback against your entered grid and notes. Press **READBACK CORRECT** if it matches, or **REPEAT** if it is wrong. Readback acceptance does not release weapons. When the flight reports its run-in, **CLEARED HOT** authorizes release. **ABORT** cancels the attack before weapons release, including after clearance. Return to that flight's channel if you switched nets. |
 | 10 | Optics | Watch the strike and assess the result. The wall typewriter under the clock is the only conversation and strike-progress display; the cabinet has no countdown or pilot readout. |
@@ -55,10 +55,17 @@ Press **P** while viewing or nearby to pick it up; it returns to carry mode.
 **R** then stows it. Furniture blocks placement; use a clear aisle.
 
 Walk up the internal stairs to reach the roof's clear observation deck. The
+stairs climb across the front wall, with a clear east-side approach and a
+wide aisle between the flight and plotting table. The
 lower room has narrower windows; neither floors nor tools have a teleport
 shortcut. The rangefinder can be set up on either flat deck and retains its
 deployed height and aim. The resting notepad sits low in the bottom-right;
 Tab raises it for reading and writing.
+
+Hold either side clamp on the plotting table and drag up or down to tilt its
+deck between 15° and 55°. Scroll trims one degree; Shift makes fine adjustments.
+The paper, plotted constructions and pinned cards follow the hinged deck;
+the base and your viewing position stay in place.
 
 The large wind instruments are on a mast at the roof's west edge. Click a
 dial to record it. Keep the receiver volume audible to hear the flight.
@@ -98,7 +105,10 @@ yellow ground panels. The physical wall clock always shows time of day.
 | Plotting table: BEARING / CIRCLE | Drag to draw or adjust; drag the small square to move the origin |
 | Plotting table: MEASURE / POINT | Drag a measured line; click a crossing to record its grid |
 | Plotting table: right click | Erase a construction or point; existing handwritten notes remain |
-| Radio: top selector | Select an independent programmed radio R1–R5; its lamp lights |
+| Radio: right-side selector | Select an independent programmed radio R1–R5; both faces' lamps follow |
+| Radio: click R-number | Record that slot's saved channel and callsign on the handboard |
+| Printer: FIELD / RADIOS | Select a field-data card or a radio-preset card before printing |
+| Plotting table: side clamps | Drag up/down to change board angle; scroll for trim |
 | Radio: right-side type wheel | Configure the selected radio as VHF, UHF, FM or HF |
 | Radio: coarse / fine wheels | Change 1 MHz / one channel per detent (HF fine: 1 kHz) |
 | Radio: six digit wheels | Enter the operating grid independently of map notes |
@@ -141,6 +151,7 @@ scripts/strike.gd        Pure maths for where weapons land
 scripts/main.gd          Builds the world, routes input between views
 scripts/world_surface.gd Projects cursor rays into controls on physical objects
 scripts/mechanical_radio.gd  Animates and operates authored radio mechanisms
+scripts/workshop_controls.gd  Articulated drafting-table clamps and printer selector
 scripts/ranging_tool.gd  Portable optics, tripod deployment and coarse/fine wheels
 scripts/player.gd        First-person body and carried reference tools
 scripts/tower.gd         The tower room and its stations
@@ -183,6 +194,7 @@ textures and editable `art_source/talk_on_workshop.blend` gallery. Rebuild the
 ten sound files with `uv run tools/build_audio.py`. Neither tool is required
 to play or export the committed project.
 The bundled Cousine fonts use the [SIL Open Font License](assets/ui/fonts/OFL.txt).
+Reference cards use Barlow Condensed under its [SIL Open Font License](assets/ui/fonts/BarlowCondensed-OFL.txt).
 
 To render repeatable views of the real scene for art review:
 
@@ -204,7 +216,8 @@ through the player's camera at two window sizes.
    tests, which load the real scene, exercise compass/range/map/printer/card
    interactions, check independent radios, fly one complete strike, exercise all
    training lessons, check airborne-effect cleanup and measure actual mixer output.
-   All nine suites must pass, including continuous stair walking and rooftop equipment.
+   All eleven suites must pass, including stair clearances, radio-reference cards,
+   articulated plotting controls and rooftop equipment.
 2. **Export**: builds Windows, Linux and Web releases and attaches them to the
    run as artifacts (`talk-on-windows`, `talk-on-linux`, `talk-on-html`). The Web
    preset generates `build/html/<commit>/index.html` and the supporting engine

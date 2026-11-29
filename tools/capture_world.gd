@@ -61,6 +61,11 @@ func _capture() -> void:
 		_main._open_tool("handboard")
 		await _save("02b_plotting_fix_and_handboard")
 		await _save("02c_plotting_standing_operator")
+		_main.workshop.set_tilt(15)
+		await _save("02d_plotting_board_low_angle")
+		_main.workshop.set_tilt(55)
+		await _save("02e_plotting_board_high_angle")
+		_main.workshop.set_tilt(38)
 		_main._open_tool("handboard")
 		_main._open_tool("map")
 		await _save("03_handheld_reference_map")
@@ -150,6 +155,18 @@ func _capture() -> void:
 		Game.attach_data_card("handboard", Vector2(0.5, 0.76))
 		_main._open_tool("handboard")
 		await _save("20b_reference_card_on_clipboard")
+		Game.note_radio_memory("R1")
+		Game.radio.select_radio("R2")
+		Game.radio.set_type("VHF")
+		Game.radio.set_frequency(float(Game.mission.air_nets[1].frequency))
+		Game.note_radio_memory("R2")
+		Game.radio.select_radio("R1")
+		Game.reference_card_kind = "radio"
+		Game.print_strike_card()
+		Game.take_data_card()
+		Game.attach_data_card("handboard", Vector2(0.5, 0.24))
+		await _save("20e_field_and_radio_reference_cards")
+		Game.reference_card_kind = "field"
 		_main._open_tool("handboard")
 		Game.take_data_card()
 		Game.attach_data_card("radio", Vector2(0.23, 0.215))
@@ -238,13 +255,19 @@ func _look_from_current(target: Vector3, fov: float = Player.FOV_NORMAL) -> void
 func _review_roof() -> void:
 	_main.ranging.stow()
 	_main.player.reset_post()
-	for point: Vector2 in [Vector2(2.35, 1.35), Vector2(4.55, 1.35), Vector2(4.55, -3.1)]:
+	var ascent := (Tower.stair_top() - Tower.stair_base()).normalized()
+	var approach := Tower.stair_base() - ascent * 0.8
+	var landing := Tower.stair_top() + ascent * 0.3
+	var roof_turn := ascent * landing.dot(ascent)
+	for point: Vector2 in [approach, landing]:
 		if not _walk_review_path(point):
 			await _finish(1)
-	_look_from_current(Vector3(4.55, Tower.FLOOR_Y + 1.8, -0.6), 78)
+	var middle := Tower.STAIRS_RECT.get_center()
+	_look_from_current(Vector3(middle.x, (Tower.FLOOR_Y + Tower.ROOF_Y) * 0.5, middle.y), 78)
 	await _save("29_stairs_and_roof_landing")
-	if not _walk_review_path(Vector2(2, -3.1)):
-		await _finish(1)
+	for point: Vector2 in [roof_turn, Vector2.ZERO]:
+		if not _walk_review_path(point):
+			await _finish(1)
 	_main.player.look_heading(26.5, -2)
 	_main.player.focus_fov = Player.FOV_NORMAL
 	await _save("30_rooftop_clear_view")
@@ -255,7 +278,7 @@ func _review_roof() -> void:
 		await _finish(1)
 	await _save("31_rooftop_rangefinder_sight")
 	_main._open_tool("rangefinder")
-	if not _walk_review_path(Vector2(0, -1.2)):
+	if not _walk_review_path(Vector2(-1.2, 1.0)):
 		await _finish(1)
 	_look_from_current(_main.ranging.body.global_position, 65)
 	await _save("32_rooftop_tripod")
