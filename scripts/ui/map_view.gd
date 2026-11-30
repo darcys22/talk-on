@@ -7,10 +7,13 @@ const E_MAX := 2000.0
 const N_MIN := -300.0
 const N_MAX := 2500.0
 const PANEL := Vector2(1240, 900)
-const PLOT_PANEL := Vector2(1760, 740)
-const PLOT_AREA := Rect2(150, 20, 1590, 700)
+const PLOT_PANEL := Vector2(1872, 810)
+const PLOT_AREA := Rect2(164, 20, 1688, 770)
 const MAP_BOUNDS := Rect2(E_MIN, N_MIN, E_MAX - E_MIN, N_MAX - N_MIN)
-const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
+const PLOT_GRID_FONT := 44
+const PLOT_LABEL_FONT := 44
+const PLOT_LANDMARK_FONT := 36
+const PLOT_TOOL_FONT := 30
 const BEARING_INK := Color("3c5b72")
 const DISTANCE_INK := Color("9a4936")
 const SNAP_PIXELS := 12.0
@@ -93,19 +96,19 @@ func _build() -> void:
 	var captions := {"bearing": "BEARING", "distance": "CIRCLE", "mark": "POINT", "measure": "MEASURE"}
 	for index in captions.size():
 		var id: String = captions.keys()[index]
-		var button := _edge_button(captions[id], Rect2(14,24 + index * 60,122,50), func() -> void: select_tool(id))
+		var button := _edge_button(captions[id], Rect2(14,24 + index * 72,136,60), func() -> void: select_tool(id))
 		button.name = id.capitalize() + "Pencil"
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = id == tool
 		tool_buttons[id] = button
-	plot_button = _edge_button("WRITE\nGRID", Rect2(14,282,122,74), _commit)
+	plot_button = _edge_button("WRITE\nGRID", Rect2(14,338,136,94), _commit)
 	plot_button.name = "WriteGrid"
 
 func _edge_button(caption: String, rect: Rect2, action: Callable) -> Button:
 	var button := make_button(caption, rect, action)
 	button.add_theme_font_override("font", display_font())
-	button.add_theme_font_size_override("font_size", 24)
+	button.add_theme_font_size_override("font_size", PLOT_TOOL_FONT)
 	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color(INK, 0.16 if state == "pressed" else (0.08 if state == "hover" else 0.025))
@@ -363,7 +366,7 @@ func _commit() -> void:
 func _card_design_rect(serial: int = -1) -> Rect2:
 	var surface := get_viewport().get_parent() as WorldSurface
 	var physical := surface.physical_size if surface != null else Tower.MAP_PAPER_SIZE
-	var dimensions := REFERENCE_CARD_SIZE / physical * design_size
+	var dimensions := CardDrag.mounted_size("map") / physical * design_size
 	return Rect2(Game.card_offset("map", serial) * design_size - dimensions * 0.5, dimensions)
 
 
@@ -631,23 +634,26 @@ func _draw() -> void:
 
 func _draw_map_grid() -> void:
 	var chart := _chart_rect()
-	var grid_font := 32 if reference_only else 24
+	var grid_font := 32 if reference_only else PLOT_GRID_FONT
 	draw_rect(chart, Color(0.95, 0.92, 0.78, 0.22))
 	draw_rect(chart, INK, false, 1.5)
 	for e in range(int(ceil(_east_min / 100.0)) * 100, int(_east_max) + 1, 100):
 		var major := e % 500 == 0
-		draw_line(_to_map(Vector2(e, _north_min)), _to_map(Vector2(e, _north_max)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
-		if major:
-			var at := _to_map(Vector2(e,_north_min)) + Vector2(-34 if reference_only else -25,37 if reference_only else -9)
-			if not reference_only: at.x = clampf(at.x,chart.position.x+4,chart.end.x-54)
-			centered("%03d" % int((e - Game.grid_origin.x) / 10), at, 68 if reference_only else 50, grid_font, INK)
+		var alpha := (0.42 if major else 0.15) if reference_only else (0.58 if major else 0.20)
+		var weight := (1.8 if major else 0.9) if reference_only else (2.4 if major else 1.0)
+		draw_line(_to_map(Vector2(e, _north_min)), _to_map(Vector2(e, _north_max)), Color(0.23, 0.25, 0.18, alpha), weight)
+		if major and reference_only:
+			centered("%03d" % int((e - Game.grid_origin.x) / 10),_to_map(Vector2(e,_north_min))+Vector2(-34,37),68,grid_font,INK)
 	for n in range(int(ceil(_north_min / 100.0)) * 100, int(_north_max) + 1, 100):
 		var major := n % 500 == 0
-		draw_line(_to_map(Vector2(_east_min, n)), _to_map(Vector2(_east_max, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
-		if major:
+		var alpha := (0.42 if major else 0.15) if reference_only else (0.58 if major else 0.20)
+		var weight := (1.8 if major else 0.9) if reference_only else (2.4 if major else 1.0)
+		draw_line(_to_map(Vector2(_east_min, n)), _to_map(Vector2(_east_max, n)), Color(0.23, 0.25, 0.18, alpha), weight)
+		if major and reference_only:
 			var at := _to_map(Vector2(_east_min,n)) + Vector2(7,-6)
-			if not reference_only: at.y = maxf(at.y,chart.position.y+grid_font+3)
 			legend("%03d" % int((n - Game.grid_origin.y) / 10), at, grid_font, INK)
+	if not reference_only:
+		for label: Dictionary in _plot_grid_labels(): legend(str(label.value),label.at,PLOT_GRID_FONT,INK)
 	for index in 5:
 		var contour := PackedVector2Array()
 		var terrain: Dictionary = Game.valley.get("terrain", {})
@@ -669,15 +675,43 @@ func _draw_map_grid() -> void:
 		_chart_stroke(_to_map(Vector2(float(road.from[0]), float(road.from[1]))), _to_map(Vector2(float(road.to[0]), float(road.to[1]))), Color("96794e"), 5)
 
 
+## Thin crowded grid annotations without moving a value away from its grid line.
+func _plot_grid_labels() -> Array[Dictionary]:
+	var labels: Array[Dictionary] = []
+	var chart := _chart_rect()
+	var ascent := mono_font().get_ascent(PLOT_GRID_FONT)
+	var height := mono_font().get_height(PLOT_GRID_FONT)
+	var east_y := chart.end.y-12
+	var previous_end := -INF
+	for e in range(int(ceil(_east_min/500.0))*500,int(_east_max)+1,500):
+		var value := "%03d" % int((e-Game.grid_origin.x)/10)
+		var width := mono_font().get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,PLOT_GRID_FONT).x
+		var at := _to_map(Vector2(e,_north_min))+Vector2(-width*.5,-12)
+		var ink := Rect2(at-Vector2(0,ascent),Vector2(width,height))
+		if ink.position.x < 4 or ink.end.x > design_size.x-4 or ink.position.x < previous_end+14: continue
+		labels.append({"axis":"east","coordinate":float(e),"value":value,"at":at,"ink":ink})
+		previous_end = ink.end.x
+	var previous_bottom := -INF
+	for n in range(int(floor(_north_max/500.0))*500,int(ceil(_north_min/500.0))*500-1,-500):
+		var value := "%03d" % int((n-Game.grid_origin.y)/10)
+		var at := _to_map(Vector2(_east_min,n))+Vector2(7,-6)
+		var width := mono_font().get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,PLOT_GRID_FONT).x
+		var ink := Rect2(at-Vector2(0,ascent),Vector2(width,height))
+		if ink.position.y < 4 or ink.end.y > east_y-ascent-12 or ink.position.y < previous_bottom+14: continue
+		labels.append({"axis":"north","coordinate":float(n),"value":value,"at":at,"ink":ink})
+		previous_bottom = ink.end.y
+	return labels
+
+
 func _draw_landmarks() -> void:
-	var landmark_font := 30 if reference_only else 22
+	var landmark_font := 30 if reference_only else PLOT_LANDMARK_FONT
 	for landmark: Dictionary in Game.landmarks:
 		var point := _to_map(Vector2(float(landmark.x), float(landmark.n)))
 		draw_rect(Rect2(point - Vector2(4, 4), Vector2(8, 8)), INK)
 		legend(str(landmark.name), point + Vector2(9, -7), landmark_font, INK)
 	var tower := _to_map(Vector2.ZERO)
 	draw_circle(tower, 7, RED)
-	legend("TOWER " + str(Game.current_post.get("number", "09")), tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
+	legend("TOWER " + str(Game.current_post.get("number", "09")), tower + Vector2(12, 32 if reference_only else 44), 32 if reference_only else PLOT_LANDMARK_FONT, RED)
 	var north := Vector2(1120, 168) if reference_only else Vector2(_chart_rect().end.x - 44,_chart_rect().position.y + 64)
 	draw_circle(north, 29, Color(PAPER, 0.92))
 	draw_arc(north, 27, 0, TAU, 48, INK, 1.5, true)
@@ -744,10 +778,10 @@ func _draw_marks() -> void:
 		for direction: Vector2 in [Vector2(1, 0), Vector2(0, 1)]:
 			_chart_stroke(at - direction * 10, at + direction * 10, color, 2.5)
 		draw_arc(at, 6, 0, TAU, 24, color, 2, true)
-		_construction_label(Game.grid_of(mark.point), at + Vector2(14, 29), color, 22)
+		_construction_label(Game.grid_of(mark.point), at + Vector2(14, 48), color)
 
 
-func _construction_label(value: String, at: Vector2, color: Color, font_size: int = 24) -> void:
+func _construction_label(value: String, at: Vector2, color: Color, font_size: int = PLOT_LABEL_FONT) -> void:
 	var dimensions := mono_font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var chart := _chart_rect().grow(-5)
 	at.x = clampf(at.x, chart.position.x + 4, chart.end.x - dimensions.x - 4)

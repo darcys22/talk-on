@@ -4,22 +4,23 @@
     "title": "First light",
     "tutorial": true,
     "lesson_title": "Observe and plot",
+    "guidance": "UNTIMED PRACTICE. B OBSERVES; CLICK COMPASS AND RANGE READINGS TO NOTE THEM. PLOT A GRID, THEN SPEAK THE ORDER.",
     "tutorial_followups": [
       {
         "mission": "crossroads",
         "title": "Tripod and preset radios",
-        "guidance": "Try the tripod: R equips, P places and enters the view, R leaves it. Drag the coarse and fine wheels. The built-in compass keeps its aim when you walk away. Preset two VHF radios from the new AIR channels, then switch between the numbered memories.",
+        "guidance": "R CARRIES; P PLACES; R ENTERS THE SIGHT. AIM WITH THE TRIPOD WHEELS. PROGRAM AIR MEMORIES; LOAD A AND B, THEN X SWITCHES TX.",
         "orders": [
           "NEW TARGET: TANKS AT THE CROSSROADS.",
           "OWN TROOPS ARE SOUTH-WEST OF THEM.",
           "TRY THE TRIPOD AND ITS FINE WHEELS.",
-          "PRESET AIR CHANNELS; SELECT RADIO 1-5."
+          "PROGRAM AIR; LOAD MEMORIES TO A/B."
         ]
       },
       {
         "mission": "danger_close",
         "title": "Wind and attack heading",
-        "guidance": "Infantry north-east of the church, friendlies 90 m south. Click the roof-level wind dials to note them. Choose Magpie and use the heading wheels to run along the enemy line, away from friendlies. Check the readback; ABORT if the approach is unsafe.",
+        "guidance": "NOTE ROOF WIND. SPEAK A HEADING AWAY FROM FRIENDLIES. CHECK THE READBACK; SAY ABORT IF THE APPROACH IS UNSAFE.",
         "orders": [
           "INFANTRY NORTH-EAST OF THE CHURCH.",
           "OWN TROOPS 90 M SOUTH. DANGER CLOSE.",

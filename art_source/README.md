@@ -108,25 +108,26 @@ unlabelled support together, preserving every other exported prop.
 
 `map_table.glb` is a rebuilt wall-side drafting table with upright mortised
 legs, crossed stays, a full-width hinge, genuine open quadrant slots and
-independent clamp wheels. The deck is 4.80×2.10m; the plotting sheet is
-4.40×1.85m. Shallower furniture, shortened braces/slots and a lower hinge
-replace the tall centre-room version. Fasteners, edge binding, paper clips,
+independent clamp wheels. The deck is 5.60×2.50m; the plotting sheet is
+5.20×2.25m. Rebuilt base rails, stays, hinge, quadrants and deck bearers support
+the larger sheet. Fasteners, edge binding, paper clips,
 pencil tray and worn oak retain their real construction and dimensions.
 
-The room places the table at post-local `(-4.10, FLOOR_Y, -0.25)` with +90°
+The room places the table at post-local `(-4.10, FLOOR_Y, -0.70)` with +90°
 yaw: the long edge follows the west wall and the operator faces west from
 the central aisle. `Tower.TABLE_FOOTPRINT` conservatively encloses the full
 15–55° travel, including the side mechanisms. Actual imported geometry is
 checked clear of the wall, ceiling and stair aisle at both angle stops. The
-highest deck edge is approximately 2.44m above the floor, leaving about
-0.96m to the ceiling underside.
+highest geometry is 2.7501m above the floor, leaving 0.6499m to the ceiling
+underside. The full tilt sweep retains 17.76cm west-wall clearance and an
+11cm gap to the rotated card printer; the central walking aisle stays clear.
 
-`DeckPivot` is at `(0, 0.68, 0.75)` with default X rotation +38°.
-`HingedDraftingDeck` is its child at `(0, 0.052, -1.05)`.
+`DeckPivot` is at `(0, 0.68, 0.90)` with default X rotation +38°.
+`HingedDraftingDeck` is its child at `(0, 0.052, -1.25)`.
 `MapPaperAnchor` is deck-local `(0, 0.011, 0)`, rotated −90° around X;
-its default model-local position is approximately `(0, 1.3761, -0.0386)`
+its default model-local position is approximately `(0, 1.4992, -0.0462)`
 with rotation −52°. The live paper sits 3mm above the authored sheet.
-The sheet's +Y points to its top, +Z toward the operator. Its 1760×740
+The sheet's +Y points to its top, +Z toward the operator. Its 1872×810
 viewport matches the physical paper aspect, keeping printed circles and
 bearings undistorted. The plotter grid fills over 80% of the paper beside a
 compact left tool strip; context is added within valid grid coordinates
@@ -135,7 +136,7 @@ original 1240×900 layout and native bounds.
 
 Fixed quadrants carry the open slots. Clamp followers and wheels move with
 the deck pivot; `SideClampWheelL` / `SideClampWheelR` sit pivot-local at
-`(±2.50, 0, -1.42)`. Their corresponding `<Name>Hit` markers are a further
+`(±2.90, 0, -1.70)`. Their corresponding `<Name>Hit` markers are a further
 0.12m outward. The wheels turn independently around local X. Paper, ink,
 reference cards and hit targets follow the hinge while the base stays upright.
 
@@ -286,6 +287,11 @@ is its printed face. `ReferenceCardPaper` is a separate mesh with full 0–1
 UVs for the immutable designed print texture. `CardPrintAnchor` is centred
 at `(0, 0, 0.002)`; `CardTextAnchor` sits near the top-left at
 `(-0.058, 0.036, 0.002)`.
+Runtime instances enlarge this finished source in local XY: ×1.4 on the printer
+and clipboard, ×6 on the chart and ×4 on the radio. The printed face, physical
+outline and pointer bounds share these dimensions. The five-memory form gives
+frequency figures their own prominent column rather than squeezing two small
+lines into every preset row.
 
 The radio and printer provide attachment/tray anchors; the card controller
 owns the physical printed card. `ReferenceCardMount` lies on the cabinet's

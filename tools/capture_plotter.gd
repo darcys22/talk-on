@@ -3,6 +3,7 @@ extends Node
 
 var _main: Node
 var _output := "/tmp/talk-on-wall-plotter"
+var _metrics: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -42,17 +43,43 @@ func _capture() -> void:
 			_main.workshop.set_tilt(angle)
 			ReviewPose.at_station(_main,"map")
 			await _save("02_standing_plot_%02d" % int(angle) + suffix)
+			_record_metrics(size,angle)
 			_main._open_tool("handboard")
 			await _save("03_plot_and_handboard_%02d" % int(angle) + suffix)
 			_main._open_tool("handboard")
 			for side: String in ["L","R"]:
-				var local_x := -2.75 if side == "L" else 2.75
+				var local_x := -2.90 if side == "L" else 2.90
 				var marker := _main.tower.map_table_model.find_child("SideClampWheel" + side + "Hit",true,false) as Node3D
 				_main.player.focus_at(_main.tower.map_table_model.to_global(Vector3(local_x,0,2.2)),marker.global_position,Player.FOV_NORMAL)
 				await _save("04_clamp_" + side + "_%02d" % int(angle) + suffix)
+	var report := FileAccess.open(_output.path_join("plotter-review.json"),FileAccess.WRITE)
+	report.store_string(JSON.stringify(_metrics,"  "))
+	_main.queue_free()
+	for frame in 3: await get_tree().process_frame
 	print("PLOTTER CAPTURE PASSED")
 	await Sound.shutdown()
 	get_tree().quit(0)
+
+
+func _record_metrics(size: Vector2i, angle: float) -> void:
+	var surface: WorldSurface = _main.surfaces.map
+	var camera: Camera3D = _main.player.camera
+	var at := MapView.PLOT_AREA.get_center()
+	var baseline := surface.viewport_point_on_screen(camera,at)
+	var cap := surface.viewport_point_on_screen(camera,at-Vector2(0,MapView.PLOT_GRID_FONT))
+	var bounds := AABB()
+	var first := true
+	for mesh: MeshInstance3D in _main.tower.map_table_model.find_children("*","MeshInstance3D",true,false):
+		for surface_index in mesh.mesh.get_surface_count():
+			var vertices: PackedVector3Array = mesh.mesh.surface_get_arrays(surface_index)[Mesh.ARRAY_VERTEX]
+			for vertex: Vector3 in vertices:
+				var world := mesh.to_global(vertex)
+				bounds = AABB(world,Vector3.ZERO) if first else bounds.expand(world)
+				first = false
+	_metrics.append({"size":str(size),"tilt":angle,"paper_metres":str(surface.physical_size),
+		"viewport":str(surface.viewport.size),"normal_fov":camera.fov,
+		"observer_local":str(_main.tower.world_to_post(_main.player.global_position)),
+		"grid_font_screen_px":baseline.distance_to(cap),"table_bounds":str(bounds)})
 
 
 func _plot_line(map: MapView,a: Vector2,b: Vector2) -> void:

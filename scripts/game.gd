@@ -10,6 +10,7 @@ signal radio_traffic(message: Dictionary)
 signal mission_started(assignment: Dictionary)
 signal post_changed(post_id: String)
 signal objectives_changed
+signal orders_changed
 signal mission_ended(result: Dictionary)
 signal session_stopped
 signal notepad_changed
@@ -227,13 +228,12 @@ func _begin_mission() -> void:
 		float(mission.get("tuning_tolerance", 0.0125)))
 	_end_timer = -1.0
 	_end_reason = ""
+	mission["orders_notice"] = ""
+	if is_tutorial(): mission["guidance"] = str(mission.tutorial_lessons[0].guidance)
 	running = true
 	paused = false
 	mission_started.emit(assignment.duplicate(true))
 	notepad_changed.emit()
-	say("TELEPRINTER", "New orders printing. Read them at the teleprinter.")
-	if is_tutorial():
-		say("INSTRUCTOR", "Training is untimed. Take as long as you need. Observe the trucks with B, then click your compass and range readings to keep notes.")
 
 
 func tick(delta: float) -> void:
@@ -251,11 +251,12 @@ func tick(delta: float) -> void:
 		if is_tutorial() and tutorial_stage < tutorial_lesson_count() - 1:
 			if _lesson_delay < 0.0:
 				_lesson_delay = 8.0
-				say("INSTRUCTOR", "Target destroyed. Good work. Stay at your equipment; the next training target is being prepared.")
+				_set_orders_notice("TARGETS DESTROYED. NEXT LESSON PREPARING.")
 			else:
 				_lesson_delay -= delta
 				if _lesson_delay <= 0.0: _advance_tutorial()
 		else:
+			if is_tutorial(): _set_orders_notice("ALL THREE LESSONS COMPLETE. REPORT FOLLOWS.")
 			_schedule_end("Training complete" if is_tutorial() else "All targets destroyed", END_DELAY)
 	elif not is_tutorial() and time_left <= 0.0:
 		_schedule_end("Out of time", 1.0)
@@ -271,15 +272,18 @@ func tutorial_lesson_count() -> int:
 	return (mission.get("tutorial_lessons", []) as Array).size() if is_tutorial() else 0
 
 
+func _set_orders_notice(text: String) -> void:
+	mission["orders_notice"] = text
+	orders_changed.emit()
+
+
 func _advance_tutorial() -> void:
 	var lessons: Array = mission.tutorial_lessons
 	var lesson: Dictionary = lessons[tutorial_stage + 1]
 	tutorial_stage += 1
 	_lesson_delay = -1.0
-	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind"]:
+	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind", "orders", "lesson_title", "guidance"]:
 		mission[key] = lesson[key].duplicate(true) if lesson[key] is Array or lesson[key] is Dictionary else lesson[key]
-	mission.orders = lesson.orders
-	mission["lesson_title"] = lesson.lesson_title
 	wind_from = float(mission.wind.from)
 	wind_speed = float(mission.wind.speed)
 	flights_left = (mission.flights as Array).duplicate()
@@ -288,9 +292,8 @@ func _advance_tutorial() -> void:
 	last_impacts.clear()
 	radio.configure_contacts(mission.air_nets, float(mission.ground_frequency), float(mission.get("tuning_tolerance", 0.0125)))
 	_invalidate_printed_card()
+	_set_orders_notice("NEW TARGETS / AIR NETS UPDATED.")
 	objectives_changed.emit()
-	say("TELEPRINTER", "Training lesson %d of %d: %s. New targets and AIR channels are on the wall orders." % [tutorial_stage + 1, tutorial_lesson_count(), lesson.lesson_title])
-	say("INSTRUCTOR", str(lesson.guidance))
 
 
 func targets_alive() -> int:

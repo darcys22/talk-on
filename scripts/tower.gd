@@ -11,9 +11,9 @@ const ROOF_OPENING := Rect2(-0.10, -3.95, 2.25, 1.55)
 const ROOF_BOUNDS := Rect2(-5.80, -4.30, 11.60, 8.60)
 const ROOF_UNDERSIDE_Y := FLOOR_Y + 3.40
 const MAX_WALK_STEP := 0.25
-const TABLE_POSITION := Vector3(-4.10, FLOOR_Y, -0.25)
-const TABLE_FOOTPRINT := Rect2(-5.42, -2.89, 2.17, 5.28)
-const MAP_PAPER_SIZE := Vector2(4.40, 1.85)
+const TABLE_POSITION := Vector3(-4.10, FLOOR_Y, -0.70)
+const TABLE_FOOTPRINT := Rect2(-5.68, -3.76, 2.70, 6.12)
+const MAP_PAPER_SIZE := Vector2(5.20, 2.25)
 const CARD_PRINTER_POSITION := Vector3(-4.65, FLOOR_Y, 3.00)
 const CARD_PRINTER_FOOTPRINT := Rect2(-5.02, 2.42, 1.10, 1.16)
 
@@ -71,7 +71,6 @@ var _clock_minute_hand: Node3D
 var _clock_second_hand: Node3D
 var _air_labels: Array[Label3D] = []
 var _air_header: Label3D
-var _air_hint: Label3D
 var _wind_needle: Node3D
 var _speed_needle: Node3D
 var _windsock: Node3D
@@ -92,6 +91,7 @@ func _ready() -> void:
 	Game.log_line.connect(func(_who: String, _text: String) -> void: _update_radio_log())
 	Game.mission_started.connect(func(_assignment: Dictionary) -> void: _update_paper())
 	Game.objectives_changed.connect(_update_paper)
+	Game.orders_changed.connect(_update_paper)
 	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6), Vector3(.40, 2.005, 2.27)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at + Vector3.UP * FLOOR_Y
@@ -174,11 +174,7 @@ func _build_stations() -> void:
 	_air_header = _paper(_orders_anchor, 40, 0.00084, 1120)
 	_left_ink(_air_header)
 	_air_header.position.y = -0.57
-	_air_header.text = "AIR NETS / AVAILABLE FLIGHTS"
-	_air_hint = _paper(_orders_anchor, 36, 0.00084, 1120)
-	_left_ink(_air_hint)
-	_air_hint.position.y = -0.92
-	_air_hint.text = "CLICK A PRINTED FREQUENCY TO RECORD IT"
+	_air_header.text = "AIR NETS / CLICK FREQUENCY TO NOTE"
 	for index in 4:
 		var air_label := _paper(_orders_anchor, 52, 0.00084, 1120)
 		air_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -253,7 +249,7 @@ func _process(delta: float) -> void:
 
 func _update_paper() -> void:
 	var mission: Dictionary = Game.mission
-	var lines: PackedStringArray = [_post_callsign() + " / INCOMING ORDERS", "--------------------------"]
+	var lines: PackedStringArray = [_post_callsign() + " / INCOMING ORDERS"]
 	if mission.is_empty():
 		lines.append("AWAITING FIELD ORDERS")
 	else:
@@ -263,10 +259,19 @@ func _update_paper() -> void:
 		else:
 			lines.append(str(mission.get("title", "")).to_upper())
 			lines.append("")
-		for order: String in mission.get("orders", []):
-			lines.append_array(_wrap_ink(order, 35))
+		# Once a teaching target is gone, its old tactical brief gives way to
+		# the handoff notice. New lessons replace this paper, never the radio ink.
+		if not Game.is_tutorial() or Game.targets_alive() > 0:
+			for order: String in mission.get("orders", []):
+				lines.append_array(_wrap_ink(order, 35))
+		var guidance := str(mission.get("guidance", ""))
+		if guidance != "": lines.append_array(_wrap_ink(guidance, 35))
+		var notice := str(mission.get("orders_notice", ""))
+		if notice != "": lines.append_array(_wrap_ink(notice, 35))
 
 	_orders_label.text = "\n".join(lines)
+	var ink_height := lines.size() * _orders_label.font.get_height(_orders_label.font_size) * _orders_label.pixel_size
+	_air_header.position.y = -maxf(0.57, ink_height + 0.035)
 	_update_air_lines(mission)
 	_update_radio_log()
 
@@ -353,7 +358,6 @@ func _update_air_lines(mission: Dictionary) -> void:
 	for label in _air_labels:
 		label.hide()
 	_air_header.visible = not mission.is_empty()
-	_air_hint.visible = not mission.is_empty()
 	if mission.is_empty():
 		return
 	var air_nets: Array = mission.get("air_nets", [])
@@ -370,7 +374,7 @@ func _update_air_lines(mission: Dictionary) -> void:
 		label.text = "%s / %s / %.3f %s [%d]" % [callsign, set_id, frequency, radio_mode, Game.flights_left.count(flight)]
 		var text_size := label.font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size) * label.pixel_size
 		var height := label.font.get_height(label.font_size) * label.pixel_size
-		label.position = Vector3(_orders_label.position.x + text_size.x * 0.5, -0.67 - index * 0.075, 0.002)
+		label.position = Vector3(_orders_label.position.x + text_size.x * 0.5, _air_header.position.y - 0.075 - index * 0.075, 0.002)
 		label.show()
 		var rectangle := Rect2(Vector2(-text_size.x * 0.5, -height * 0.5), Vector2(text_size.x, height)).grow(0.006)
 		_add_station("frequency_note", label.global_position, 0.48, "Write %s AIR frequency" % callsign,

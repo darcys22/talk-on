@@ -12,6 +12,7 @@ var _muted := false
 var _only: PackedStringArray = []
 var _sun_shadows := true
 var _normal_maps := true
+var _cards_only := false
 
 
 func _ready() -> void:
@@ -29,6 +30,8 @@ func _capture() -> void:
 			_sun_shadows = false
 		elif argument == "--normal-maps=off":
 			_normal_maps = false
+		elif argument == "--cards-only":
+			_cards_only = true
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		push_error("Cannot create mechanical-review directory: " + _output)
 		await _finish(1)
@@ -36,6 +39,7 @@ func _capture() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	_main.voice_persistent = false
 	get_tree().root.add_child(_main)
+	_main.set_process_unhandled_input(false)
 	await get_tree().process_frame
 	for light: DirectionalLight3D in _main.find_children("*", "DirectionalLight3D", true, false):
 		light.shadow_enabled = _sun_shadows
@@ -53,6 +57,9 @@ func _capture() -> void:
 		TestSession.start(0, _main)
 		Sound.set_muted(true, false)
 		_main.valley.set_process(false)
+		if _cards_only:
+			await _review_cards()
+			continue
 		await _save("01_room_equipment")
 		_main.player.focus_at(Vector3(-4.3, Tower.FLOOR_Y, -3.2), Vector3(0, Tower.FLOOR_Y + 1.8, 2.8), 90)
 		await _save("01b_widened_room_interior")
@@ -244,6 +251,70 @@ func _prepare_map() -> void:
 	Game.attach_data_card("map")
 
 
+func _review_cards() -> void:
+	_prepare_map()
+	ReviewPose.at_station(_main, "map")
+	await _save("card_01_map_field")
+	Game.print_reference_card()
+	var field_serial := Game.active_card_serial
+	ReviewPose.at_station(_main, "printer")
+	await _save("card_02_printer_output")
+	Game.take_data_card(field_serial)
+	Game.attach_data_card("handboard", Vector2(0.5, 0.76), field_serial)
+	_main._open_tool("handboard")
+	await _save("card_03_clipboard_field")
+	for index in Radio.RADIO_IDS.size():
+		var id: String = Radio.RADIO_IDS[index]
+		if index < Game.radio.air_nets.size():
+			var net: Dictionary = Game.radio.air_nets[index]
+			Game.radio.set_type(str(net.set_id), id)
+			Game.radio.set_mode(str(net.mode), id)
+			Game.radio.set_frequency(float(net.frequency), id)
+		Game.note_radio_memory(id)
+	Game.reference_card_kind = "radio"
+	Game.print_reference_card()
+	var presets_serial := Game.active_card_serial
+	Game.take_data_card(presets_serial)
+	Game.attach_data_card("handboard", Vector2(0.5, 0.24), presets_serial)
+	await _save("card_04_clipboard_five_memories")
+	Game.take_data_card(field_serial)
+	Game.attach_data_card("radio", Vector2(0.23, 0.215), field_serial)
+	Game.take_data_card(presets_serial)
+	Game.attach_data_card("radio", Vector2(0.74, 0.215), presets_serial)
+	ReviewPose.at_station(_main, "transmit")
+	_main.player.focus_fov = Player.FOV_NORMAL
+	_main.player.camera.fov = Player.FOV_NORMAL
+	await _save("card_05_radio_field_and_memories")
+	Game.take_data_card(presets_serial)
+	Game.attach_data_card("map", Vector2(0.60, 0.55), presets_serial)
+	ReviewPose.at_station(_main, "map")
+	await _save("card_06_map_five_memories")
+	_main._open_tool("handboard")
+	await _save("card_07_map_and_clipboard")
+	var source: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position(presets_serial))
+	var paper: WorldSurface = _main.surfaces.handboard
+	var target: Vector2 = paper.viewport_point_on_screen(_main.player.camera, Vector2(paper.viewport.size) * Vector2(0.5, 0.70))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = source
+	press.global_position = source
+	press.pressed = true
+	_main._route_pointer(press)
+	var motion := InputEventMouseMotion.new()
+	motion.position = target
+	motion.global_position = target
+	motion.relative = target - source
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	_main._route_pointer(motion)
+	await _save("card_08_drag_above_clipboard")
+	var release := press.duplicate() as InputEventMouseButton
+	release.position = target
+	release.global_position = target
+	release.pressed = false
+	_main._route_pointer(release)
+	await _save("card_09_five_memories_after_drop")
+
+
 func _review_strike_effects() -> void:
 	# A real target destruction creates the exact airborne/ground effects seen
 	# in play. Advance their actual tweens to inspect the finished aftermath.
@@ -385,6 +456,7 @@ func _save(name: String) -> void:
 	for frame in 24:
 		Game.paused = true
 		_main.player.active = false
+		if _cards_only: _main.ranging.stow()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

@@ -3,7 +3,7 @@ extends Node3D
 ## Individually authored reference cards, dragged onto real working surfaces.
 
 const CARD_SIZE := Vector2(0.13, 0.09)
-const RADIO_CARD_SCALE := 2.0
+const MOUNT_SCALES := {"printer": 1.4, "handboard": 1.4, "map": 6.0, "radio": 4.0}
 const RADIO_RECT := Rect2(-1.23, 0.18, 2.46, 2.14)
 const FACE_GAP := 0.003
 
@@ -46,24 +46,25 @@ class PrintedFace extends Control:
 		draw_line(Vector2(64, 116), Vector2(960, 116), ink, 3)
 		var memories: Array = snapshot.get("memories", [])
 		var row_height := 512.0 / maxi(memories.size(), 1)
-		var number_size := int(clampf(row_height * 0.39, 48, 130))
-		var callsign_size := int(clampf(row_height * 0.32, 42, 104))
-		var frequency_size := int(clampf(row_height * 0.55, 60, 180))
-		var type_size := int(clampf(row_height * 0.21, 32, 64))
+		var number_size := int(clampf(row_height * 0.70, 68, 104))
+		var callsign_size := int(clampf(row_height * 0.55, 52, 88))
+		var frequency_size := int(clampf(row_height * 0.98, 88, 152))
+		var type_size := int(clampf(row_height * 0.36, 36, 52))
 		for index in memories.size():
 			var memory: Dictionary = memories[index]
 			var top := 134.0 + index * row_height
-			var identity_baseline := top + row_height * 0.40
-			var frequency_baseline := top + row_height * 0.86
-			_write(str(memory.radio_id), Vector2(64, identity_baseline), number_size, red)
+			var baseline := top + row_height * 0.78
+			_write(str(memory.radio_id), Vector2(64, baseline), number_size, red)
+			_write_fitted("%.3f" % float(memory.frequency), Vector2(172, baseline), frequency_size, 440, ink)
 			var callsign := str(memory.get("callsign", ""))
 			var identity := callsign.to_upper() if callsign != "" else "SAVED CHANNEL"
-			var text_width := FONT.get_string_size(identity, HORIZONTAL_ALIGNMENT_LEFT, -1, callsign_size).x
-			var fitted_size := mini(callsign_size, int(floor(callsign_size * 720.0 / maxf(text_width, 1.0))))
-			_write(identity, Vector2(240, identity_baseline), fitted_size, ink)
-			_write("%.3f" % float(memory.frequency), Vector2(64, frequency_baseline), frequency_size, ink)
-			_write("%s %s" % [str(memory.type), str(memory.mode)], Vector2(740, frequency_baseline), type_size, ink)
+			_write_fitted(identity, Vector2(650, top + row_height * 0.47), callsign_size, 310, ink)
+			_write_fitted("%s / %s" % [str(memory.type), str(memory.mode)], Vector2(650, top + row_height * 0.86), type_size, 310, ink)
 			draw_line(Vector2(64, top + row_height - 1), Vector2(960, top + row_height - 1), Color(ink, 0.3), 1)
+
+	func _write_fitted(value: String, at: Vector2, pixels: int, width: float, color: Color) -> void:
+		var text_width := FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		_write(value, at, mini(pixels, int(floor(pixels * width / maxf(text_width, 1.0)))), color)
 
 	func _write(value: String, at: Vector2, pixels: int, color: Color) -> void:
 		draw_string(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
@@ -84,6 +85,15 @@ var _grab := Vector2.ZERO
 var _pointer := Vector2.ZERO
 var _radio_plane_z := 1.004
 var _radio_meshes: Array[Node] = []
+var _clamping_offsets := false
+
+
+static func mount_scale(mount: String) -> float:
+	return float(MOUNT_SCALES.get(mount, MOUNT_SCALES.handboard))
+
+
+static func mounted_size(mount: String) -> Vector2:
+	return CARD_SIZE * mount_scale(mount)
 
 
 func bind(owner_main: Node, owner_tower: Node3D, world_surfaces: Dictionary) -> void:
@@ -127,6 +137,14 @@ func _make_card(serial: int) -> void:
 
 
 func _state_changed() -> void:
+	if _clamping_offsets: return
+	_clamping_offsets = true
+	for serial: int in Game.data_card_serials():
+		var mount := str(Game.get_data_card(serial).mount)
+		if mount not in ["map", "handboard", "radio"]: continue
+		var physical_size: Vector2 = RADIO_RECT.size if mount == "radio" else (_surfaces[mount] as WorldSurface).physical_size
+		Game.set_card_offset(mount, _clamp_uv(Game.card_offset(mount, serial), physical_size, mount), serial)
+	_clamping_offsets = false
 	if _dragging:
 		var physical := Game.get_data_card(_drag_serial)
 		if physical.is_empty() or str(physical.mount) != "": _dragging = false
@@ -163,9 +181,9 @@ func _update_card_pose(serial: int, model: Node3D, rank: int) -> void:
 	var physical := Game.get_data_card(serial)
 	var camera: Camera3D = _main.player.camera
 	if _dragging and serial == _drag_serial:
-		var card_scale := _mount_scale(_source_mount)
+		var card_scale := mount_scale("handboard")
 		var direction := camera.project_ray_normal(_pointer)
-		var distance := 0.42 / maxf(direction.dot(-camera.global_basis.z), 0.2)
+		var distance := 0.30 / maxf(direction.dot(-camera.global_basis.z), 0.2)
 		var position := camera.project_ray_origin(_pointer) + direction * distance
 		position -= (camera.global_basis.x * _grab.x + camera.global_basis.y * _grab.y) * card_scale
 		var basis := camera.global_basis.orthonormalized() * Basis.from_scale(Vector3(card_scale, card_scale, 1))
@@ -173,27 +191,29 @@ func _update_card_pose(serial: int, model: Node3D, rank: int) -> void:
 		_set_layers(model, 2)
 		return
 	var lift := FACE_GAP + rank * 0.0015
+	var card_scale := mount_scale(str(physical.mount))
+	var scale_basis := Basis.from_scale(Vector3(card_scale, card_scale, 1))
 	match str(physical.mount):
 		"map", "handboard":
 			var surface: WorldSurface = _surfaces[str(physical.mount)]
 			var uv := Game.card_offset("", serial)
 			var at := Vector3((uv.x - 0.5) * surface.physical_size.x, (0.5 - uv.y) * surface.physical_size.y, lift)
-			model.global_transform = Transform3D(surface.global_basis.orthonormalized(), surface.to_global(at))
+			model.global_transform = Transform3D(surface.global_basis.orthonormalized() * scale_basis, surface.to_global(at))
 			_set_layers(model, 2 if str(physical.mount) == "handboard" else 4)
 		"radio":
 			var radio: Node3D = _tower.radio_model
 			var uv := Game.card_offset("radio", serial)
 			var xy := Vector2(RADIO_RECT.position.x + uv.x * RADIO_RECT.size.x, RADIO_RECT.end.y - uv.y * RADIO_RECT.size.y)
-			var basis := radio.global_basis.orthonormalized() * Basis.from_scale(Vector3(RADIO_CARD_SCALE, RADIO_CARD_SCALE, 1))
+			var basis := radio.global_basis.orthonormalized() * scale_basis
 			model.global_transform = Transform3D(basis, radio.to_global(Vector3(xy.x, xy.y, _radio_face_depth(xy) + rank * 0.0015)))
 			_set_layers(model, 4)
 		"printer":
 			var tray: Node3D = _tower.card_output_anchor
-			var basis := tray.global_basis.orthonormalized() * Basis.from_euler(Vector3(-PI * 0.5, 0, 0))
+			var basis := tray.global_basis.orthonormalized() * Basis.from_euler(Vector3(-PI * 0.5, 0, 0)) * scale_basis
 			model.global_transform = Transform3D(basis, tray.to_global(Vector3(rank * 0.002, 0.006 + rank * 0.002, rank * 0.0015)))
 			_set_layers(model, 4)
 		_:
-			model.global_transform = Transform3D(camera.global_basis.orthonormalized(), camera.to_global(Vector3(-0.20 + rank * 0.015, -0.05, -0.45 - rank * 0.002)))
+			model.global_transform = Transform3D(camera.global_basis.orthonormalized() * scale_basis, camera.to_global(Vector3(-0.20 + rank * 0.015, -0.05, -0.45 - rank * 0.002)))
 			_set_layers(model, 2)
 
 
@@ -287,8 +307,8 @@ func _drop_target(camera: Camera3D, pointer: Vector2) -> Dictionary:
 		if hit.is_empty() or obstruction + 0.01 < float(hit.distance):
 			continue
 		var uv: Vector2 = hit.position / Vector2(surface.viewport.size)
-		uv -= Vector2(_grab.x, -_grab.y) / surface.physical_size
-		uv = _clamp_uv(uv, surface.physical_size)
+		uv -= Vector2(_grab.x, -_grab.y) * mount_scale(mount) / surface.physical_size
+		uv = _clamp_uv(uv, surface.physical_size, mount)
 		if closest.is_empty() or float(hit.distance) < float(closest.distance):
 			closest = {"mount": mount, "uv": uv, "distance": hit.distance}
 	var radio: Node3D = _tower.radio_model
@@ -301,24 +321,20 @@ func _drop_target(camera: Camera3D, pointer: Vector2) -> Dictionary:
 		if depth > 0 and RADIO_RECT.has_point(Vector2(at.x, at.y)):
 			var distance := camera.global_position.distance_to(radio.to_global(at))
 			var uv := Vector2((at.x - RADIO_RECT.position.x) / RADIO_RECT.size.x, (RADIO_RECT.end.y - at.y) / RADIO_RECT.size.y)
-			uv -= Vector2(_grab.x, -_grab.y) * RADIO_CARD_SCALE / RADIO_RECT.size
+			uv -= Vector2(_grab.x, -_grab.y) * mount_scale("radio") / RADIO_RECT.size
 			if obstruction + 0.01 >= distance and (closest.is_empty() or distance < float(closest.distance)):
-				closest = {"mount": "radio", "uv": _clamp_uv(uv, RADIO_RECT.size, RADIO_CARD_SCALE), "distance": distance}
+				closest = {"mount": "radio", "uv": _clamp_uv(uv, RADIO_RECT.size, "radio"), "distance": distance}
 	return closest
 
 
-func _mount_scale(mount: String) -> float:
-	return RADIO_CARD_SCALE if mount == "radio" else 1.0
-
-
-func _clamp_uv(uv: Vector2, physical_size: Vector2, card_scale: float = 1.0) -> Vector2:
-	var half := CARD_SIZE * card_scale / physical_size * 0.5
+func _clamp_uv(uv: Vector2, physical_size: Vector2, mount: String) -> Vector2:
+	var half := mounted_size(mount) / physical_size * 0.5
 	return uv.clamp(half, Vector2.ONE - half)
 
 
 func _radio_face_depth(at: Vector2) -> float:
 	var z := _radio_plane_z + FACE_GAP
-	var size := CARD_SIZE * RADIO_CARD_SCALE
+	var size := mounted_size("radio")
 	var area := Rect2(at - size * 0.5, size)
 	for node in _radio_meshes:
 		var mesh := node as MeshInstance3D

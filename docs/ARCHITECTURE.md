@@ -48,6 +48,10 @@ fixed scenery while preserving moving equipment and identified units/effects.
 5. `Game.tick` advances the scenario and every radio conversation. Tutorial lesson
    handoffs replace units/orders/contacts while retaining the operator, tuning,
    notes, cards and plotting marks.
+   Current teaching lives in `mission.guidance`; `mission.orders_notice` holds
+   one replaceable preparation, new-lesson or completion notice. `orders_changed`
+   refreshes the incoming paper and its finite typewriter cue without rebuilding
+   Valley units or writing to the radio log. Tactical `mission.orders` stay intact.
 6. `leave_assignment` stops a session without reporting success. Completion uses
    the same `session_stopped` event to clear calls, planes and transient sound,
    then files progress and emits `mission_ended(result)` for the debrief only.
@@ -133,8 +137,9 @@ by a model. Grid syntax/state/contact checks belong to Radio, not a prompt.
 
 `Radio.traffic` carries identified operator/pilot messages including net, flight,
 call/pass, recipients and priority. Game bridges this once to printed ink and
-`radio_traffic`; Voice consumes only pilot traffic. System/instructor notices use
-ordinary `say` and are not automatically spoken. Unmonitored pilot traffic does
+`radio_traffic`; Voice consumes only pilot traffic. Instructor teaching and lesson
+handoffs use incoming orders and never enter this conversation stream. Radio and
+strike notices use ordinary `say` and are not automatically spoken. Unmonitored pilot traffic does
 not magically appear on the printer. Both receivers independently filter the net;
 same-net monitoring deduplicates playback. Retuning/power loss cancels affected
 playback, and message validity rejects stale queued approach speech.
@@ -213,8 +218,8 @@ production has no test mode or hidden command facade.
 
 ## Paper and interaction
 
-The wall-side drafting deck has a 4.4 × 1.85 m paper surface and a matching
-1760 × 740 plotting viewport. MapView fills the sheet with a grid at one east/north
+The wall-side drafting deck has a 5.2 × 2.25 m paper surface and a matching
+1872 × 810 plotting viewport. MapView fills the sheet with a grid at one east/north
 scale, padding the displayed bounds while retaining the full sector and valid
 radio grids. Tools occupy a narrow left strip; titles, instructions and snapshot
 readouts stay off the plotting paper. The held reference map keeps its original
@@ -233,9 +238,14 @@ rows also carry source/continuation IDs, and their click regions use the visible
 glyph bounds. Notes and free writing share one full-height scroll container.
 Reference cards have independent serials, immutable snapshots, mounts, offsets
 and stacking order; the active-card getters are selection views of this registry.
-There is one card implementation, not a replacement card on every print. Radio
-mounts scale the authored card by two in local X/Y; its hit, clamping and collision
-bounds use that same size. Other mounts retain the original 13 × 9 cm size.
+There is one card implementation, not a replacement card on every print.
+`CardDrag.mount_scale` and `mounted_size` own the authored 13×9 cm card's physical
+print dimensions: ×1.4 on printer/clipboard, ×6 on map, ×4 on radio. Both paper
+guards consume that same size. Hits, drag grab offsets, clipping clearance and
+edge clamps follow the visible mesh; restored/default placements are clamped too.
+While held, the card uses clipboard size in front of all four paper corners;
+its source-local grab point stays under the pointer. Destination sizing applies
+on release without rewriting the printed snapshot.
 
 `Main` routes visible pointer input by distance and foreground occlusion. Native
 paper controls receive events through `WorldSurface`; authored mechanisms receive

@@ -82,7 +82,12 @@ func _check_authored_stairs() -> void:
 			workshop.set_tilt(tilt)
 			var tilted_bounds := _face_bounds(_asset_faces(table))
 			_check(bounds.position.x - tilted_bounds.end.x >= 2.5, "the central aisle stays clear at the %.0f-degree tilt stop" % tilt)
-			_check(tilted_bounds.position.x > -5.5 and tilted_bounds.end.y < Tower.FLOOR_Y + 2.55, "the actual tilted deck clears the west wall and leaves ceiling headroom at %.0f degrees" % tilt)
+			# Check the actual room envelope, rather than the former smaller
+			# deck's outline. Keep explicit margins throughout the hinge travel.
+			var wall_gap := tilted_bounds.position.x - Tower.ROOF_BOUNDS.position.x
+			var ceiling_gap := Tower.ROOF_UNDERSIDE_Y - tilted_bounds.end.y
+			_check(wall_gap >= .15, "the tilted deck keeps 15cm west-wall clearance at %.0f degrees (%.1fcm)" % [tilt, wall_gap*100])
+			_check(ceiling_gap >= .60, "the tilted deck keeps 60cm ceiling clearance at %.0f degrees (%.1fcm)" % [tilt, ceiling_gap*100])
 		workshop.set_tilt(default_tilt)
 	var base := room.find_child("StairBaseAnchor", true, false) as Node3D
 	if base != null:

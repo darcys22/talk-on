@@ -19,6 +19,8 @@ notes or equipment between lessons. Finish it to open the other posts and
 procedural assignments. The **OPERATOR'S GUIDE** on the atlas gives a short
 workflow. Follow the typewriter for next steps and use the manual for radio
 phrases; the drill sheet above the radio covers that machine's operating order.
+Lesson teaching, new targets and handoff notices print on **INCOMING ORDERS**.
+The radio log records your transmissions, pilot replies and radio/strike progress.
 
 The atlas has three posts, each with three assignments:
 
@@ -150,12 +152,15 @@ a broad optical aperture, etched circular reticle and a magnification indicator.
 
 [Matching exterior readout bank](docs/images/rangefinder-exterior.png)
 
-The lower 4.8 × 2.1-metre drafting deck sits along the front-left wall and holds
-a wide 4.4 × 1.85-metre map sheet. Drag either side clamp
+The lower 5.6 × 2.5-metre drafting deck sits along the front-left wall and holds
+a wide 5.2 × 2.25-metre map sheet. Drag either side clamp
 up/down to tilt it from 15° to 55°; the paper, marks and attached cards follow.
-The grid fills the plotting paper, with compact tool choices down the left edge.
+The grid fills the plotting paper, with larger grid figures, landmarks and
+measurements and compact tool choices down the left edge.
 Drag reference cards anywhere on it. Right-click erases a plotted construction.
 The held map cannot plot.
+
+![Larger plotting board and mounted references](docs/images/plotting-board.png)
 
 Readings, clock snapshots and clicked radio-log rows flow through the full
 handboard page, alongside free writing. Scroll for more space. Right-click an
@@ -167,9 +172,12 @@ physical **FIELD / RADIOS** selector. FIELD prints recorded bearing/range/grid;
 RADIOS prints the saved presets you noted by clicking R1–R5. Multiple small cards
 coexist. Drag each freely around the handboard, chart or radio face; right-click
 only that card to discard it. Printed snapshots never change when notes or tuning
-change, and never fill or gate the spoken target order. Cards mounted on the radio
-are twice as wide and tall for reading; the same card stays small on the
-handboard, chart and printer.
+change, and never fill or gate the spoken target order. Cards are 18.2 × 12.6 cm
+on the printer and clipboard, 78 × 54 cm on the chart and 52 × 36 cm on the radio.
+The larger mounted print and prominent frequency columns keep the important
+figures readable from the normal working view.
+
+![Printed cards carried on the clipboard](docs/images/reference-cards.png)
 
 The roof wind bank has direction/velocity dials and a stitched windsock above it.
 The sock points downwind and droops in calm air. Click the dials to record them.

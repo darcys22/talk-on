@@ -12,7 +12,7 @@ static func at_station(main: Node, id: String) -> void:
 		"map":
 			var table: Node3D = main.tower.map_table_model
 			var paper: WorldSurface = main.surfaces.map
-			main.player.focus_at(table.to_global(Vector3(0,0,3.0)),paper.global_position + paper.global_basis.x*.45,Player.FOV_NORMAL)
+			main.player.focus_at(table.to_global(Vector3(0,0,3.0)),paper.global_position,Player.FOV_NORMAL)
 		"transmit":
 			main.player.focus_at(Vector3(3.40, Tower.FLOOR_Y, -0.10), Vector3(3.40, Tower.FLOOR_Y + 1.40, 1.65), 66.0)
 		"tuning":

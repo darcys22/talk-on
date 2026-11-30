@@ -144,7 +144,7 @@ to a distant deployed instrument.
 
 ## Plotting, notebook and references
 
-The lower drafting deck is 4.8×2.1 metres with a 4.4×1.85-metre plotting sheet,
+The lower drafting deck is 5.6×2.5 metres with a 5.2×2.25-metre plotting sheet,
 set back along the front-left wall to open the central walking aisle.
 The grid fills the wide paper, retaining equal east/north scale and the full
 sector. Tool choices sit in a narrow left strip, with no title, instruction
@@ -194,10 +194,12 @@ chooses between two kinds of reference:
 - **RADIOS:** the preset/callsign/type/mode/frequency records the player explicitly
   noted by clicking an R-number. It can print without a completed target plot.
 
-Cards are authored 13×9 cm objects with readable condensed typography. Up to 16
-can coexist, each retaining an immutable snapshot and independent placement. A
-radio-mounted card doubles in width and height; its actual click, clamping and
-collision bounds grow with the visible card. Other mounts retain the original size.
+Cards use an authored 13×9 cm source with readable condensed typography. Up to 16
+can coexist, each retaining an immutable snapshot and independent placement.
+Printer/clipboard instances are 18.2×12.6 cm; chart references are 78×54 cm;
+radio references are 52×36 cm. Actual click, clamping, guard and collision bounds
+follow each visible size. Preset cards prioritise large memory/frequency columns,
+with callsign and type/mode alongside. The clipboard still holds the entire card.
 Drag a card freely around the clipboard, chart or radio front. Right-click that
 card to discard it; a right-drag still looks around. Printing another card does
 not replace the previous one. Notes changing do not update old printed ink.
@@ -252,7 +254,8 @@ recording. Switching after release cannot redirect an asynchronous result.
 Focus loss, pause, device loss and leaving reach during capture cancel reliably.
 The microphone is never locally monitored into the speakers.
 
-Routine guidance and lesson progress appear on the incoming orders and radio log.
+Instructor guidance and lesson progress appear on incoming orders. The radio
+log retains operator/pilot conversation, radio notices and actual strike progress.
 The wall log records the operator's final recognized words and pilot replies,
 including refusals and voice-service errors. Radio text never appears as a HUD
 subtitle or red popup. Brief screen notices remain for non-radio equipment errors.
@@ -400,6 +403,9 @@ a safe approach, narrow effects and the value of checking/aborting a run.
 There is no tutorial mission deadline or exposure punishment. New teaching orders
 appear after a destroyed target group and outstanding calls resolve. The observer,
 equipment settings, notebook, physical references and plot remain in place.
+Incoming orders replace the current tactical brief, teaching and handoff notice
+for each lesson. Preparing the next target and finishing the tutorial update this
+paper without adding instructor or teleprinter lines to the conversation log.
 Hints follow the current work and tuned conversation, including unresolved
 other-flight calls. Training never fills the radio's target order automatically.
 

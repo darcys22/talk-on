@@ -72,6 +72,7 @@ func _ready() -> void:
 	Game.impacts.connect(_on_impacts)
 	Game.log_line.connect(_on_log_line)
 	Game.mission_started.connect(_on_mission_started)
+	Game.orders_changed.connect(_on_orders_changed)
 	Game.session_stopped.connect(_stop_transients)
 
 
@@ -339,11 +340,9 @@ func _on_impacts(points: Array, _radius: float) -> void:
 func _on_log_line(who: String, _message: String) -> void:
 	if not session_started:
 		return
-	if who == "TELEPRINTER":
-		_play_one_shot(players.teleprinter)
-	elif who == "YOU" or who in ["ANVIL", "MAGPIE", "HORNET", "DROVER"]:
+	if who == "YOU" or who in ["ANVIL", "MAGPIE", "HORNET", "DROVER"]:
 		_play_one_shot(players.squelch)
-	if who not in ["TELEPRINTER", "NOTEPAD", "STRIKE CARD"] and Time.get_ticks_msec() - _last_printer_ms > 240:
+	if who not in ["NOTEPAD", "STRIKE CARD"] and Time.get_ticks_msec() - _last_printer_ms > 240:
 		_last_printer_ms = Time.get_ticks_msec()
 		_play_one_shot(players.printer)
 
@@ -352,6 +351,11 @@ func _on_mission_started(_assignment: Dictionary) -> void:
 	_stop_transients()
 	_speech_receivers.clear()
 	_generator_gain = 0.0
+	_on_orders_changed()
+
+
+func _on_orders_changed() -> void:
+	if session_started: _play_one_shot(players.teleprinter)
 
 
 func set_radio_speaking(slot: String, speaking: bool) -> void:

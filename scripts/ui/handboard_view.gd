@@ -6,7 +6,6 @@ extends StationView
 const PAPER_SIZE := Vector2(900, 1210)
 const CONTENT_TOP := 178.0
 const PAPER_PHYSICAL_SIZE := Vector2(0.216, 0.290)
-const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
 
 var _entries: VBoxContainer
 var _page: VBoxContainer
@@ -90,7 +89,7 @@ func _process(_delta: float) -> void:
 
 
 func _card_design_rect(serial: int = -1) -> Rect2:
-	var dimensions := REFERENCE_CARD_SIZE / PAPER_PHYSICAL_SIZE * PAPER_SIZE
+	var dimensions := CardDrag.mounted_size("handboard") / PAPER_PHYSICAL_SIZE * PAPER_SIZE
 	return Rect2(Game.card_offset("handboard", serial) * PAPER_SIZE - dimensions * 0.5, dimensions)
 
 

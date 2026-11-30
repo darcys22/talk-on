@@ -164,7 +164,6 @@ func _training_lessons(post_id: String, first: Dictionary, seed: int) -> Array[D
 	var lessons: Array[Dictionary] = []
 	var initial := first.duplicate(true)
 	initial.erase("tutorial_followups")
-	initial.guidance = "Observe, measure, plot and control the first strike at your own pace."
 	lessons.append(initial)
 	var followups: Array = first.get("tutorial_followups", [])
 	for index in followups.size():

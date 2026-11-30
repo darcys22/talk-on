@@ -73,15 +73,19 @@ func _run() -> void:
 	if not _check(card != null and ImportedAssets.first_mesh(card) != null, "reference card is an authored 3D asset"):
 		return
 	var size := _authored_card_size(card)
-	_check(absf(size.x - 0.13) < 0.006 and absf(size.y - 0.09) < 0.006, "physical card is 13 by 9 cm and fits the clipboard paper")
+	_check(size.x >= 0.175 and size.y >= 0.12, "printer output has enlarged readable reference-card dimensions")
 	_main._open_tool("handboard")
 	await _frames()
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.78)))
 	if not _check(Game.card_mount == "handboard", "actual pointer drag transfers printer card onto the clipboard"):
 		return
+	_check_paper_fit("handboard", card)
 	_check(Game.card_offset("handboard").distance_to(Vector2(0.5, 0.78)) < 0.035, "clipboard remembers the drop's normalized position")
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.24)))
 	_check(Game.card_mount == "handboard" and Game.card_offset("handboard").distance_to(Vector2(0.5, 0.24)) < 0.035, "dragging the mounted card repositions it on the clipboard")
+	await _drag_card_to(_surface_point("handboard", Vector2(0.001, 0.001)), -1, Vector2(0.055, 0.03))
+	_check_paper_fit("handboard", card)
+	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.24)))
 	var notes: HandboardView = _main.views.handboard
 	var first_entry: Control = notes.entry_control(int(Game.recorded_entries[0].id))
 	var entry_point := first_entry.get_global_transform_with_canvas() * (first_entry.size * 0.5)
@@ -93,9 +97,18 @@ func _run() -> void:
 	await _drag_card_to(_surface_point("map", Vector2(0.35, 0.5)))
 	if not _check(Game.card_mount == "map", "clipboard reference can be dragged onto the physical plotting map"):
 		return
+	var map_size := _authored_card_size(card)
+	_check(map_size.x >= 0.75 and map_size.y >= 0.50, "chart-mounted figures have a larger physical print for the standing plotting view")
+	_check_paper_fit("map", card)
 	await _drag_card_to(_surface_point("map", Vector2(0.6, 0.6)))
 	_check(Game.card_offset("map").distance_to(Vector2(0.6, 0.6)) < 0.035, "map reference can be repositioned by dragging its actual card")
 	var saved_map := Game.card_offset("map")
+	_main._open_tool("handboard")
+	await _frames()
+	await _drag_card_to(_surface_point("map", Vector2(0.999, 0.001)), -1, Vector2(-0.055, 0.03))
+	_check_paper_fit("map", card)
+	await _drag_card_to(_surface_point("map", saved_map))
+	await _raise_board()
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)))
 	_check(Game.card_mount == "handboard" and Game.card_offset("map").is_equal_approx(saved_map), "moving to clipboard preserves the map's previous card position")
 	ReviewPose.at_station(_main, "transmit")
@@ -106,7 +119,7 @@ func _run() -> void:
 		return
 	_check(Game.card_offset("radio").distance_to(Vector2(0.72, 0.18)) < 0.035, "radio stores an arbitrary face position rather than forcing a socket")
 	var radio_size := _authored_card_size(card)
-	_check(radio_size.distance_to(size * 2.0) < 0.006, "moving to the radio doubles the authored card's height and width")
+	_check(radio_size.x >= 0.50 and radio_size.y >= 0.35, "radio reference is large enough to read beside the cabinet's controls")
 	var outer_edge := card.to_global(Vector3(0.055, 0.03, 0.001))
 	var edge_hit: Dictionary = _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(outer_edge))
 	_check(int(edge_hit.get("serial", -1)) == Game.active_card_serial, "the enlarged radio card remains clickable beyond the old card's edges")
@@ -118,6 +131,9 @@ func _run() -> void:
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)))
 	_check(Game.card_mount == "handboard", "radio reference can be dragged back to the clipboard")
 	_check(_authored_card_size(card).distance_to(size) < 0.006, "returning to the clipboard restores the small card without changing its snapshot")
+	Game.set_card_offset("handboard", Vector2.ONE)
+	await _frames()
+	_check_paper_fit("handboard", card)
 	var before_invalid := Game.card_offset("handboard")
 	await _drag_card_to(Vector2(30, 90))
 	_check(Game.card_mount == "handboard" and Game.card_offset("handboard").is_equal_approx(before_invalid), "release away from an accepting surface restores the previous card position")
@@ -227,6 +243,18 @@ func _authored_card_size(card: Node3D) -> Vector2:
 	return Vector2(sides[2], sides[1])
 
 
+func _check_paper_fit(id: String, model: Node3D) -> void:
+	var surface: WorldSurface = _main.surfaces[id]
+	_check(str(Game.get_data_card().mount) == id, "card is mounted on the intended paper before checking edge fit: " + id)
+	var size := _authored_card_size(model)
+	var centre := surface.to_local(model.global_position)
+	var remaining := (surface.physical_size - size) * 0.5
+	_check(remaining.x > 0 and remaining.y > 0 and absf(centre.x) <= remaining.x + 0.003 and absf(centre.y) <= remaining.y + 0.003, "the whole enlarged card fits its receiving paper: " + id)
+	var guard: Rect2 = _main.views[id].reference_card_rect()
+	var guarded_size := guard.size / Vector2(surface.viewport.size) * surface.physical_size
+	_check(guarded_size.distance_to(size) < 0.006, "paper input guard matches the actual imported card dimensions: " + id)
+
+
 func _surface_point(id: String, uv: Vector2) -> Vector2:
 	var surface: WorldSurface = _main.surfaces[id]
 	return surface.viewport_point_on_screen(_main.player.camera, uv * Vector2(surface.viewport.size))
@@ -259,7 +287,7 @@ func _drag_card_to(target: Vector2, serial: int = -1, grab: Vector2 = Vector2.ZE
 	serial = Game.active_card_serial if serial < 0 else serial
 	var source: Node3D = _main.card_drag.cards[serial]
 	var from: Vector2 = _main.player.camera.unproject_position(source.to_global(Vector3(grab.x, grab.y, 0.001)))
-	_check(get_viewport().get_visible_rect().has_point(from) and get_viewport().get_visible_rect().has_point(target), "card and drop target are both visible to the operator")
+	_check(get_viewport().get_visible_rect().has_point(from) and get_viewport().get_visible_rect().has_point(target), "card and drop target are both visible to the operator: %s %s → %s" % [str(Game.get_data_card(serial).mount), str(from), str(target)])
 	var original: Vector3 = _main.card_drag.card_position(serial)
 	_move(from)
 	_button(from, MOUSE_BUTTON_LEFT, true)
@@ -269,6 +297,16 @@ func _drag_card_to(target: Vector2, serial: int = -1, grab: Vector2 = Vector2.ZE
 	await _frames()
 	var model := _main.card_drag.cards.get(serial) as Node3D
 	_check(model != null and model.is_visible_in_tree() and _main.card_drag.card_position(serial).distance_to(original) > 0.01, "authored card follows the held pointer instead of a flat proxy")
+	if model != null:
+		var held_point: Vector2 = _main.player.camera.unproject_position(model.to_global(Vector3(grab.x, grab.y, 0.001)))
+		_check(held_point.distance_to(from.lerp(target, 0.5)) < 4.0, "the grabbed point remains under the pointer while the enlarged card moves")
+		var held_depth: float = -_main.player.camera.to_local(model.global_position).z
+		var board: WorldSurface = _main.surfaces.handboard
+		var nearest_paper := INF
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+			var edge := board.to_global(Vector3(corner.x * board.physical_size.x * 0.5, corner.y * board.physical_size.y * 0.5, 0))
+			nearest_paper = minf(nearest_paper, -_main.player.camera.to_local(edge).z)
+		_check(held_depth + 0.005 < nearest_paper, "a dragged map or radio reference stays in front of the clipboard's nearest paper edge")
 	_move(target, MOUSE_BUTTON_MASK_LEFT)
 	await _frames()
 	_button(target, MOUSE_BUTTON_LEFT, false)
