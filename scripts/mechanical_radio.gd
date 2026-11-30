@@ -6,6 +6,7 @@ extends Node3D
 signal ptt_pressed
 signal ptt_released
 signal ptt_cancelled
+signal error_occurred(message: String)
 
 const RADIO_IDS := Radio.RADIO_IDS
 const TYPE_IDS := Radio.TYPE_IDS
@@ -23,8 +24,9 @@ const CONTROL_DEFS := {
 	"VolumeWheelB": ["wheel", 0.10, "Receiver B volume"],
 	"SquelchLeverA": ["lever", 0.085, "Receiver A squelch — open or close the noise gate"],
 	"SquelchLeverB": ["lever", 0.085, "Receiver B squelch — open or close the noise gate"],
-	"Handset": ["ptt", 0.12, "Hold to talk on the selected A/B channel"],
-	"TransmitButton": ["ptt", 0.125, "Hold to talk on the selected A/B channel"],
+	"Earpiece": ["ptt", 0.22, "Push to talk — hold while speaking", Vector2(.13, .20)],
+	"TransmitterMicrophone": ["ptt", 0.22, "Push to talk — hold while speaking", Vector2(.16, .21)],
+	"TransmitButton": ["ptt", 0.22, "Push to talk — hold while speaking", Vector2(.17, .125)],
 }
 
 var model: Node3D
@@ -43,6 +45,8 @@ var _drag_control := ""
 var _drag_remainder := 0.0
 var _drag_distance := 0.0
 var _lamp_materials: Dictionary = {}
+var _load_pulse := {"A": 0.0, "B": 0.0}
+var _load_memory := {"A": "", "B": ""}
 
 
 func setup(authored_model: Node3D) -> void:
@@ -78,7 +82,7 @@ func setup(authored_model: Node3D) -> void:
 
 func _bind_lamps() -> void:
 	_lamp_materials.clear()
-	var names := {"A": "ARxLamp", "B": "BRxLamp", "TX": "TxLamp", "SIGNAL": "SignalLens"}
+	var names := {"A": "ARxLamp", "B": "BRxLamp", "TX": "TxLamp", "SIGNAL": "SignalLens", "LOADA": "AssignALamp", "LOADB": "AssignBLamp"}
 	for index in RADIO_IDS.size():
 		names[RADIO_IDS[index]] = "SideRadio%dLamp" % (index + 1)
 	for key: String in names:
@@ -120,6 +124,7 @@ func _bind_control(id: String, definition: Array) -> void:
 		return
 	controls[id] = {"pivot": pivot, "hit": marker, "owner": model,
 		"kind": definition[0], "radius": float(definition[1]), "prompt": str(definition[2])}
+	if definition.size() > 3: controls[id].rect = definition[3]
 	_rest[id] = pivot.transform
 	_wheel_angles[id] = 0.0
 	_pose_angles[id] = 0.0
@@ -279,8 +284,13 @@ func _activate(id: String) -> void:
 		"GeneratorLever": Game.radio.toggle_generator()
 		"TxSelectorLever": Game.radio.switch_tx()
 		"SquelchLeverA", "SquelchLeverB": Game.radio.toggle_squelch(id.right(1))
-		"AssignAButton": Game.radio.assign_receiver("A", Game.radio.program_memory)
-		"AssignBButton": Game.radio.assign_receiver("B", Game.radio.program_memory)
+		"AssignAButton", "AssignBButton":
+			var slot := id.substr(6, 1)
+			if Game.radio.assign_receiver(slot, Game.radio.program_memory):
+				_load_pulse[slot] = .65
+				_load_memory[slot] = Game.radio.program_memory
+			else:
+				error_occurred.emit("Release push to talk before reloading receiver %s." % slot)
 	_sound("click")
 	_refresh_readouts()
 
@@ -293,6 +303,7 @@ func _sound(method: String) -> void:
 func _process(delta: float) -> void:
 	if model == null: return
 	for id: String in _pulse: _pulse[id] = maxf(float(_pulse[id]) - delta, 0)
+	for slot: String in _load_pulse: _load_pulse[slot] = maxf(float(_load_pulse[slot]) - delta, 0)
 	_refresh_readouts()
 	_update_poses(delta)
 
@@ -320,8 +331,10 @@ func _update_poses(delta: float) -> void:
 		_pose_angles[id] = lerp_angle(float(_pose_angles.get(id, 0)), target, minf(delta * 22, 1))
 		pivot.transform = _rest[id]
 		pivot.rotate_object_local(axis, float(_pose_angles[id]))
-		if (str(controls[id].kind) == "button" and pressed) or (str(controls[id].kind) == "ptt" and ptt_active):
+		if (str(controls[id].kind) == "button" and pressed) or (id == "TransmitButton" and ptt_active):
 			pivot.translate_object_local(Vector3(0, 0, -0.014))
+		elif id == "Earpiece" and ptt_active and _drag_control == id:
+			pivot.translate_object_local(Vector3(0, 0.04, 0))
 	for id: String in _needles:
 		var value := clampf(microphone_level, 0, 1) if id == "MicrophoneNeedle" else radio.signal_strength_for_preset(radio.program_memory)
 		var needle: Node3D = _needles[id]
@@ -333,12 +346,16 @@ func _text(key: String, value: String) -> void:
 	if readouts.has(key): (readouts[key] as Label3D).text = value
 
 
-func _light(key: String, lit: bool, color: Color) -> void:
+func _light(key: String, lit: bool, color: Color, strength: float = 1.5) -> void:
 	for material: BaseMaterial3D in _lamp_materials.get(key, []):
 		material.emission_enabled = lit
 		material.emission = color
-		material.emission_energy_multiplier = 1.5 if lit else 0.0
+		material.emission_energy_multiplier = strength if lit else 0.0
 		material.albedo_color = color if lit else color.darkened(0.72)
+
+
+func is_programmed_memory_loaded(slot: String) -> bool:
+	return Game.radio.receivers.has(slot) and str(Game.radio.receivers[slot].preset) == Game.radio.program_memory
 
 
 func _refresh_readouts() -> void:
@@ -361,5 +378,7 @@ func _refresh_readouts() -> void:
 		_text("volume" + slot, "%d%%" % roundi(float(receiver.volume) * 100))
 		_text("squelch" + slot, "CLOSED" if bool(receiver.squelch) else "OPEN")
 		_light(slot, radio.generator_on and bool(receiver.rx) and radio.transmitting_slot() != slot, Color("68a968"))
+		var pulse := float(_load_pulse[slot]) / .65 if str(_load_memory[slot]) == radio.program_memory else 0.0
+		_light("LOAD" + slot, is_programmed_memory_loaded(slot), Color("68a968").lerp(Color("42be55"), pulse), lerpf(1.1, 2.8, pulse))
 	_light("TX", radio.generator_on and radio.is_transmitting(), Color("da643b"))
 	_light("SIGNAL", radio.generator_on and radio.signal_strength_for_preset(radio.program_memory) >= Radio.MIN_SIGNAL, Color("68a968"))

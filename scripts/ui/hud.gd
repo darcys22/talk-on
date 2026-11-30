@@ -1,11 +1,11 @@
 class_name Hud
 extends Control
-## Pointer prompts and controls for physical tools, reference cards and sound.
+## Tool controls, live radio activity and brief errors. Guidance stays on paper.
 
 signal tool_requested(which: String)
 signal mute_requested
 
-var prompt := ""
+var error_message := ""
 var show_tools := false
 var interaction_hot := false
 var card_in_hand := false
@@ -15,11 +15,12 @@ var rangefinder_deployed := false
 var rangefinder_optics := false
 var radio_available := false
 var transmitting := false
+var mouse_transmitting := false
 var transmit_slot := "A"
 var ptt_binding := "T"
 var ab_binding := "X"
 
-var _prompt_label: Label
+var _error_label: Label
 var _tools: GridContainer
 var _audio_button: Button
 var _card_label: Label
@@ -29,15 +30,17 @@ var _radio_label: Label
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt_label = _make_label(16)
-	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_prompt_label.offset_left = 24.0
-	_prompt_label.offset_right = -24.0
-	_prompt_label.anchor_top = 1.0
-	_prompt_label.anchor_bottom = 1.0
-	_prompt_label.offset_top = -148.0
-	_prompt_label.offset_bottom = -104.0
+	_error_label = _make_label(16)
+	_error_label.name = "ErrorNotice"
+	_error_label.add_theme_color_override("font_color", Color("f0b188"))
+	_error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error_label.offset_left = 24.0
+	_error_label.offset_right = -24.0
+	_error_label.anchor_top = 1.0
+	_error_label.anchor_bottom = 1.0
+	_error_label.offset_top = -148.0
+	_error_label.offset_bottom = -104.0
 	_tools = GridContainer.new()
 	_tools.columns = 6
 	_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -108,7 +111,8 @@ func _make_label(font_size: int) -> Label:
 
 
 func _process(_delta: float) -> void:
-	_prompt_label.text = prompt
+	_error_label.text = error_message
+	_error_label.visible = show_tools and error_message != ""
 	_tools.visible = show_tools
 	var rangefinder := _tools.get_node("ToolRangefinder") as Button
 	rangefinder.text = "LEAVE RF [R]" if rangefinder_optics else ("USE RF [R]" if rangefinder_deployed else ("STOW RF [R]" if rangefinder_available else "RANGEFINDER [R]"))
@@ -125,4 +129,4 @@ func _process(_delta: float) -> void:
 	_audio_button.tooltip_text = "Enable game sound" if audio_muted else "Mute game sound"
 	_card_label.visible = show_tools and card_in_hand
 	_radio_label.visible = show_tools and (radio_available or transmitting)
-	_radio_label.text = "TRANSMITTING %s — RELEASE %s TO SEND" % [transmit_slot, ptt_binding] if transmitting else "RADIO %s / HOLD %s TO TALK / %s SWITCH A-B" % [transmit_slot, ptt_binding, ab_binding]
+	_radio_label.text = "TRANSMITTING %s — RELEASE %s TO SEND" % [transmit_slot, "MOUSE" if mouse_transmitting else ptt_binding] if transmitting else "RADIO %s / HOLD %s TO TALK / %s SWITCH A-B" % [transmit_slot, ptt_binding, ab_binding]

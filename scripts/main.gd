@@ -23,8 +23,8 @@ var _receiver_routes: Dictionary = {}
 var _manual_spread := 0
 var _drag_mechanism: Node
 var _last_result: Dictionary = {}
-var _notice := ""
-var _notice_time := 0.0
+var _error_message := ""
+var _error_time := 0.0
 var _right_look := false
 var _right_pending: InputEventMouseButton
 var _right_surface: WorldSurface
@@ -45,7 +45,7 @@ func _ready() -> void:
 	add_child(voice)
 	voice.instruction_ready.connect(_on_voice_instruction)
 	voice.capture_cancelled.connect(_on_capture_cancelled)
-	voice.status_changed.connect(_on_voice_status)
+	voice.error_occurred.connect(_show_error)
 	voice.input_level_changed.connect(func(level: float) -> void:
 		if mechanical_radio != null: mechanical_radio.microphone_level = level
 	)
@@ -102,12 +102,14 @@ func _ready() -> void:
 	mechanical_radio.ptt_pressed.connect(func() -> void: _begin_ptt(true))
 	mechanical_radio.ptt_released.connect(_end_ptt)
 	mechanical_radio.ptt_cancelled.connect(_cancel_ptt)
+	mechanical_radio.error_occurred.connect(_show_error)
 	workshop = WorkshopControls.new()
 	add_child(workshop)
 	workshop.setup(tower.map_table_model, tower.card_printer_model)
 	ranging = RangingTool.new()
 	add_child(ranging)
 	ranging.setup(player)
+	ranging.error_occurred.connect(_show_error)
 	card_drag = CardDrag.new()
 	add_child(card_drag)
 	card_drag.bind(self, tower, surfaces)
@@ -140,7 +142,7 @@ func _add_surface(id: String, view: StationView, anchor: Node3D, dimensions: Vec
 
 
 func _process(delta: float) -> void:
-	_notice_time = maxf(_notice_time - delta, 0.0)
+	_error_time = maxf(_error_time - delta, 0.0)
 	player.text_entry_active = _text_entry_has_focus()
 	hud.show_tools = mode == "walk"
 	hud.card_in_hand = Game.card_carried
@@ -149,7 +151,7 @@ func _process(delta: float) -> void:
 	hud.rangefinder_available = (ranging.equipped == "rangefinder" and not ranging.deployed) or ranging.within_reach()
 	hud.rangefinder_optics = ranging.optics_active and ranging.equipped == "rangefinder"
 	hud.interaction_hot = false
-	hud.prompt = ""
+	hud.error_message = _error_message if mode == "walk" and _error_time > 0 else ""
 	# Explicit setup tests use a reference listening level, independent of the
 	# muted/turned-down in-world receivers. Gameplay still respects every control.
 	var setup_audio := mode == "voice_settings"
@@ -163,6 +165,7 @@ func _process(delta: float) -> void:
 	if not _ptt_context.is_empty() and not _radio_within_reach(): _cancel_ptt()
 	hud.radio_available = mode == "walk" and _radio_within_reach()
 	hud.transmitting = not _ptt_context.is_empty()
+	hud.mouse_transmitting = _ptt_mouse
 	hud.transmit_slot = Game.radio.tx_slot
 	var home := views.title as TitleView
 	var ready := voice.ready_problem() == ""
@@ -174,37 +177,17 @@ func _process(delta: float) -> void:
 	hud.ab_binding = str(voice_config.get("ab_key", "X"))
 	if mode == "walk":
 		if ranging.optics_active:
-			hud.prompt = ""
+			Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 			return
 		var pointer := get_viewport().get_mouse_position()
 		if not get_viewport().get_visible_rect().has_point(pointer):
-			hud.prompt = _notice if _notice_time > 0 else ""
 			Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 			return
-		if _drag_mechanism != null and _drag_mechanism.is_dragging():
-			var grabbed: Dictionary = _drag_mechanism.hit_test(player.camera, pointer, true)
-			hud.prompt = str(grabbed.get("prompt", ""))
+		if (_drag_mechanism != null and _drag_mechanism.is_dragging()) or card_drag.is_dragging():
 			hud.interaction_hot = true
 			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
 			return
-		if card_drag.is_dragging():
-			hud.prompt = "Drag the card onto your handboard, plotting paper or radio; release to place"
-			hud.interaction_hot = true
-			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
-			return
-		var hit := interactable_at(pointer)
-		if not hit.is_empty():
-			hud.interaction_hot = true
-			hud.prompt = str(hit.get("prompt", ""))
-		else:
-			var station := _hovered_station(pointer)
-			if not station.is_empty():
-				hud.prompt = _station_prompt(station)
-				hud.interaction_hot = true
-		if _notice_time > 0:
-			hud.prompt = _notice
-		elif hud.prompt == "":
-			hud.prompt = Game.tutorial_hint()
+		hud.interaction_hot = not interactable_at(pointer).is_empty() or not _hovered_station(pointer).is_empty()
 	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hud.interaction_hot else Input.CURSOR_ARROW)
 
 
@@ -260,7 +243,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if key == OS.find_keycode_from_string(str(config.get("ab_key", "X"))):
 			if _radio_within_reach() and _ptt_context.is_empty(): Game.radio.switch_tx()
-			else: _show_notice("Stand near the radio and release PTT before switching A/B.")
+			else: _show_error("Stand near the radio and release PTT before switching A/B.")
 			get_viewport().set_input_as_handled()
 			return
 	match mode:
@@ -527,7 +510,7 @@ func _release_text_focus() -> void:
 
 
 func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bool:
-	_notice_time = 0.0
+	_error_time = 0.0
 	if not Game.start_assignment(post_id, mission_id, seed):
 		return false
 	Sound.start_session()
@@ -607,10 +590,9 @@ func _open_tool(which: String) -> void:
 			player.compass_raised = false
 			player.handboard_raised = false
 			ranging.toggle_rangefinder()
-			_show_notice(ranging.status)
 		"lower_binoculars": ranging.lower_binoculars()
 		"deploy":
-			if not ranging.deploy(): _show_notice(ranging.status)
+			ranging.deploy()
 	Sound.paper()
 
 
@@ -632,38 +614,27 @@ func _cancel_pointer_drag() -> void:
 func _use_station(station: Dictionary) -> void:
 	match str(station.id):
 		"radio_log_note":
-			if Game.note_radio_log_line(str(station.get("displayed_text", "")), int(station.get("source_id", -1)), int(station.get("part", 0))):
-				_show_notice("Printed radio line copied to your field notes.")
+			Game.note_radio_log_line(str(station.get("displayed_text", "")), int(station.get("source_id", -1)), int(station.get("part", 0)))
 		"clock_note":
 			var seconds := tower.clock_seconds_since_midnight()
 			Game.note_reading("time", seconds, "Time")
-			_show_notice("TIME %s written on your handboard." % Game.format_time_of_day(seconds))
 		"frequency_note":
 			Game.note_frequency(float(station.get("frequency", Game.mission.frequency)), str(station.get("set_id", Game.mission.get("radio_set", "VHF"))), str(station.get("radio_mode", Game.mission.get("radio_mode", "AM"))))
-			_show_notice("AIR frequency written on your handboard.")
 		"compass_note":
 			Game.note_bearing(player.compass_reading())
-			_show_notice("Compass bearing written on your handboard.")
 		"card_print":
-			Game.print_reference_card()
-			_show_notice(Game.card_status)
+			if not Game.print_reference_card(): _show_error(Game.card_status)
 		"wind_direction":
 			Game.note_reading("wind_direction", Game.wind_from, "Wind from", "deg")
-			_show_notice("Wind direction written on your handboard.")
 		"wind_speed":
 			Game.note_reading("wind_speed", Game.wind_speed, "Wind speed", "m/s")
-			_show_notice("Wind speed written on your handboard.")
 	Sound.paper()
 
 
-func _show_notice(message: String) -> void:
-	_notice = message
-	_notice_time = 4.0
-
-
-func _on_voice_status(message: String) -> void:
-	if message.begins_with("Voice settings saved locally") or message.begins_with("Voice settings ready") or message.begins_with("Saved voice keys removed"): return
-	_show_notice(message)
+func _show_error(message: String) -> void:
+	if mode != "walk" or message.strip_edges() == "": return
+	_error_message = message
+	_error_time = 4.0
 
 
 func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
@@ -702,15 +673,6 @@ func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 			best = station
 			best_distance = distance
 	return best
-
-
-func _station_prompt(station: Dictionary) -> String:
-	match str(station.id):
-		"frequency_note": return "Click AIR frequency to write it down"
-		"card_print": return "Print a RADIO PRESETS card" if Game.reference_card_kind == "radio" else "Print a FIELD DATA card"
-		"wind_direction": return "Write wind direction"
-		"wind_speed": return "Write wind speed"
-	return str(station.get("prompt", ""))
 
 
 func _on_station_action(action: String) -> void:
@@ -752,16 +714,16 @@ func _radio_within_reach() -> bool:
 func _begin_ptt(from_mouse: bool = false) -> void:
 	if mode != "walk" or not _ptt_context.is_empty(): return
 	if not _radio_within_reach():
-		_show_notice("Stand near the radio to use its handset.")
+		_show_error("Stand near the radio to push to talk.")
 		return
 	var problem := voice.ready_problem()
 	if problem != "":
-		_show_notice(problem + " Open VOICE SETTINGS from the atlas or pause menu.")
+		_show_error(problem + " Open VOICE SETTINGS from the atlas or pause menu.")
 		return
 	_utterance_serial += 1
 	var context: Dictionary = Game.radio.begin_transmission("operator-%d" % _utterance_serial)
 	if context.is_empty():
-		_show_notice(Game.radio.status)
+		_show_error(Game.radio.status)
 		return
 	if not voice.begin_ptt(context):
 		Game.radio.cancel_transmission(context)
@@ -793,7 +755,7 @@ func _cancel_ptt() -> void:
 
 func _on_voice_instruction(context: Dictionary, instruction: Dictionary) -> void:
 	var result := Game.radio.submit_instruction(context, instruction)
-	if not bool(result.get("accepted", false)): _show_notice(str(result.get("message", "Transmission was not understood.")))
+	if not bool(result.get("accepted", false)): _show_error(str(result.get("message", "Transmission was not understood.")))
 
 
 func _on_capture_cancelled(context: Dictionary) -> void:

@@ -5,6 +5,7 @@ extends Node
 signal instruction_ready(context: Dictionary, instruction: Dictionary)
 signal capture_cancelled(context: Dictionary)
 signal status_changed(message: String)
+signal error_occurred(message: String)
 signal input_level_changed(level: float)
 signal settings_changed
 signal speech_started(message_id: String, slot: String)
@@ -72,7 +73,8 @@ func _ready() -> void:
 			_apply_config(_config)
 			_keys.merge(_vault.load_credentials(), true)
 		_loaded = true
-		_set_status(_vault.last_error if not _vault.last_error.is_empty() else "Voice settings ready. Enter your own API key to enable the radio microphone.")
+		if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
+		else: _set_status("Voice settings ready. Enter your own API key to enable the radio microphone.")
 		settings_changed.emit()
 
 
@@ -97,7 +99,7 @@ func save_settings(config: Dictionary, openai_key: String = "", cartesia_key: St
 			for key: String in DEFAULTS: saved.set_value("voice", key, _config[key])
 			saved.save(CONFIG_PATH)
 			_vault.save_credentials(_keys)
-	if not _vault.last_error.is_empty(): _set_status(_vault.last_error)
+	if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
 	else: _set_status("Voice settings saved locally. No keys are included in the game or repository.")
 	settings_changed.emit()
 
@@ -133,18 +135,18 @@ func request_microphone() -> void:
 func begin_ptt(context: Dictionary) -> bool:
 	var problem := ready_problem()
 	if not problem.is_empty():
-		_set_status(problem)
+		_set_error(problem)
 		return false
 	if recording or _test_recording: return false
 	if not device.microphone_ready:
 		request_microphone()
-		_set_status("Enable the microphone, then hold transmit again.")
+		_set_error("Enable the microphone, then hold transmit again.")
 		return false
 	if _recognitions.size() >= 3:
-		_set_status("Three transmissions are still processing. Wait for the radio response.")
+		_set_error("Three transmissions are still processing. Wait for the radio response.")
 		return false
 	if not device.begin_capture():
-		_set_status("The selected microphone is unavailable. Check Voice Settings.")
+		_set_error("The selected microphone is unavailable. Check Voice Settings.")
 		return false
 	recording = true
 	_context = context.duplicate(true)
@@ -172,7 +174,7 @@ func end_ptt() -> void:
 	if _utterance_times.has(id): _utterance_times[id].released = Time.get_ticks_msec()
 	var metrics := VoiceAudio.pcm_metrics(_recorded)
 	if float(metrics.seconds) < 0.25 or float(metrics.rms) < 0.001:
-		_cancel_capture("No clear speech detected. Hold transmit while speaking, then release.")
+		_cancel_capture("No clear speech detected. Hold transmit while speaking, then release.", true)
 		return
 	_last_pcm = _recorded.duplicate()
 	_last_context = _context.duplicate(true)
@@ -273,21 +275,21 @@ func test_microphone() -> void:
 
 func test_connection() -> void:
 	var problem := ready_problem()
-	if not problem.is_empty(): return _set_status(problem)
+	if not problem.is_empty(): return _set_error(problem)
 	var generation := _generation
 	_set_status("Checking provider keys and model access; no microphone audio is sent.")
 	var result: Dictionary = await transport.send_json("https://api.openai.com/v1/models/" + str(_config.interpreter_model).uri_encode(), ["Authorization: Bearer " + str(_keys.openai)], {}, HTTPClient.METHOD_GET)
 	if generation != _generation: return
-	if not bool(result.ok): return _set_status(str(result.error))
+	if not bool(result.ok): return _set_error(str(result.error))
 	if str(_config.provider) == "cartesia_openai":
 		var cartesia: Dictionary = await transport.send_json("https://api.cartesia.ai/access-token", ["Authorization: Bearer " + str(_keys.cartesia), "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], {"grants": {"stt": true, "tts": true}, "expires_in": 60})
 		if generation != _generation: return
-		if not bool(cartesia.ok): return _set_status(str(cartesia.error))
+		if not bool(cartesia.ok): return _set_error(str(cartesia.error))
 	_set_status("Provider authentication passed. Use voice preview and a microphone transmission to test speech model access.")
 
 
 func preview_voice() -> void:
-	if ready_problem() != "": return _set_status(ready_problem())
+	if ready_problem() != "": return _set_error(ready_problem())
 	speak({"id": "preview-%d" % Time.get_ticks_msec(), "flight": "dive_bomber", "text": "Anvil, radio check. Grid zero eight three, two six seven. Heading one eight zero.", "priority": 1, "preview": true}, ["A"])
 	_set_status("Requesting a short AI-generated voice preview. This uses the selected provider.")
 
@@ -311,7 +313,7 @@ func compare_last() -> void:
 	_comparisons.erase(job_id)
 	job.queue_free()
 	if generation != _generation: return
-	if not bool(result.ok): return _set_status(str(result.get("error", "Comparison failed.")))
+	if not bool(result.ok): return _set_error(str(result.get("error", "Comparison failed.")))
 	await _interpret(str(result.transcript), context, generation, provider, true, int(result.get("elapsed_ms", 0)), float(result.get("audio_seconds", 0.0)))
 
 
@@ -373,7 +375,7 @@ func device_event(data: Dictionary) -> void:
 			settings_changed.emit()
 		"storage_error":
 			_loaded = true
-			_set_status(str(data.get("message", "Local voice storage is unavailable.")))
+			_set_error(str(data.get("message", "Local voice storage is unavailable.")))
 			settings_changed.emit()
 		"microphone_ready":
 			_set_status("Microphone ready. Hold transmit near the radio to speak.")
@@ -383,7 +385,7 @@ func device_event(data: Dictionary) -> void:
 				test_microphone()
 		"devices", "saved", "forgotten": settings_changed.emit()
 		"focus_lost": _cancel_capture("Transmission cancelled when the game lost focus.")
-		"microphone_lost", "microphone_error": _cancel_capture(str(data.get("message", "The microphone disconnected.")))
+		"microphone_lost", "microphone_error": _cancel_capture(str(data.get("message", "The microphone disconnected.")), true)
 		"playback_started":
 			var id := str(data.get("id", ""))
 			if _active.has(id):
@@ -392,6 +394,7 @@ func device_event(data: Dictionary) -> void:
 				for slot: String in _active[id].slots: speech_started.emit(id, slot)
 		"playback_finished", "playback_error":
 			var id := str(data.get("id", ""))
+			var current := _active.has(id) or id == "local-microphone-test"
 			if _active.has(id):
 				_prune_listeners(id)
 				if _active.has(id):
@@ -401,7 +404,7 @@ func device_event(data: Dictionary) -> void:
 					_active.erase(id)
 					for slot: String in entry.slots: speech_finished.emit(id, slot)
 					_start_queues()
-			if str(data.type) == "playback_error": _set_status(str(data.get("message", "Pilot speech could not be played.")))
+			if str(data.type) == "playback_error" and current: _set_error(str(data.get("message", "Pilot speech could not be played.")))
 		"exported": _set_status(str(data.get("message", "Evaluation exported.")))
 
 
@@ -422,10 +425,10 @@ func _recognized(result: Dictionary, id: String, context: Dictionary, generation
 	if generation != _generation or bool(result.get("cancelled", false)): return
 	if not bool(result.ok):
 		_add_metric({"kind": "transmission", "provider": provider, "ok": false, "error": str(result.get("error", "Speech recognition failed.")), "dry_run": false})
-		if recording and str(_context.get("utterance_id", "")) == id: _cancel_capture(str(result.get("error", "Speech recognition failed.")))
+		if recording and str(_context.get("utterance_id", "")) == id: _cancel_capture(str(result.get("error", "Speech recognition failed.")), true)
 		else:
 			capture_cancelled.emit(context)
-			_set_status(str(result.get("error", "Speech recognition failed.")))
+			_set_error(str(result.get("error", "Speech recognition failed.")))
 		return
 	var stt_ms := maxi(0, Time.get_ticks_msec() - int(timing.get("released", Time.get_ticks_msec())))
 	await _interpret(str(result.transcript), context, generation, provider, false, stt_ms, float(result.get("audio_seconds", 0.0)))
@@ -446,7 +449,7 @@ func _interpret(transcript: String, context: Dictionary, generation: int, provid
 	else:
 		row.error = str(interpreted.error)
 		if not dry_run: capture_cancelled.emit(context)
-		_set_status(str(interpreted.error))
+		_set_error(str(interpreted.error))
 	_add_metric(row)
 
 
@@ -486,7 +489,7 @@ func _synthesized(result: Dictionary, _owner: String, id: String, generation: in
 	if not _active.has(id): return
 	if not bool(result.ok):
 		_add_metric({"kind": "speech", "provider": str(_active[id].provider), "message_id": id, "ok": false, "error": str(result.get("error", "Pilot speech failed.")), "first_audio_ms": -1})
-		_set_status(str(result.get("error", "Pilot voice unavailable; read the wall log.")))
+		_set_error(str(result.get("error", "Pilot voice unavailable; read the wall log.")))
 		_drop_active(id, true)
 		return
 	_active[id].duration = float((result.pcm as PackedByteArray).size()) / 48000.0
@@ -553,7 +556,7 @@ func _message_current(message: Dictionary, slot: String = "") -> bool:
 	return not routing_validator.is_valid() or bool(routing_validator.call(message, slot))
 
 
-func _cancel_capture(message: String) -> void:
+func _cancel_capture(message: String, failed: bool = false) -> void:
 	if device != null and (device.recording or _test_recording): device.end_capture()
 	if not _context.is_empty():
 		var context := _context.duplicate(true)
@@ -566,7 +569,9 @@ func _cancel_capture(message: String) -> void:
 	_recorded.clear()
 	input_level_changed.emit(0.0)
 	_update_playback_gains()
-	if not message.is_empty(): _set_status(message)
+	if not message.is_empty():
+		if failed: _set_error(message)
+		else: _set_status(message)
 
 
 func _add_metric(row: Dictionary) -> void:
@@ -587,6 +592,11 @@ func _set_status(message: String) -> void:
 	status_changed.emit(message)
 
 
+func _set_error(message: String) -> void:
+	_set_status(message)
+	error_occurred.emit(message)
+
+
 func _process(_delta: float) -> void:
 	for id: String in _active.keys(): _prune_listeners(id)
 	if _test_recording and Time.get_ticks_msec() >= _test_deadline:
@@ -594,11 +604,11 @@ func _process(_delta: float) -> void:
 		_test_recording = false
 		var pcm := _recorded.duplicate()
 		_recorded.clear()
-		if float(VoiceAudio.pcm_metrics(pcm).rms) < 0.001: _set_status("No microphone signal was captured. Check the selected input and OS permission.")
+		if float(VoiceAudio.pcm_metrics(pcm).rms) < 0.001: _set_error("No microphone signal was captured. Check the selected input and OS permission.")
 		else:
 			device.play("local-microphone-test", VoiceAudio.radio_pcm(pcm), 0.25)
 			_set_status("Local microphone playback. This recording was not uploaded or saved.")
-	if recording and Time.get_ticks_msec() - _record_started >= 30000: _cancel_capture("Transmission stopped at 30 seconds. Use shorter radio turns.")
+	if recording and Time.get_ticks_msec() - _record_started >= 30000: _cancel_capture("Transmission stopped at 30 seconds. Use shorter radio turns.", true)
 
 
 func _exit_tree() -> void:

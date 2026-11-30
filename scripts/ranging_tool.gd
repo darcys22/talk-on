@@ -1,6 +1,8 @@
 class_name RangingTool
 extends Node3D
-## Portable stereo optics. Every visible control is part of an authored prop.
+## Portable optics with live range returns from the visible scene geometry.
+
+signal error_occurred(message: String)
 
 const OPERATOR_REACH := 1.4
 const TRIPOD_CLEARANCE := 0.4
@@ -9,6 +11,8 @@ const RANGEFINDER_FOV_DEFAULT := 4.0
 const RANGEFINDER_FOV_MIN := 2.0
 const RANGEFINDER_FOV_MAX := 12.0
 const RANGEFINDER_ZOOM_STEP := 0.88
+const RANGEFINDER_MAX_RANGE := 9000.0
+const RANGE_SAMPLE_INTERVAL := 0.10
 
 var player: Player
 var equipped := ""
@@ -17,7 +21,6 @@ var optics_active := false
 var enabled := false
 var yaw := 0.0
 var pitch := -1.5
-var drum := 1000.0
 var binocular_range := 1000.0
 var rangefinder_fov := RANGEFINDER_FOV_DEFAULT
 var status := "Carry the rangefinder, then place it on clear floor."
@@ -35,6 +38,13 @@ var _readouts: Dictionary = {}
 var _opaque_meshes: Array[MeshInstance3D] = []
 var _compass_card: Node3D
 var _compass_needle: Node3D
+var _optical_origin: Node3D
+var _range_geometry: Array[GeometryInstance3D] = []
+var _triangle_cache: Dictionary = {}
+var _range_geometry_dirty := true
+var _range_sample_age := RANGE_SAMPLE_INTERVAL
+var _last_optical_pose := Transform3D.IDENTITY
+var _range_return: Dictionary = {}
 
 
 func setup(owner_player: Player) -> void:
@@ -45,6 +55,7 @@ func setup(owner_player: Player) -> void:
 	body = ImportedAssets.make("portable_rangefinder")
 	_held.add_child(body)
 	_set_layer(body, 2)
+	_optical_origin = body.find_child("OpticalOrigin", true, false) as Node3D
 	_binocular_rig = Node3D.new()
 	_binocular_rig.position = Vector3(-0.05, -0.16, -0.58)
 	player.camera.add_child(_binocular_rig)
@@ -57,8 +68,8 @@ func setup(owner_player: Player) -> void:
 	_pan = tripod.find_child("PanPivot", true, false)
 	_elevation = tripod.find_child("ElevationPivot", true, false)
 	view_camera = Camera3D.new()
-	view_camera.near = 0.25
-	view_camera.far = 9000
+	view_camera.near = 0.025
+	view_camera.far = RANGEFINDER_MAX_RANGE
 	view_camera.cull_mask = 1
 	add_child(view_camera)
 	_make_readout(body, "RangeReadout", "range")
@@ -69,6 +80,8 @@ func setup(owner_player: Player) -> void:
 	_collect_meshes(body)
 	_collect_meshes(tripod)
 	_collect_meshes(binocular_model)
+	get_tree().node_added.connect(_on_scene_geometry_changed)
+	get_tree().node_removed.connect(_on_scene_geometry_changed)
 	reset_equipment()
 
 
@@ -119,12 +132,13 @@ func reset_equipment() -> void:
 		deployed = false
 	equipped = ""
 	optics_active = false
-	drum = 1000
 	binocular_range = 1000
 	rangefinder_fov = RANGEFINDER_FOV_DEFAULT
 	yaw = 0
 	pitch = -1.5
 	_drag = ""
+	_range_return.clear()
+	_range_sample_age = RANGE_SAMPLE_INTERVAL
 	tripod.hide()
 	_held.hide()
 	_binocular_rig.hide()
@@ -157,7 +171,7 @@ func toggle_rangefinder() -> void:
 			equipped = "rangefinder"
 			toggle_optics()
 		else:
-			status = "Walk closer to the placed rangefinder."
+			_fail("Walk closer to the placed rangefinder.")
 	else:
 		if optics_active: lower_optics()
 		equipped = "" if equipped == "rangefinder" else "rangefinder"
@@ -180,10 +194,10 @@ func toggle_optics() -> void:
 		return
 	if equipped != "binoculars":
 		if not deployed:
-			status = "Place the rangefinder with P before using its eyepiece."
+			_fail("Place the rangefinder with P before using its eyepiece.")
 			return
 		if not within_reach():
-			status = "Walk closer to the placed rangefinder."
+			_fail("Walk closer to the placed rangefinder.")
 			return
 		equipped = "rangefinder"
 	optics_active = true
@@ -207,15 +221,13 @@ func lower_optics() -> void:
 func deploy() -> bool:
 	if deployed: return pick_up()
 	if equipped != "rangefinder":
-		status = "Use R to equip the rangefinder before placing it."
-		return false
+		return _fail("Use R to equip the rangefinder before placing it.")
 	lower_optics()
 	var post := player.post
 	var operator := post.world_to_post(player.global_position) if post != null else player.global_position
 	var operator_floor := Tower.flat_floor_height(Vector2(operator.x, operator.z), operator.y)
 	if is_nan(operator_floor):
-		status = "Stand on a level floor before placing the tripod."
-		return false
+		return _fail("Stand on a level floor before placing the tripod.")
 	var forward := -player.global_transform.basis.z
 	var at := player.global_position + forward * 0.9
 	at = post.world_to_post(at) if post != null else at
@@ -229,8 +241,7 @@ func deploy() -> bool:
 		for north in [-TRIPOD_CLEARANCE, 0.0, TRIPOD_CLEARANCE]:
 			var support := Tower.flat_floor_height(floor_point + Vector2(east, north), operator_floor)
 			if is_nan(support) or not is_equal_approx(support, operator_floor):
-				status = "The tripod needs clear, level floor under every foot. Step away from the stairs or roof opening."
-				return false
+				return _fail("The tripod needs clear, level floor under every foot. Step away from the stairs or roof opening.")
 	at.y = operator_floor
 	if is_equal_approx(operator_floor, Tower.FLOOR_Y):
 		var furniture: Array[Rect2] = [
@@ -241,8 +252,7 @@ func deploy() -> bool:
 		]
 		for footprint in furniture:
 			if footprint.has_point(floor_point):
-				status = "No clear floor in front. Step away from the furniture before placing the tripod."
-				return false
+				return _fail("No clear floor in front. Step away from the furniture before placing the tripod.")
 	tripod.global_position = post.post_to_world(at) if post != null else at
 	yaw = fposmod(-rad_to_deg(player.rotation.y), 360)
 	pitch = clampf(rad_to_deg(player.camera.rotation.x), -35, 20)
@@ -252,19 +262,19 @@ func deploy() -> bool:
 	body.transform = Transform3D.IDENTITY
 	_set_layer(body, 8)
 	deployed = true
+	_update_camera()
 	_update_readouts()
 	tripod.show()
 	_held.hide()
 	Sound.click()
-	toggle_optics()
+	status = "Rangefinder placed. Click its eyepiece or press R to look through; P picks it up."
 	return true
 
 
 func pick_up() -> bool:
 	if not deployed: return false
 	if not within_reach():
-		status = "Approach the tripod to pick up the rangefinder."
-		return false
+		return _fail("Approach the tripod to pick up the rangefinder.")
 	lower_optics()
 	body.reparent(_held, false)
 	body.transform = Transform3D.IDENTITY
@@ -284,7 +294,12 @@ func note_range() -> void:
 	if equipped == "binoculars":
 		Game.note_reading("estimated_range", binocular_range, "Binocular estimate", "m")
 	else:
-		Game.note_range(float(measurement_snapshot().range))
+		_refresh_live_range(true)
+		var reading := measurement_snapshot()
+		if not bool(reading.has_return):
+			_fail("No range return. Place the instrument and aim at a visible surface before recording.")
+			return
+		Game.note_range(float(reading.range))
 	Sound.paper()
 
 
@@ -304,15 +319,19 @@ func note_elevation() -> void:
 
 
 ## One snapshot feeds the glass, exterior windows and recorded observations.
-## Range is the manually set coincidence drum, never a hidden true-distance fix.
+## Ground range is measured from the objective to the nearest visible surface.
 func measurement_snapshot() -> Dictionary:
 	var azimuth := bearing()
-	var distance := snappedf(drum, 1.0)
+	_refresh_live_range()
+	var has_return := not _range_return.is_empty()
+	var distance: Variant = snappedf(float(_range_return.range), 1.0) if has_return else null
 	var actual_pitch := pitch if deployed or player == null else rad_to_deg(player.camera.rotation.x)
 	var elevation := snappedf(actual_pitch, 0.01)
 	if is_zero_approx(elevation): elevation = 0.0
 	return {"azimuth": azimuth, "range": distance, "elevation": elevation,
-		"text": {"azimuth": "%05.1f" % azimuth, "range": "%04d" % int(distance), "elevation": "%+06.2f" % elevation}}
+		"has_return": has_return, "slant_range": _range_return.get("slant_range"),
+		"hit_position": _range_return.get("position"),
+		"text": {"azimuth": "%05.1f" % azimuth, "range": "%04d" % int(distance) if has_return else "----", "elevation": "%+06.2f" % elevation}}
 
 
 func optical_magnification() -> float:
@@ -334,24 +353,9 @@ func _update_readouts() -> void:
 	if _compass_card != null: _compass_card.rotation.y = deg_to_rad(aim)
 	if _compass_needle != null: _compass_needle.rotation.y = deg_to_rad(aim)
 	var reading := measurement_snapshot()
-	if _readouts.has("range"): (_readouts.range as Label3D).text = "%s m" % str(reading.text.range)
+	if _readouts.has("range"): (_readouts.range as Label3D).text = "%s m" % str(reading.text.range) if bool(reading.has_return) else "----"
 	if _readouts.has("bearing"): (_readouts.bearing as Label3D).text = "%s°" % str(reading.text.azimuth)
 	if _readouts.has("elevation"): (_readouts.elevation as Label3D).text = "%s°" % str(reading.text.elevation)
-
-
-func true_range() -> float:
-	var origin := view_camera.global_position
-	var direction := -view_camera.global_transform.basis.z
-	if direction.y >= -0.0001: return INF
-	var point := origin + direction * (origin.y / -direction.y)
-	return Vector2(point.x, point.z).length()
-
-
-func split_offset() -> float:
-	var actual := true_range()
-	var discrepancy := 250000.0 * (1.0 / drum - (0.0 if is_inf(actual) else 1.0 / actual))
-	var projection := tan(deg_to_rad(RANGEFINDER_FOV_DEFAULT * .5)) / tan(deg_to_rad(rangefinder_fov * .5))
-	return clampf(discrepancy * projection, -210, 210)
 
 
 func aim_mouse(event: InputEventMouseMotion) -> void:
@@ -378,8 +382,6 @@ func optical_input(event: InputEventMouse) -> void:
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
 			if equipped == "binoculars": binocular_range = clampf(binocular_range + direction * 50, 100, 4000)
-			elif event.shift_pressed: _adjust("RangeFineWheel", direction)
-			elif event.ctrl_pressed: _adjust("RangeCoarseWheel", direction)
 			else:
 				rangefinder_fov = clampf(rangefinder_fov * pow(RANGEFINDER_ZOOM_STEP, direction), RANGEFINDER_FOV_MIN, RANGEFINDER_FOV_MAX)
 				_update_camera()
@@ -387,6 +389,7 @@ func optical_input(event: InputEventMouse) -> void:
 
 func _process(_delta: float) -> void:
 	if player == null: return
+	_range_sample_age += _delta
 	_sync_held_aim()
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): _drag = ""
 	if not enabled and optics_active: lower_optics()
@@ -403,8 +406,8 @@ func _process(_delta: float) -> void:
 
 func _update_camera() -> void:
 	if deployed and equipped == "rangefinder":
-		view_camera.global_transform = body.global_transform
-		view_camera.global_position += -body.global_transform.basis.z * 0.50
+		if _optical_origin == null: return
+		view_camera.global_transform = _optical_origin.global_transform
 	else:
 		view_camera.global_transform = player.camera.get_camera_transform()
 		_sync_held_aim()
@@ -415,7 +418,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 	if not enabled or optics_active: return {}
 	if allow_outside and _drag != "": return _last_hit
 	var best: Dictionary = {}
-	var names := ["RangeCoarseWheel", "RangeFineWheel", "MeasureButton", "RangeReadout", "BearingReadout", "ElevationReadout", "Eyepiece", "CarryHandle"]
+	var names := ["ZoomCoarseWheel", "ZoomFineWheel", "RecordRangeButton", "RangeReadout", "BearingReadout", "ElevationReadout", "Eyepiece", "CarryHandle"]
 	var roots: Array[Node3D] = []
 	if deployed or equipped == "rangefinder": roots.append(body)
 	if deployed:
@@ -459,7 +462,7 @@ func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -
 			if not best.is_empty() and absf(distance - float(best.distance)) <= 0.15:
 				preferred = score < float(best.score)
 			if distance > 0 and distance < 3.2 and preferred:
-				var prompt: String = str({"Eyepiece": "Look through the eyepiece" if deployed or model == binocular_model else "Place the rangefinder with P before looking through", "MeasureButton": "Record the range reading", "RangeReadout": "Record the range reading", "BearingReadout": "Record the rangefinder compass bearing", "ElevationReadout": "Record the rangefinder elevation", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
+				var prompt: String = str({"Eyepiece": "Look through the eyepiece" if deployed or model == binocular_model else "Place the rangefinder with P before looking through", "RecordRangeButton": "Record the live range reading", "RangeReadout": "Record the live range reading", "BearingReadout": "Record the rangefinder compass bearing", "ElevationReadout": "Record the rangefinder elevation", "CarryHandle": "Pick up the rangefinder"}.get(id, id.replace("Wheel", " wheel").replace("Coarse", " coarse").replace("Fine", " fine")))
 				best = {"id": id, "position": pointer, "distance": distance, "score": score, "model": model, "screen_center": camera.unproject_position(marker.global_position), "prompt": prompt}
 	return best
 
@@ -475,7 +478,7 @@ func handle_pointer(event: InputEventMouse, hit: Dictionary) -> void:
 				"Eyepiece": toggle_optics()
 				"CarryHandle":
 					if deployed: pick_up()
-				"MeasureButton", "RangeReadout": note_range()
+				"RecordRangeButton", "RangeReadout": note_range()
 				"BearingReadout": note_bearing()
 				"ElevationReadout": note_elevation()
 				_:
@@ -499,7 +502,7 @@ func cancel_drag() -> void:
 func _adjust(id: String, amount: float) -> void:
 	var fine := "Fine" in id
 	match id:
-		"RangeCoarseWheel", "RangeFineWheel": drum = clampf(drum + amount * (1.0 if fine else 25.0), 100, 4000)
+		"ZoomCoarseWheel", "ZoomFineWheel": rangefinder_fov = clampf(rangefinder_fov * pow(0.98 if fine else RANGEFINDER_ZOOM_STEP, amount), RANGEFINDER_FOV_MIN, RANGEFINDER_FOV_MAX)
 		"PanCoarseWheel", "PanFineWheel": yaw = fposmod(yaw + amount * (0.1 if fine else 5.0), 360)
 		"ElevationCoarseWheel", "ElevationFineWheel": pitch = clampf(pitch + amount * (0.1 if fine else 3.0), -35, 20)
 	var pivot := body.find_child(id, true, false) as Node3D
@@ -510,9 +513,106 @@ func _adjust(id: String, amount: float) -> void:
 	elif id.begins_with("Pan") or id.begins_with("Elevation"):
 		player.look_heading(yaw, pitch)
 	_update_readouts()
+	if optics_active: _update_camera()
 	Sound.click()
 
 
 func _sync_tripod() -> void:
 	_pan.rotation.y = -deg_to_rad(yaw)
 	_elevation.rotation.x = deg_to_rad(pitch)
+
+
+func _on_scene_geometry_changed(node: Node) -> void:
+	if node is MeshInstance3D or node is MultiMeshInstance3D:
+		_range_geometry_dirty = true
+
+
+func _refresh_range_geometry() -> void:
+	_range_geometry.clear()
+	_collect_range_geometry(get_parent())
+	var live_meshes := {}
+	for part in _range_geometry:
+		var mesh: Mesh = part.mesh if part is MeshInstance3D else part.multimesh.mesh
+		live_meshes[mesh] = true
+	for mesh: Mesh in _triangle_cache.keys():
+		if not live_meshes.has(mesh): _triangle_cache.erase(mesh)
+	_range_geometry_dirty = false
+
+
+func _collect_range_geometry(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		_range_geometry.append(node)
+	elif node is MultiMeshInstance3D and node.multimesh != null and node.multimesh.mesh != null:
+		_range_geometry.append(node)
+	for child in node.get_children(): _collect_range_geometry(child)
+
+
+func _refresh_live_range(force: bool = false) -> void:
+	if not deployed or _optical_origin == null:
+		_range_return.clear()
+		return
+	var pose := _optical_origin.global_transform
+	if not force and not _range_geometry_dirty and _range_sample_age < RANGE_SAMPLE_INTERVAL and pose.is_equal_approx(_last_optical_pose):
+		return
+	if _range_geometry_dirty: _refresh_range_geometry()
+	_range_return.clear()
+	_last_optical_pose = pose
+	_range_sample_age = 0.0
+	var origin := pose.origin
+	var direction := -pose.basis.z.normalized()
+	var begin := origin + direction * view_camera.near
+	var end := origin + direction * RANGEFINDER_MAX_RANGE
+	var closest := RANGEFINDER_MAX_RANGE
+	for candidate in _range_geometry:
+		if not is_instance_valid(candidate): continue
+		var part := candidate as GeometryInstance3D
+		if not part.is_visible_in_tree() or part.layers & view_camera.cull_mask == 0: continue
+		var mesh: Mesh = part.mesh if part is MeshInstance3D else part.multimesh.mesh
+		if not _range_surface_is_opaque(part, mesh): continue
+		var transforms: Array[Transform3D] = []
+		if part is MultiMeshInstance3D:
+			var multi: MultiMesh = part.multimesh
+			var inverse := part.global_transform.affine_inverse()
+			var bounds: AABB = multi.get_meta("instance_aabb") if multi.has_meta("instance_aabb") else multi.get_aabb()
+			if bounds.intersects_segment(inverse * begin, inverse * end) == null: continue
+			var count: int = multi.instance_count if multi.visible_instance_count < 0 else mini(multi.instance_count, multi.visible_instance_count)
+			var authored: Array = multi.get_meta("instance_transforms", [])
+			for index in count:
+				var instance: Transform3D = authored[index] if index < authored.size() else multi.get_instance_transform(index)
+				transforms.append(part.global_transform * instance)
+		else:
+			transforms.append(part.global_transform)
+		for transform: Transform3D in transforms:
+			if absf(transform.basis.determinant()) < 0.000001: continue
+			var inverse := transform.affine_inverse()
+			var local_begin := inverse * begin
+			var local_end := inverse * end
+			if mesh.get_aabb().intersects_segment(local_begin, local_end) == null: continue
+			if not _triangle_cache.has(mesh): _triangle_cache[mesh] = mesh.generate_triangle_mesh()
+			var triangles: TriangleMesh = _triangle_cache[mesh]
+			if triangles == null: continue
+			# A normalized ray preserves centimetre-scale near hits even when the
+			# instrument's full range spans kilometres. Clip the result in world space.
+			var hit := triangles.intersect_ray(local_begin, (local_end - local_begin).normalized())
+			if hit.is_empty(): continue
+			var point: Vector3 = transform * (hit.position as Vector3)
+			var distance := origin.distance_to(point)
+			if distance >= closest: continue
+			closest = distance
+			_range_return = {"position": point, "slant_range": distance,
+				"range": Vector2(point.x - origin.x, point.z - origin.z).length()}
+
+
+func _range_surface_is_opaque(part: GeometryInstance3D, mesh: Mesh) -> bool:
+	for surface in mesh.get_surface_count():
+		var material: Material = part.get_active_material(surface) if part is MeshInstance3D else part.material_override
+		if material == null: material = mesh.surface_get_material(surface)
+		if material is BaseMaterial3D and material.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]:
+			return false
+	return true
+
+
+func _fail(message: String) -> bool:
+	status = message
+	error_occurred.emit(message)
+	return false

@@ -110,7 +110,9 @@ func _check_navigation_and_tools() -> void:
 	player.look_heading(tower.heading_degrees)
 	ranging.toggle_rangefinder()
 	var observer := player.global_transform
-	_check(ranging.deploy(), "a rotated post accepts a tripod on its actual roof")
+	_check(ranging.deploy() and not ranging.optics_active, "a rotated post accepts a tripod on its actual roof without auto-entry")
+	ranging.toggle_optics()
+	_check(ranging.optics_active, "the rotated roof eyepiece is entered deliberately")
 	var tripod_local := tower.world_to_post(ranging.tripod.global_position)
 	_check(absf(tripod_local.y - Tower.ROOF_Y) < 0.001 and absf(tripod_local.x) < 0.01 and absf(tripod_local.z + 0.9) < 0.01, "tripod placement transforms post-local support back into world space")
 	_check(player.global_transform.is_equal_approx(observer) and absf(wrapf(ranging.bearing() - tower.heading_degrees, -180, 180)) < 0.11, "RF optical entry preserves the observer and its compass stays global")

@@ -118,29 +118,29 @@ func _run() -> void:
 	main.player.reset_post()
 	main.player.look_heading(26.5, -1.6)
 	ranging.toggle_rangefinder()
-	ranging.drum = 1140.0
+	ranging.rangefinder_fov = 4.0
 	_check(ranging.equipped == "rangefinder" and not ranging.deployed, "the authored rangefinder can be carried")
-	_ranging_pull(ranging, "RangeFineWheel", Vector2(0, 0), Vector2(0, -12))
-	var centre_pull := ranging.drum
-	ranging.drum = 1140.0
-	_ranging_pull(ranging, "RangeFineWheel", Vector2(35, 35), Vector2(0, -12))
-	_check(is_equal_approx(centre_pull, 1141.0) and is_equal_approx(ranging.drum, centre_pull), "rangefinder wheel uses the same held-pull adjustment at centre and rim")
-	ranging.drum = 1140.0
+	_ranging_pull(ranging, "ZoomFineWheel", Vector2(0, 0), Vector2(0, -12))
+	var centre_pull := ranging.rangefinder_fov
+	ranging.rangefinder_fov = 4.0
+	_ranging_pull(ranging, "ZoomFineWheel", Vector2(35, 35), Vector2(0, -12))
+	_check(centre_pull < 4.0 and is_equal_approx(ranging.rangefinder_fov, centre_pull), "authored zoom wheel uses the same held-pull adjustment at centre and rim")
+	ranging.rangefinder_fov = 4.0
 	ranging.toggle_optics()
 	await _frames(2)
 	_check(not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "held rangefinder cannot enter optical use before placement")
+	Game.note_range(314.0)
 	ranging.note_range()
-	_check(not Game.notepad.has("bearing"), "range control records distance independently of the built-in compass reading")
-	_check(is_equal_approx(float(Game.notepad.range), 1140.0), "rangefinder records its range on the handboard")
+	_check(not Game.notepad.has("bearing"), "a range note does not silently add a compass observation")
+	_check(is_equal_approx(float(Game.notepad.range), 314.0), "a carried instrument with no return cannot overwrite its prior range note")
 	ranging.lower_optics()
 	ranging._process(0.0)
-	Game.clear_note("range")
 	var range_hit := ranging.body.find_child("RangeReadout", true, false) as Node3D
 	if range_hit != null:
 		var hit := ranging.hit_test(main.player.camera, main.player.camera.unproject_position(range_hit.global_position))
 		_check(str(hit.get("id", "")) == "RangeReadout", "lowered range window has a matching physical click target")
 		_ranging_click(ranging, hit)
-	_check(is_equal_approx(float(Game.notepad.get("range", -1)), 1140.0) and not Game.notepad.has("bearing"), "clicking the numeric range window records only the displayed distance")
+	_check(is_equal_approx(float(Game.notepad.get("range", -1)), 314.0) and not Game.notepad.has("bearing"), "clicking a no-return range window leaves recorded observations alone")
 	var range_readouts: Dictionary = ranging.get("_readouts")
 	var bearing_label: Label3D = range_readouts.get("bearing")
 	_check(ranging.get("_compass_card") != null and ranging.get("_compass_needle") != null and bearing_label != null, "rangefinder binds its authored magnetic card, needle and physical bearing window")
@@ -155,7 +155,12 @@ func _run() -> void:
 	var rf_observer_pose: Transform3D = main.player.global_transform
 	var rf_observer_eye: Transform3D = main.player.camera.transform
 	_check(ranging.deploy() and ranging.deployed and ranging.tripod.is_ancestor_of(ranging.body), "carried rangefinder deploys onto its authored tripod")
-	_check(ranging.optics_active and get_viewport().get_camera_3d() == ranging.view_camera and not is_inf(ranging.true_range()), "placing the tripod immediately enters its grounded optical view")
+	_check(not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "placing the tripod leaves the observer outside its optical view")
+	ranging.toggle_rangefinder()
+	_check(ranging.optics_active and get_viewport().get_camera_3d() == ranging.view_camera and ranging.measurement_snapshot().has_return, "R deliberately enters the placed instrument and sees a live scene return")
+	var measured_range := float(ranging.measurement_snapshot().range)
+	ranging.note_range()
+	_check(is_equal_approx(float(Game.notepad.range), measured_range), "a placed instrument records exactly its current displayed ground distance")
 	ranging.toggle_rangefinder()
 	_check(ranging.deployed and not ranging.optics_active, "R leaves the sight while keeping the instrument placed")
 	_check(main.player.global_transform.is_equal_approx(rf_observer_pose) and main.player.camera.transform.is_equal_approx(rf_observer_eye), "placing and leaving the rangefinder preserves the observer's body and camera pose")
@@ -200,7 +205,7 @@ func _run() -> void:
 	ranging.binocular_range = 850.0
 	_check(ranging.equipped == "binoculars" and ranging.optics_active and is_equal_approx(ranging.view_camera.fov, 12.0), "B looks directly through the binoculars")
 	ranging.note_range()
-	_check(is_equal_approx(float(Game.notepad.estimated_range), 850.0) and is_equal_approx(float(Game.notepad.range), 1140.0), "binocular estimate is recorded separately from the measured range")
+	_check(is_equal_approx(float(Game.notepad.estimated_range), 850.0) and is_equal_approx(float(Game.notepad.range), measured_range), "binocular estimate is recorded separately from the measured range")
 	_key_press(main, KEY_B)
 	_check(ranging.equipped == "" and not ranging.optics_active and get_viewport().get_camera_3d() == main.player.camera, "B again stows binoculars and restores the freely controlled room camera")
 	_key_press(main, KEY_B)
@@ -389,9 +394,9 @@ func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 		_check(not ranging.deploy() and not ranging.deployed and not ranging.optics_active, "tripod placement refuses the physical " + str(blocked.name))
 	player.position = Vector3(-4.6, Tower.FLOOR_Y, 0.1)
 	player.look_heading(0, -1.5)
-	_check(ranging.deploy() and ranging.optics_active, "tripod places in the widened west aisle away from the stairs")
+	_check(ranging.deploy() and not ranging.optics_active, "tripod places in the widened west aisle without forcing optical entry")
 	_check(absf(ranging.tripod.global_position.x + 4.6) < 0.01, "outer-aisle placement is not clamped to the former narrow room")
-	_check(ranging.pick_up(), "outer-aisle tripod can be picked up directly from its view")
+	_check(ranging.pick_up(), "outer-aisle tripod can be picked up from the observer view")
 	player.position = Vector3(Tower.STAIRS_RECT.get_center().x, Tower.FLOOR_Y, Tower.STAIRS_RECT.end.y + 0.2 + 0.9)
 	player.look_heading(0, -1.5)
 	_check(not ranging.deploy(), "tripod feet cannot overhang the stair ramp even when its centre is beside it")
@@ -401,7 +406,7 @@ func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 	player.position = Vector3(0, Tower.ROOF_Y, 0.9)
 	var roof_pose := player.global_transform
 	var roof_eye := player.camera.transform
-	_check(ranging.deploy() and ranging.optics_active, "tripod can use the roof deck above the downstairs plotting table")
+	_check(ranging.deploy() and not ranging.optics_active, "tripod can be placed on the roof without entering its eyepiece")
 	_check(is_equal_approx(ranging.tripod.global_position.y, Tower.ROOF_Y), "the roof tripod remains on the upper floor")
 	ranging.lower_optics()
 	player.position.y = Tower.FLOOR_Y

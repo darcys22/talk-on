@@ -810,15 +810,179 @@ def control_button(parent, name, at, title, palette=CREAM, radius=0.045, label_s
     return button
 
 
-def radio_lamp(parent, name, at, radius=.026):
+def radio_lamp(parent, name, at, radius=.026, lens_material=None):
     x, y, z = at
     rod(parent, "Sealed indicator lamp threaded brass socket", (x, y, z-.025), (x, y, z), radius*1.48, BRASS, 32)
     torus(parent, "Indicator lamp knurled guard rim", at, radius*1.30, .004, IRON)
     lens = ball(parent, name, (x, y, z+.009), (radius, radius, radius*.55), CREAM, 24)
     lens.data.materials.clear()
-    lens.data.materials.append(GLOW)
+    lens.data.materials.append(lens_material or GLOW)
     del lens["atlas_palette"]
     lens["dynamic_part"] = True
+
+
+def turned_receiver_shell(parent,name,at,profile,palette):
+    """Lathe a closed bell section, including its real recessed inner surface."""
+    x,y,z=at
+    vertices=[]; rings=[]; faces=[]; sides=64
+    for depth,radius in profile:
+        indices=[]
+        for i in range(1 if radius==0 else sides):
+            angle=i*math.tau/sides
+            indices.append(len(vertices))
+            vertices.append((x+math.cos(angle)*radius,y+math.sin(angle)*radius,z+depth))
+        rings.append(indices)
+    for a,b in zip(rings[:-1],rings[1:]):
+        for i in range(sides):
+            j=(i+1)%sides
+            if len(a)==1: faces.append((a[0],b[j],b[i]))
+            elif len(b)==1: faces.append((a[i],a[j],b[0]))
+            else: faces.append((a[i],a[j],b[j],b[i]))
+    obj=mesh(parent,name,vertices,faces,palette,0)
+    for polygon in obj.data.polygons: polygon.use_smooth=abs(polygon.normal.y)<.97
+    return obj
+
+
+def perforated_receiver_grille(parent,name,at,radius,hole_rings,palette):
+    """Machine actual through holes into one replaceable transmitter diaphragm."""
+    x,y,z=at
+    grille=rod(parent,name,(x,y,z-.004),(x,y,z+.004),radius,palette,64)
+    vertices=[]; faces=[]; sides=16
+    for ring_radius,count in hole_rings:
+        for index in range(count):
+            angle=index*math.tau/count
+            cx=x+math.cos(angle)*ring_radius;cy=y+math.sin(angle)*ring_radius
+            start=len(vertices)
+            hole=.0055 if radius>.07 else .0031
+            for depth in (z-.012,z+.012):
+                for i in range(sides):
+                    a=i*math.tau/sides
+                    vertices.append((cx+math.cos(a)*hole,cy+math.sin(a)*hole,depth))
+            faces.extend([tuple(start+i for i in range(sides-1,-1,-1)),tuple(start+sides+i for i in range(sides))])
+            faces.extend((start+i,start+(i+1)%sides,start+(i+1)%sides+sides,start+i+sides) for i in range(sides))
+    cutter=mesh(parent,name+" machining cutters",vertices,faces,IRON,0)
+    bpy.context.view_layer.objects.active=grille
+    for modifier in list(grille.modifiers): bpy.ops.object.modifier_apply(modifier=modifier.name)
+    boolean=grille.modifiers.new("Precision drilled acoustic perforations","BOOLEAN")
+    boolean.operation="DIFFERENCE";boolean.solver="EXACT";boolean.object=cutter
+    bpy.ops.object.modifier_apply(modifier=boolean.name)
+    bpy.data.objects.remove(cutter,do_unlink=True)
+    bevel=grille.modifiers.new("Deburred acoustic hole edges","BEVEL")
+    bevel.width=.00045;bevel.segments=2
+    return grille
+
+
+def braided_receiver_lead(parent,name,points,radius=.008):
+    # Catmull-Rom centreline with crossing textile strands. The braid is
+    # modelled cord around the rubber core, visible in a close inspection.
+    knots=[Vector(points[0]),*map(Vector,points),Vector(points[-1])]
+    centres=[]
+    for segment in range(1,len(knots)-2):
+        a,b,c,d=knots[segment-1:segment+3]
+        for index in range(20):
+            t=index/20
+            centres.append((b*2+(c-a)*t+(a*2-b*5+c*4-d)*t*t+(-a+b*3-c*3+d)*t*t*t)*.5)
+    centres.append(Vector(points[-1]))
+    tube(parent,name+" flexible insulated core",centres,radius,RUBBER)
+    for direction,palette in ((1,CANVAS),(-1,BAKELITE)):
+        strand=[]
+        for i,centre in enumerate(centres):
+            tangent=(centres[min(i+1,len(centres)-1)]-centres[max(0,i-1)]).normalized()
+            normal=tangent.cross(Vector((0,1,0)))
+            if normal.length<.01: normal=tangent.cross(Vector((1,0,0)))
+            normal.normalize();binormal=tangent.cross(normal).normalized()
+            angle=i*.95*direction
+            strand.append(centre+(normal*math.cos(angle)+binormal*math.sin(angle))*radius*.94)
+        tube(parent,name+" crossing woven textile strand",strand,radius*.18,palette)
+
+
+def build_separate_receiver(front):
+    """Early field telephone acoustics: hooked receiver and separate transmitter."""
+    previous=set(bpy.data.objects)
+    box(front,"Receiver hook shaped cast wall foot",(.17,.23,.035),(-.06,1.345,1.03),IRON,.015)
+    bolts(front,(-.06,1.345,0),.12,.17,1.053,.005)
+    for side in (-1,1):
+        # Edited horn cheeks carry the hanging collar; neither moves with PTT.
+        outline=[(-.018,-.045),(.018,-.045),(.027,.013),(.023,.075),(.010,.086),(-.010,.074)]
+        verts=[(-.06+side*.033+u,1.35+v,z) for z in (1.055,1.125) for u,v in outline]
+        n=len(outline)
+        faces=[tuple(range(n-1,-1,-1)),tuple(range(n,n*2))]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)]
+        mesh(front,"Forged receiver hook with curled retaining horn",verts,faces,BRASS,.004)
+        box(front,"Receiver hook leather saddle liner",(.027,.016,.035),(-.06+side*.033,1.414,1.120),LEATHER,.004)
+    earpiece=group("Earpiece",front,(-.06,1.25,1.10),True)
+    turned_receiver_shell(earpiece,"Moulded bakelite bell earpiece with hollow acoustic cup",(0,0,0),
+        [(0,0),(0,.028),(.018,.033),(.037,.045),(.068,.064),(.097,.091),
+         (.112,.105),(.126,.108),(.136,.100),(.130,.089),(.113,.082),
+         (.092,.061),(.062,.039),(.045,.023),(.045,0)],BAKELITE)
+    torus(earpiece,"Rolled brass receiver bell retaining lip",(0,0,.126),.102,.0045,BRASS)
+    torus(earpiece,"Soft replaceable earpiece cushion",(0,0,.132),.096,.0065,RUBBER)
+    rod(earpiece,"Recessed black receiver diaphragm",(0,0,.080),(0,0,.083),.058,RUBBER,48)
+    perforated_receiver_grille(earpiece,"Pierced receiver diaphragm cover",(0,0,.088),.050,[(0,1),(.022,6),(.039,11)],IRON)
+    handle=group("TurnedReceiverHandle",earpiece,(0,.016,.020))
+    handle.rotation_euler.x=-math.pi/2
+    turned_receiver_shell(handle,"Turned fluted bakelite earpiece grip",(0,0,0),
+        [(0,0),(0,.022),(.016,.029),(.028,.027),(.043,.019),(.121,.020),(.141,.028),(.156,.029),(.168,.021),(.168,0)],BAKELITE)
+    for depth in (.032,.135,.158): torus(handle,"Earpiece grip turned brass collar",(0,0,depth),.025,.003,BRASS)
+    for i in range(12):
+        angle=i*math.tau/12
+        rod(handle,"Fine earpiece grip longitudinal fluting",(math.cos(angle)*.020,math.sin(angle)*.020,.048),
+            (math.cos(angle)*.020,math.sin(angle)*.020,.119),.0013,IRON,6)
+    group("EarpieceHit",earpiece,(0,.050,.143))
+    group("EarpieceGripHit",earpiece,(0,.125,.048))
+    # The carbon transmitter has its own articulated cast fork, trunnions and
+    # a genuinely perforated brass front, rather than another receiver cup.
+    box(front,"Transmitter bracket bolted cast shoe",(.145,.11,.045),(.05,.735,1.035),IRON,.012)
+    bolts(front,(.05,.735,0),.10,.066,1.063,.005)
+    for side in (-1,1):
+        stem=[(-.018,.0),(.018,.0),(.034,.060),(.028,.130),(.010,.173),(-.014,.163),(-.008,.086)]
+        verts=[(.05+side*.041+u,.75+v,z) for z in (1.075,1.135) for u,v in stem]
+        n=len(stem)
+        mesh(front,"Shouldered articulated transmitter support web",verts,
+            [tuple(range(n-1,-1,-1)),tuple(range(n,n*2))]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)],IRON,.004)
+    rod(front,"Transmitter support lower pivot axle",(-.025,.775,1.11),(.125,.775,1.11),.022,BRASS,32)
+    for side in (-1,1):
+        rod(front,"Transmitter lower pivot locking nut",(.05+side*.070,.775,1.11),(.05+side*.080,.775,1.11),.023,STEEL,8)
+    microphone=group("TransmitterMicrophone",front,(.05,.93,1.13),True)
+    turned_receiver_shell(microphone,"Spun carbon transmitter acoustic housing",(0,0,0),
+        [(0,0),(0,.042),(.016,.055),(.035,.086),(.057,.108),(.084,.119),
+         (.109,.122),(.120,.116),(.118,.106),(.096,.104),(.072,.087),(.049,.052),(.043,0)],BAKELITE)
+    for side in (-1,1):
+        rod(front,"Transmitter cast yoke pivot collar",(.05+side*.103,.93,1.184),(.05+side*.136,.93,1.184),.023,BRASS,32)
+        rod(front,"Transmitter fork knurled lock screw",(.05+side*.134,.93,1.184),(.05+side*.146,.93,1.184),.025,STEEL,8)
+    rod(microphone,"Transmitter black acoustic fabric backing",(0,0,.108),(0,0,.112),.109,BAKELITE,64)
+    perforated_receiver_grille(microphone,"Replaceable drilled brass transmitter grille",(0,0,.121),.109,
+        [(0,1),(.025,7),(.050,13),(.077,19)],BRASS)
+    torus(microphone,"Transmitter rolled brass protective rim",(0,0,.123),.118,.008,BRASS)
+    torus(microphone,"Transmitter rubber diaphragm seal",(0,0,.115),.110,.004,RUBBER)
+    for i in range(4):
+        angle=math.pi/4+i*math.tau/4
+        x=math.cos(angle)*.117;y=math.sin(angle)*.117
+        rod(microphone,"Transmitter grille captive fastening",(x,y,.119),(x,y,.136),.0055,STEEL,12)
+        box(microphone,"Transmitter fastening driver slot",(.008,.0015,.001),(x,y,.137),IRON,0)
+    group("TransmitterMicrophoneHit",microphone,(0,0,.143))
+    # A separate proper mechanical key is legible from the operating position.
+    box(front,"PTT key cast spring mechanism mounting shoe",(.325,.240,.045),(0,.55,1.040),IRON,.020)
+    bolts(front,(0,.55,0),.290,.210,1.068,.005)
+    button=group("TransmitButton",front,(0,.55,1.085),True)
+    for x in (-.080,.080):
+        rod(button,"PTT key spring plunger",(x,0,-.025),(x,0,.022),.014,BRASS,24)
+        for i in range(5): torus(button,"PTT key return spring turn",(x,0,-.020+i*.006),.018,.0025,STEEL)
+    box(button,"Radiused bakelite push-to-talk key",(.280,.180,.050),(0,0,.025),BAKELITE,.017)
+    box(button,"Inlaid porcelain PTT finger plate",(.252,.150,.005),(0,0,.053),CREAM,.009)
+    ink=label(button,"PUSH\nTO TALK",(0,0,.057),.052,IRON)
+    ink.name="Charcoal porcelain key inscription"
+    for y in (-.060,.060):
+        for side in (-1,1):
+            rod(button,"PTT key porcelain retaining pin",(side*.113,y,.052),(side*.113,y,.058),.0018,BRASS,8)
+    group("TransmitButtonHit",button,(0,0,.060))
+    braided_receiver_lead(front,"Earpiece woven cloth lead",
+        [(-.06,1.43,1.12),(-.18,1.39,1.10),(-.22,1.20,1.10),(-.19,.98,1.10),(-.13,.79,1.10),(-.10,.75,1.06)])
+    braided_receiver_lead(front,"Transmitter woven cloth lead",
+        [(.05,.825,1.17),(.18,.79,1.12),(.21,.66,1.10),(.205,.43,1.08),(.17,.34,1.05)],.007)
+    for x,y in ((-.10,.75),(.17,.34)):
+        rod(front,"Threaded braided-lead cable gland",(x,y,1.02),(x,y,1.092),.021,BRASS,24)
+        torus(front,"Cable gland sealing ferrule",(x,y,1.088),.014,.004,BAKELITE)
+    mark_radio_lever_parts(previous)
 
 
 def radio_knob(parent, name, at, radius=.095, readout=None):
@@ -853,7 +1017,6 @@ def build_receiver_panel(parent):
     bolts(head,(0,2.005,0),1.43,.15,.50,.008)
     cast_control_wheel(head,"RadioSelectWheel",(-.57,1.78,.56),.105,RED)
     readout_pod(head,"RadioSelectWheelReadout",(-.27,1.78,.50),.20,.066)
-    plaque(head,"PROGRAM MEMORY",(.31,1.80,.50),.64,.065,large=True)
     for i,x in enumerate((-.49,-.235,.02,.275,.53)):
         radio_lamp(head,"SideRadio%dLamp"%(i+1),(x,1.995,.53),.025)
         plaque(head,"R%d"%(i+1),(x,2.08,.515),.13,.055,large=True)
@@ -871,9 +1034,14 @@ def build_receiver_panel(parent):
     readout_pod(head,"GeneratorLeverReadout",(-.55,.98,.50),.29,.062)
     cast_control_wheel(head,"ModeWheel",(.56,.37,.54),.085,IRON,(.56,.55,.50))
     plaque(head,"MODULATION",(.56,.25,.47),.28,.038)
+    green=GLOW.copy();green.name="Green assignment lamp glass"
+    shader=green.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value=(.025,.26,.055,1)
+    shader.inputs["Emission Color"].default_value=(.035,.42,.065,1)
+    shader.inputs["Emission Strength"].default_value=.25
     for slot,x in (("A",-.20),("B",.16)):
         control_button(head,"Assign%sButton"%slot,(x,.36,.54),"LOAD "+slot,CREAM,.057,(.27,.065,.235))
-    plaque(head,"FIVE MEMORIES / TWO RECEIVERS",(-.02,.13,.47),1.30,.060)
+        radio_lamp(head,"Assign%sLamp"%slot,(x+.115,.36,.54),.020,green)
     radio_lamp(head,"SignalLens",(.68,1.78,.53),.019)
     rod(head,"Antenna insulated feedthrough",(.65,1.93,-.13),(.65,2.10,-.13),.030,BAKELITE)
     tube(head,"Screened antenna conduit",[(.65,1.92,-.13),(.65,1.82,-.30),(.37,1.66,-.32)],.018,BRASS)
@@ -1054,30 +1222,7 @@ def build_radio():
     plaque(front,"MIC",(0,2.075,1.045),.19,.045,large=True)
     radio_lamp(front,"TxLamp",(0,1.60,1.045),.030)
     plaque(front,"TX",(0,1.505,1.045),.13,.042,large=True)
-    # Dedicated centre-column PTT handset. Its slotted cups, cradle and
-    # replaceable coiled cable are authored rather than a flat button icon.
-    box(front,"Handset folded steel cradle backplate",(.28,.57,.040),(0,1.10,1.016),IRON,.018)
-    bolts(front,(0,1.10,0),.20,.49,1.043,.009)
-    for y in (.86,1.34):
-        box(front,"Rubber-lined handset cradle horn",(.24,.032,.14),(0,y,1.090),IRON,.010)
-        box(front,"Handset cradle felt liner",(.16,.014,.08),(0,y+.02,1.11),RUBBER,.005)
-    handset=group("Handset",front,(0,1.10,1.115),True)
-    tube(handset,"Contoured moulded field handset handle",[(0,.20,.02),(-.018,.13,.04),(-.018,-.13,.04),(0,-.20,.02)],.041,BAKELITE)
-    for y in (-.24,.24):
-        ball(handset,"Moulded handset receiver cup",(0,y,.02),(.092,.070,.065),BAKELITE,32)
-        torus(handset,"Handset cushion retaining ring",(0,y,.070),.057,.009,RUBBER)
-        for row in range(-2,3):
-            for col in range(-2,3):
-                if row*row+col*col<7:
-                    rod(handset,"Handset perforated microphone grille",(col*.015,y+row*.015,.077),(col*.015,y+row*.015,.083),.004,IRON,8)
-    box(handset,"Ribbed handset push-to-talk paddle",(.048,.17,.035),(-.055,0,.060),RED,.012)
-    for y in (-.06,-.03,0,.03,.06):
-        box(handset,"PTT paddle transverse grip groove",(.041,.005,.003),(-.055,y,.079),IRON,.001)
-    group("HandsetHit",handset,(0,0,.094))
-    control_button(front,"TransmitButton",(0,.55,1.065),"HOLD TO TALK",RED,.115,(.49,.075,.33))
-    cable=[(.075+math.sin(i*.55)*.019,.90-i*.0026,1.14+math.cos(i*.55)*.019) for i in range(125)]
-    tube(front,"Replaceable coiled handset lead",cable,.007,RUBBER)
-    rod(front,"Handset cable gland",(.075,.55,1.02),(.075,.55,1.14),.022,BAKELITE)
+    build_separate_receiver(front)
     # Two-position transmit selector has a clear independent mechanical index.
     gated_transmit_selector(front,(-.60,.56,1.065))
     for title,y in (("A",.695),("B",.425)):
@@ -1093,9 +1238,7 @@ def build_radio():
     for col in range(16):
         box(front,"Fine woven speaker grille vertical strand",(.003,.36,.004),(.37+col*.04,.59,1.067),BAKELITE,.001)
     bolts(front,(.67,.59,0),.68,.41,1.077,.009)
-    plaque(front,"MONITOR A + B",(.67,.91,1.015),.73,.060,large=True)
     group("ReferenceCardMount",front,(-.96,.50,1.004))
-    plaque(front,"FIELD STATION / FIVE CHANNEL MEMORIES",(.25,.255,.983),1.65,.055)
     build_receiver_panel(root)
     finish_radio_lettering(root)
     return root
@@ -1406,12 +1549,12 @@ def build_portable_rangefinder():
     for x in (-0.17, 0.17):
         box(handle, "Handle hinge foot", (0.05, 0.025, 0.05), (x, -0.004, 0), STEEL, 0.004)
     group("CarryHandleHit", handle, (0, 0.09, 0))
-    cast_control_wheel(root, "RangeCoarseWheel", (-0.21, -0.008, 0.215), 0.066, RED)
-    cast_control_wheel(root, "RangeFineWheel", (0.21, -0.008, 0.215), 0.042, BAKELITE)
+    for name,x,radius,palette in (("ZoomCoarseWheel",-.21,.066,RED),("ZoomFineWheel",.21,.042,BAKELITE)):
+        wheel=cast_control_wheel(root,name,(x,-.008,.215),radius,palette)
+        label(wheel,"Z",(0,0,.048),radius*.31,CREAM)
     rangefinder_readout_bank(root)
-    group("RangeCoarseWheelReadout", root, (-0.21, 0.095, 0.24))
-    group("RangeFineWheelReadout", root, (0.21, 0.095, 0.24))
-    control_button(root, "MeasureButton", (0, -0.058, 0.226), "NOTE", CREAM, 0.022)
+    control_button(root, "RecordRangeButton", (0, -0.058, 0.226), "NOTE", CREAM, 0.022)
+    group("OpticalOrigin",root,(0,.015,-.208))
     box(root, "Quick-release tripod dovetail", (0.16, 0.035, 0.16), (0, -0.108, -0.015), IRON, 0.007)
     group("TripodMount", root, (0, -0.125, -0.015))
     brand = group("ForwardMakerPlate", root, (0, 0.03, -0.132))
@@ -2702,31 +2845,6 @@ def export_model(name: str, builder, root_name: str | None = None):
     ROOTS.append(root)
 
 
-def refresh_radio_art():
-    """Rebuild radio/manual only, preserving every other GLB and gallery prop."""
-    source=SOURCE/"talk_on_workshop.blend"
-    bpy.ops.wm.open_mainfile(filepath=str(source))
-    positions={}
-    for root_name in ("radio","RadioManual"):
-        previous=bpy.data.objects.get(root_name)
-        if previous is None:
-            if root_name=="radio": raise RuntimeError("Source gallery has no radio root")
-            continue
-        positions[root_name]=previous.location.copy()
-        for obj in reversed(list(descendants(previous))): bpy.data.objects.remove(obj,do_unlink=True)
-        bpy.data.objects.remove(previous,do_unlink=True)
-    make_materials()
-    export_model("radio",build_radio)
-    ROOTS[-1].location=positions["radio"]
-    export_model("radio_manual",build_radio_manual,"RadioManual")
-    ROOTS[-1].location=positions.get("RadioManual",Vector((75.,425.,0)))
-    for image in bpy.data.images:
-        if image.filepath and image.source=="FILE": image.pack()
-    bpy.context.preferences.filepaths.save_version=0
-    bpy.ops.wm.save_as_mainfile(filepath=str(source),compress=True)
-    print("VOICE RADIO / HELD MANUAL ART UPDATED / other GLBs unchanged")
-
-
 def refresh_equipment_art(builders):
     """Rebuild named gallery props; keep all other exported files intact."""
     source=SOURCE/"talk_on_workshop.blend"
@@ -2788,7 +2906,9 @@ def main():
 
 if __name__ == "__main__":
     if "--refresh-radio" in sys.argv:
-        refresh_radio_art()
+        refresh_equipment_art({"radio":build_radio})
+    elif "--refresh-radio-and-rangefinder" in sys.argv:
+        refresh_equipment_art({"radio":build_radio,"portable_rangefinder":build_portable_rangefinder})
     elif "--refresh-rangefinder" in sys.argv:
         refresh_equipment_art({"portable_rangefinder":build_portable_rangefinder,"rangefinder_tripod":build_rangefinder_tripod})
     elif "--refresh-tripod" in sys.argv:

@@ -106,11 +106,8 @@ func _draw_rangefinder(centre: Vector2, scale: float) -> void:
 		if index == 0: continue
 		var at := centre + Vector2(0, index * spacing)
 		_reticle_line(at - Vector2(6 * scale, 0), at + Vector2(6 * scale, 0), scale)
-	# The upper stroke is fixed. Turn the manual drum until the lower stroke
-	# coincides with it; its subdued offset is the original ranging mechanic.
-	var offset := tool.split_offset() * scale
-	_reticle_line(centre - Vector2(0, 23 * scale), centre - Vector2(0, 5 * scale), scale)
-	_reticle_line(centre + Vector2(offset, 5 * scale), centre + Vector2(offset, 23 * scale), scale, Color(.39, .13, .07, .72))
+	_reticle_line(centre - Vector2(0, 12 * scale), centre - Vector2(0, 4 * scale), scale)
+	_reticle_line(centre + Vector2(0, 4 * scale), centre + Vector2(0, 12 * scale), scale)
 	var reading := tool.measurement_snapshot()
 	var cells := readout_layout(size)
 	var red := Color(.90, .28, .17, .99)
@@ -122,7 +119,6 @@ func _draw_rangefinder(centre: Vector2, scale: float) -> void:
 	_optical_text("MODE", Vector2(bounds.position.x + 60 * scale, centre.y + 6 * scale), 17 * scale, INK)
 	_optical_text("VIS", Vector2(bounds.position.x + 107 * scale, centre.y + 6 * scale), 18 * scale, red)
 	_optical_text("%.1fx" % tool.optical_magnification(), Vector2(bounds.end.x - 75 * scale, centre.y + 6 * scale), 20 * scale, red)
-	_optical_text("WHEEL ZOOM  /  CTRL+WHEEL 25m  /  SHIFT+WHEEL 1m", centre + Vector2(0, bounds.size.y * .415), 11 * scale, Color(.16, .18, .12, .99))
 
 
 func _reticle_line(a: Vector2, b: Vector2, scale: float, ink: Color = Color(.055, .075, .045, .56)) -> void:

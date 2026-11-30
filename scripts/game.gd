@@ -89,7 +89,6 @@ var _next_radio_log_id := 0
 var _end_timer := -1.0
 var _end_reason := ""
 var _lesson_delay := -1.0
-var _lesson_note_start := 0
 
 
 func _ready() -> void:
@@ -209,7 +208,6 @@ func _begin_mission() -> void:
 	elapsed_time = 0.0
 	tutorial_stage = 0
 	_lesson_delay = -1.0
-	_lesson_note_start = 0
 	exposure = 0.0
 	transmissions = 0
 	var wind: Dictionary = mission.get("wind", {})
@@ -278,7 +276,6 @@ func _advance_tutorial() -> void:
 	var lesson: Dictionary = lessons[tutorial_stage + 1]
 	tutorial_stage += 1
 	_lesson_delay = -1.0
-	_lesson_note_start = _next_note_id
 	for key: String in ["targets", "friendlies", "flights", "air_nets", "frequency", "radio_set", "radio_mode", "ground_frequency", "wind"]:
 		mission[key] = lesson[key].duplicate(true) if lesson[key] is Array or lesson[key] is Dictionary else lesson[key]
 	mission.orders = lesson.orders
@@ -294,29 +291,6 @@ func _advance_tutorial() -> void:
 	objectives_changed.emit()
 	say("TELEPRINTER", "Training lesson %d of %d: %s. New targets and AIR channels are on the wall orders." % [tutorial_stage + 1, tutorial_lesson_count(), lesson.lesson_title])
 	say("INSTRUCTOR", str(lesson.guidance))
-
-
-func tutorial_hint() -> String:
-	if not is_tutorial() or not running: return ""
-	var prefix := "TRAINING %d/%d — " % [tutorial_stage + 1, tutorial_lesson_count()]
-	var selected_call := radio.current_conversation()
-	match int(selected_call.get("phase", Radio.Phase.IDLE)):
-		Radio.Phase.SENDING: return prefix + "Listen for the pilot's readback."
-		Radio.Phase.READBACK: return prefix + "Check the readback. Hold T: 'readback correct' if it matches; 'correction, grid...' if wrong; 'say again' if unclear."
-		Radio.Phase.INBOUND: return prefix + "Flight inbound. Watch the valley and wait for the run-in call."
-		Radio.Phase.APPROACH, Radio.Phase.RUN_IN: return prefix + "Hold T and say the callsign, then 'cleared hot' to authorise release, or 'abort' before weapons release."
-	if targets_alive() == 0:
-		if radio.has_active_calls():
-			return prefix + "Other aircraft are still active. Return to their saved channels; check the wall log and complete or ABORT their calls."
-		return prefix + "Target destroyed. Stay at your post for the next orders."
-	if not notepad.has("bearing") or not notepad.has("range"):
-		return prefix + "Walk upstairs. B: binoculars; C: compass; R/P: rangefinder. Click readings to note. N: radio manual."
-	var current_plot := recorded_entries.any(func(entry: Dictionary) -> bool: return int(entry.id) > _lesson_note_start and entry.kind == "plot")
-	if not current_plot:
-		return prefix + "Drag a bearing line and distance circle on the table; mark their crossing to note the grid."
-	if not radio.is_ready(): return prefix + "Walk to MAIN POWER, pull its lever and let the receivers warm."
-	if radio.contact_data().is_empty(): return prefix + "Program a memory on the side panel, assign it to A or B, then select that receiver with X."
-	return prefix + "Near the radio, hold T: callsign, grid, attack heading. Release to send. N opens the call examples beside Tab notes."
 
 
 func targets_alive() -> int:

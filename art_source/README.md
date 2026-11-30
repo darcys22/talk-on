@@ -75,15 +75,22 @@ The independent handheld compass has a real open sight and reading prism.
 The rangefinder's rear measurement repeater is one sealed olive casting with
 three independently glazed, genuinely recessed brass apertures. Protected
 enamel legends read AZT / RNG / ELE, matching the sight. The runtime supplies
-red bearing (0.1°), manual drum range (whole metres) and signed elevation
-(0.01°); the body and sight share those measurements.
+red bearing (0.1°), live ground range (whole metres) and signed elevation
+(0.01°); the body and sight share those measurements. The range face shows
+`----` when the optical ray has no visible-surface return.
 `BearingReadout`, `RangeReadout` and `ElevationReadout` are at
 `(-0.19, 0.155, 0.264)`, `(0, 0.155, 0.264)` and `(0.19, 0.155, 0.264)`.
 Each has a matching `<Name>Hit`, an unrotated +Z face and a 0.145×0.046m clear
 aperture. Glass is recessed under the protective bezel; screws stay outside
 the numerical faces and legends. The physical magnetic capsule remains on
 top, now forward of the bank: `RangeCompassCard` is at `(0.225, 0.212, -0.10)`.
-The carrying handle, eyepieces, coarse/fine measuring wheels and tripod
+`OpticalOrigin` at `(0, 0.015, -0.208)` is the objective midpoint, with −Z
+forward. Both the optical camera and live visible-geometry range ray use it.
+`ZoomCoarseWheel` / `ZoomFineWheel` retain their independent spindles and
+`<Name>Hit` anchors, with inlaid Z hub marks. `RecordRangeButton` and its
+`Hit` retain the NOTE face for recording the displayed return. The obsolete
+range-drum wheel names and unused readout anchors have been removed.
+The carrying handle, eyepieces, coarse/fine zoom wheels and tripod
 mechanisms retain their independent nodes and actions. The three top windows
 are the only measurement labels and numerical displays. The tripod retains
 its four mechanical pan and elevation wheels with no lower plaques,
@@ -145,14 +152,14 @@ raised-view camera placement; there is no baked time or countdown.
 
 `radio.glb` is one finished continuous cabinet. Its front is local +Z;
 `ReceiverSidePanel` faces local +X, with a +90° Y rotation. The front carries
-two inset A/B receiver strips, centre microphone meter, properly moulded
-handset/cradle with coiled lead, large spring-loaded PTT button, transmit
+two inset A/B receiver strips, centre microphone meter, a separate hooked
+bell earpiece and articulated carbon transmitter, porcelain-faced PTT key, transmit
 selector and cloth-backed pressed speaker grille. Grid drums, heading wheels,
 readback/repeat buttons, clearance and abort levers have been removed from
 both geometry and runtime bindings. Those instructions are spoken.
 
 `FrontControls` contains `VolumeWheelA/B`, `SquelchLeverA/B`,
-`TxSelectorLever`, `Handset` and `TransmitButton`. The fluted bakelite
+`TxSelectorLever`, `Earpiece`, `TransmitterMicrophone` and `TransmitButton`. The fluted bakelite
 volume knobs have independent spindles, skirts, engraved scales and cream
 indices. Squelch and transmit A/B selection are genuine two-position levers,
 with separate hinge axles, insulated grips, quadrants and readable stops.
@@ -164,9 +171,22 @@ sealed cast pods, polished slot lips, pivot collars and ivory indices.
 A dedicated worn midtone paint/metal atlas keeps those assemblies distinct
 from the dark fascia under ordinary room lighting. All moving controls keep separate named nodes with
 `<Name>Hit` anchors on the visible faces. Wheels rotate around local Z;
-the main-power, squelch and A/B levers rotate around local X; push-buttons and the handset
-move along local −Z. PTT uses true press/release capture, including release
+the main-power, squelch and A/B levers rotate around local X; push-buttons
+move along local −Z. The earpiece lifts 0.04m along +Y while held; its fixed
+fork and leather-lined hook stay on the cabinet. PTT uses true press/release capture, including release
 outside its geometry, and a separate cancellation signal.
+
+The hollow turned bakelite receiver bell has a real inner acoustic cup,
+soft cushion, brass retaining lip, pierced diaphragm and fluted handle.
+`Earpiece` is at `(-0.06, 1.25, 1.10)`; its radius is 0.108m and the grip
+ends at Y1.434. `EarpieceHit` is local `(0, 0.050, 0.143)` at the assembly
+midpoint, with an additional `EarpieceGripHit` at `(0, 0.125, 0.048)`.
+`TransmitterMicrophone` at `(0.05, 0.93, 1.13)` stays fixed on its cast
+articulated fork. Its 0.13m protective rim encloses a genuinely drilled brass
+grille and acoustic fabric; `TransmitterMicrophoneHit` is local
+`(0, 0, 0.143)`. Both have modelled woven textile leads and threaded glands.
+The key at `(0, 0.55, 1.085)` has twin return springs, a 0.280×0.180m
+bakelite cap and inlaid PUSH TO TALK porcelain; its hit is local `(0, 0, 0.060)`.
 
 `ReceiverAReadout` / `ReceiverBReadout` identify each receiver's assigned
 memory and type. `ReceiverAFrequencyReadout` / `ReceiverBFrequencyReadout`
@@ -180,11 +200,15 @@ outgoing-voice indicator. `MicrophoneNeedle` pivots around local Z to show
 actual microphone level. Labels show only instrument settings, never pilot
 conversation or countdowns.
 
-The side retains `RadioSelectWheel`, now labelled PROGRAM MEMORY, plus
+The side retains `RadioSelectWheel`, plus
 `TypeWheel`, `CoarseTuneWheel`, `FineTuneWheel`, `ModeWheel`,
 `GeneratorLever` (the single MAIN POWER action) and `SignalNeedle`.
 `AssignAButton` and `AssignBButton` load the memory being programmed into
-receiver A or B. `SideRadio1Lamp`–`SideRadio5Lamp` indicate which memory
+receiver A or B. `AssignALamp` / `AssignBLamp` are green lens-only meshes
+beside those buttons, at side-local `(-0.085, 0.36, 0.549)` and
+`(0.275, 0.36, 0.549)`, radius 0.020m. They show whether that receiver holds
+the programmed memory and brighten briefly on an accepted load.
+`SideRadio1Lamp`–`SideRadio5Lamp` indicate which memory
 is being edited; `SideRadio1NoteHit`–`SideRadio5NoteHit` sit on the actual
 R1–R5 plaques for reference notes. They do not indicate reception or TX.
 The side signal needle measures the programmed memory without changing TX.
@@ -195,8 +219,17 @@ GeneratorLeverHit is lever-local `(0, 0, 0.139)`. The transmit window sits
 above its gate at `(-0.60, 0.77, 1.029)`, clear of the handle at both stops.
 Turned grip and paddle side surfaces use smooth normals; the cast edges,
 forged webs, bore rims and end-cap boundaries remain crisp.
+The MONITOR A + B, PROGRAM MEMORY and memory-count footer plaques
+have been removed from the geometry.
 
-Regenerate the radio and manual while preserving every other GLB and its source
+Rebuild the radio and live-ranging control anchors without exporting any
+other props:
+
+```sh
+uv run tools/build_assets.py --refresh-radio-and-rangefinder
+```
+
+Regenerate the radio alone while preserving every other GLB and its source
 position in the packed gallery:
 
 ```sh

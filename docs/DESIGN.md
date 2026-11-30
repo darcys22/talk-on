@@ -108,9 +108,9 @@ reliably over paper or HUD controls. Shift gives fine adjustment where supported
 - **C** raises a handheld magnetic sighting compass. Its sight and magnified card
   reading allow a target bearing to be read to 0.1°. Click to record it. It remains
   a held instrument, not a compass mounted on the window.
-- **R** carries or stows the proper stereo rangefinder. **P** places its tripod
-  and immediately enters the sight. The instrument can be used optically only
-  when placed. R leaves or re-enters a nearby placed unit; P picks it up again.
+- **R** carries or stows the rangefinder. **P** places its tripod without entering
+  the sight. Click its eyepiece or press R nearby to look through it. R leaves the
+  placed unit; P picks it up again.
 - **Tab** raises the handboard. Lowered, it sits low at the bottom-right; raised,
   it remains readable beside the plotting board or radio.
 - **M** raises a handheld read-only map. Measuring and drawing belong to the table.
@@ -119,20 +119,21 @@ reliably over paper or HUD controls. Shift gives fine adjustment where supported
   Clicking the dial records a time snapshot. Q puts the arm down again.
 
 The rangefinder retains its world bearing/elevation when the player walks away.
-It has separate authored coarse/fine pan and elevation wheels, an adjustable
-range drum and a built-in magnetic compass. The eyepiece has a broad rounded
+It has separate authored coarse/fine pan, elevation and zoom wheels, live
+geometry-based ranging and a built-in magnetic compass. The eyepiece has a broad rounded
 aperture, fine concentric reticle and three red readings across its top:
 AZT bearing, RNG metres and signed ELE elevation. Its rear instrument bank
 shows the same values in the same order. Bearing resolves to 0.1°, the set
-range to one metre and elevation to 0.01°; positive elevation points upwards.
+ground range to one metre and elevation to 0.01°; positive elevation points upwards.
 The tripod's coarse/fine angle wheels update those three body readings. The
-player aligns the coincidence index with the range wheels and clicks a reading
-to record it, inside the sight or on the instrument. Magnification reflects the actual camera
+player aims at the visible surface under the crosshair and clicks a reading
+to record it, inside the sight or on the instrument. RNG uses horizontal distance
+from the instrument lens to the nearest visible geometry for map plotting. Sky
+or no return shows dashes and cannot produce a range note. Magnification reflects the actual camera
 projection. The mouse wheel zooms the rangefinder between 2° and 12° camera FOV,
-starting at 4°. Ctrl-wheel adjusts the manual range by 25 m; Shift-wheel adjusts
-it by 1 m. Zoom persists through leaving, carrying and replacing the instrument,
-and resets with a new assignment. The coincidence cue follows the changing
-projection while its aligned distance stays the same. Binocular optics retain
+starting at 4°. The physical zoom wheels provide coarse and fine adjustments.
+Zoom persists through leaving, carrying and replacing the instrument,
+and resets with a new assignment. Binocular optics retain
 their separate mil scale and range estimate.
 Tripod placement needs clear, flat support on the operator's floor. It is
 rejected over the shaft, stairs or furniture. Use/pickup requires arm's reach
@@ -212,11 +213,15 @@ R1–R5. Memories store type/modulation/frequency; receivers store their assigne
 memory, volume, squelch and activity. A separate selector chooses the transmit
 receiver. Programming another memory does not select it for transmission.
 
-The front prioritises a central held handset/PTT and two-position A/B transmit lever. Each receiver
+The front has a separate early-style bell earpiece and transmitter microphone,
+a clearly labelled held PUSH TO TALK key and a two-position A/B transmit lever. Each receiver
 has its own frequency/memory window, volume knob, binary squelch lever and receive lamp;
 a TX lamp and microphone modulation meter show the current transmission. The
 right face holds memory selection, type/mode, coarse/fine tuning, signal meter,
 assign-to-A and assign-to-B buttons and the single station MAIN POWER lever.
+LOAD A/B indicators show green when the side-selected memory is assigned to
+that receiver, with an immediate brighter pulse on a successful load. These
+assignment indicators are independent of transmit selection and live RX activity.
 There are no grid digit drums, heading wheels or confirm/repeat/clear/abort
 buttons. Reference cards can still be freely placed on the cabinet.
 
@@ -226,12 +231,16 @@ remain configurable machinery. Main power has an eight-second warm-up; channel
 memories do not each contain a separate power supply or warm-up timer.
 
 **T** is held push-to-talk and **X** switches A/B, both rebindable in settings.
-PTT also works by holding the physical handset/button. Use requires being near
+PTT also works by holding the physical talk key, microphone or earpiece. Use requires being near
 the cabinet on its floor; it does not teleport or change the observer's camera.
 Press starts capture and freezes the recipient/net context. Release commits the
 recording. Switching after release cannot redirect an asynchronous result.
 Focus loss, pause, device loss and leaving reach during capture cancel reliably.
 The microphone is never locally monitored into the speakers.
+
+Routine guidance and lesson progress appear on the incoming orders and radio log.
+The middle of the view stays clear during normal play; brief screen messages
+report actual errors such as an unavailable provider or invalid interaction.
 
 The procedure is:
 

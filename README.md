@@ -70,12 +70,12 @@ post uses the short brief described in the book.
 1. **Read and observe.** Note AIR frequencies and the clock. Use **B** binoculars,
    **C** compass and the roof for a clear view. Click readings to write them down.
 2. **Range and plot.** **R** carries the rangefinder; **P** places it. Record its
-   bearing/range, then use the drafting table to plot a grid on your handboard.
+   bearing/range through its eyepiece, then use the drafting table to plot a grid on your handboard.
 3. **Program the radio.** Pull MAIN POWER and let it warm. On the right side,
    select R1–R5, set type/mode and tune coarse/fine. Load that memory into **A** or
    **B**. Both receivers monitor their assigned channels independently.
 4. **Speak the order.** Stand near the radio. Select transmit A/B with **X** or
-   the front selector. Hold **T** or the handset PTT, say the callsign, target grid
+   the front selector. Hold **T** or **PUSH TO TALK**, say the callsign, target grid
    and attack heading, then release. Keep numbers explicit: “Anvil, target grid
    zero eight three, two six seven, attack heading one eight zero.”
 5. **Check the readback.** Listen and read the wall log. Hold PTT and say
@@ -111,11 +111,11 @@ with controls directly on the 3D objects. No station shortcut moves your body.
 | Right-drag | Look around; in an optic, aim the instrument |
 | Left-drag a wheel | Operate the mechanism; use its separate coarse/fine wheels |
 | Mouse wheel over a mechanism | Step that mechanism |
-| Mouse wheel in rangefinder sight | Zoom; Ctrl-wheel adjusts coarse range, Shift-wheel fine range |
+| Mouse wheel in rangefinder sight | Zoom in/out |
 | B / V | Raise or fully stow binoculars / lower binoculars |
 | C | Raise or lower the sighting compass |
 | R | Carry/stow the rangefinder, or enter/leave a nearby placed instrument |
-| P | Place and immediately view the rangefinder, or pick it up again |
+| P | Place the rangefinder without entering its sight, or pick it up again |
 | Tab | Raise/lower your handboard |
 | M | Raise a read-only handheld reference map |
 | Q | Raise/lower your worn watch; click its face to record a time snapshot |
@@ -124,16 +124,16 @@ with controls directly on the 3D objects. No station shortcut moves your body.
 | Escape | Pause; return, retry the same assignment or leave for the atlas |
 
 The rangefinder works optically only when placed. Walk within arm's reach to
-use it; a distant R/P cannot move you to it. Its retained aim, range drum and
-magnetic bearing stay with the tripod when you leave. Binoculars follow your
+use it; after placement, click its eyepiece or press R. A distant R/P cannot move
+you to it. Its retained aim, zoom and magnetic bearing stay with the tripod when you leave. Binoculars follow your
 current gaze instead.
 
 The rangefinder's sight and rear windows share three readings: **AZT** magnetic
-bearing, **RNG** the range drum in metres, and **ELE** elevation in degrees
-(positive upwards). Adjust the coarse/fine range wheels to align the coincidence
-index, then click a reading to copy it to notes. Through the sight, the mouse
-wheel zooms, **Ctrl-wheel** adjusts range in 25 m steps and **Shift-wheel** in
-1 m steps. Zoom stays with the instrument until a new assignment. The sight has
+bearing, **RNG** live ground distance in metres, and **ELE** elevation in degrees
+(positive upwards). Aim at the visible ground, vehicle or structure; distance
+updates under the crosshair. Click a reading to copy it to notes. Sky or an
+out-of-range aim shows no return. The mouse wheel and physical coarse/fine zoom
+wheels change magnification, which stays with the instrument until a new assignment. The sight has
 a broad optical aperture, etched circular reticle and a magnification indicator.
 
 ![Rangefinder sight](docs/images/rangefinder-sight.png)
@@ -167,6 +167,11 @@ frequency windows identify A and B; receive lamps show actual pilot playback and
 the TX lamp identifies your selected transmission. Squelch controls hiss. There
 are no target digit drums, heading wheels or confirm/clear/abort command buttons.
 Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
+
+The separate earpiece, transmitter microphone and **PUSH TO TALK** key are held
+talk targets. LOAD A/B glows green when that receiver holds the selected memory,
+and pulses when loaded. Normal instructions and lesson progress stay on the
+wall paper; screen popups report errors.
 
 The [gated transmit selector](docs/images/radio-levers.png), squelch paddles and
 main-power switch have separate cast housings, pivot bearings and physical stops.

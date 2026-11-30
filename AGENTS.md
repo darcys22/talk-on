@@ -21,16 +21,19 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   finished model, not a substitute primitive. Retain reproducible authoring tools.
 - The compass stays handheld. B opens binoculars directly along the current gaze;
   B/V fully stows them. R carries/stows the rangefinder or enters/leaves a nearby
-  placed unit. P places and immediately views it, or picks it up. It works optically
-  only when placed. Leaving or using a distant tripod never moves the observer.
+  placed unit. P places it without entering the sight, or picks it up. R or a click
+  on the eyepiece enters a nearby placed unit. Leaving or using a distant tripod
+  never moves the observer.
 - The rangefinder retains world aim and has its own magnetic bearing and range
   windows. Its eyepiece top row and rear three-window bank share AZT/RNG/ELE
   readings. Keep only those three windows; the tripod's wheels update them
   without duplicate display panels or residual label plaques underneath.
-  Keep the manual coincidence range adjustment and derive magnification from
-  the actual camera projection. Normal wheel zooms the rangefinder; Ctrl-wheel
-  sets coarse range and Shift-wheel fine range. Zoom persists with the instrument
-  until equipment reset and never changes its aim, range drum or notes.
+  RNG continuously measures the visible surface under the reticle using actual
+  scene geometry, expressed as horizontal metres for plotting. Sky/no return
+  shows dashes and cannot create a range note. No manual range drum or moving
+  coincidence cue. Mouse wheel and physical coarse/fine zoom wheels change
+  magnification, derived from the actual camera projection. Zoom persists with
+  the instrument until reset and never changes its aim or records notes.
   Q raises a worn watch with the same time-of-day clock as the wall clock.
   Clicking instrument readings records snapshots on the handboard.
 - N opens the authored radio manual. Its two facing pages turn on the book; it
@@ -46,11 +49,15 @@ finished implementation for this scope, with duplicated and obsolete paths remov
 - Reference cards are small, movable, optional snapshots. FIELD/RADIOS is a real
   printer selector. Several cards coexist and can be moved/discarded independently.
   They never fill or gate the spoken target order. Do not add a card-required step.
-- The radio is one authored dual-watch cabinet. Front: held PTT/handset, A/B
+- The radio is one authored dual-watch cabinet. Front: separate early-style
+  earpiece and transmitter microphone, a held PUSH TO TALK key, A/B
   two-position transmit lever, separate receiver volume/squelch toggles, frequency windows and RX/TX
   lamps. Side: program R1–R5 type/mode/frequency and assign memories to A/B. One
   MAIN POWER action. Grid/heading drums and confirm/repeat/clear/abort buttons are
   removed: instructions are spoken. Pilot chatter/countdowns belong on the log.
+  LOAD A/B has green assignment indicators with immediate press feedback.
+  Keep normal instructions on the orders/log paper; centre-screen notices are
+  for actual errors, never routine tutorial or copied-note prose.
 - Five channel memories are distinct from two receivers. Programming selection
   must not change TX selection. Monitor A and B independently; same-net aliases
   must not duplicate a pilot or call. Capture an immutable net/call/pass context

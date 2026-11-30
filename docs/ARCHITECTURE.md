@@ -88,18 +88,24 @@ conversion at the owner boundary.
 
 `RangingTool` supplies one measurement snapshot for the rangefinder eyepiece,
 rear AZT/RNG/ELE windows and recorded notes. Azimuth uses global north-clockwise
-yaw, range is the manually adjusted drum rounded
-to a metre, and elevation uses positive-up pitch rounded to 0.01°. The body
+yaw, range is the live horizontal distance from the optical origin to the nearest
+visible surface rounded to a metre, and elevation uses positive-up pitch rounded to 0.01°. The body
 has only those three measurement windows; the tripod wheels update their shared
 state. The optical overlay owns the shared drawing/click layout for its three readings.
 
 The broad eyecup crops the live 3D camera view. Its displayed magnification is
-`tan(normal_fov / 2) / tan(optical_fov / 2)`. The coincidence cue continues to
-respond to the range wheels, with its visual separation scaled by focal length.
+`tan(normal_fov / 2) / tan(optical_fov / 2)`.
 Rangefinder wheel input changes a retained 2–12° optical FOV (default 4°);
-Ctrl-wheel and Shift-wheel adjust coarse/fine manual range instead. Zoom does
-not change the drum, aim, notes or observer pose. Equipment reset restores its
+the physical zoom wheels provide coarse/fine adjustments. Zoom does
+not change aim, notes or observer pose. Equipment reset restores its
 default FOV; leaving or picking up the instrument preserves it.
+
+Ranging queries actual visible scene meshes with cached native triangle BVHs,
+including multimesh instances. Groves retain CPU copies of their exact rendered
+instance transforms, avoiding renderer readback for queries. Camera and measurement share the authored optical
+origin. No mission truth supplies a correct distance. A no-return reading is
+explicit and cannot be copied as an old range. Placement keeps the observer's
+camera active until a separate eyepiece/R interaction enters the sight.
 
 ## Radio and aircraft
 
@@ -107,6 +113,9 @@ default FOV; leaving or picking up the instrument preserves it.
 preset, volume, squelch and RX activity. `program_memory` is the side panel's edit
 selection; `tx_slot` is the front's transmission choice. Station power/warm-up is
 shared. No caller temporarily changes a selected memory to answer a domain query.
+MechanicalRadio derives LOAD indicators from the programmed memory and receiver
+assignments. Reloading the same memory succeeds without clearing an active RX
+state; a changed assignment retires the old RX state.
 
 `begin_transmission(id)` issues an immutable context. `finish_transmission` commits
 it on release. `submit_instruction(context, parsed)` is the sole operator-command
@@ -142,6 +151,11 @@ OpenAI interpreter and prepared pilot synthesis. Its instruction-ready signal is
 applied by Main through Radio. Provider output never mutates Game. The interpreter
 receives only the transcript and minimal contact context, not unit coordinates,
 notes, cards or a hidden correct answer. Schema output is validated again locally.
+
+Typed `error_occurred` signals feed Main's brief error notice. Routine voice
+`status_changed` updates remain in settings, and normal interaction success or
+tutorial prose does not enter the HUD. Incoming orders update on mission and
+objective events; the radio log follows its identified text events.
 
 The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
 Cartesia uses manual streaming recognition/finalize plus Sonic speech; OpenAI uses

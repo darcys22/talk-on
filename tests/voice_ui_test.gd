@@ -1,11 +1,19 @@
 extends Node
 ## Actual Main/menu/input integration with replaceable external device/provider edges.
 
+class Http extends VoiceFixtures.Http:
+	var failure := ""
+	func send_json(url: String, headers: PackedStringArray, body: Dictionary, method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		if failure != "":
+			await get_tree().process_frame
+			return {"ok": false, "error": failure, "json": {}}
+		return await super.send_json(url,headers,body,method)
+
 var _failures: PackedStringArray = []
 var _main: Node
 var _voice: VoiceRadioController
 var _device: VoiceFixtures.Device
-var _http: VoiceFixtures.Http
+var _http: Http
 var _recognition_jobs: Array[VoiceRecognition] = []
 var _auto_recognition := true
 
@@ -15,8 +23,9 @@ func _ready() -> void:
 	var accumulated := Input.use_accumulated_input
 	Sound.set_muted(true, false)
 	Input.use_accumulated_input = false
-	get_window().size = Vector2i(1440, 900)
-	get_window().content_scale_size = Vector2i(1440, 900)
+	var display := Vector2i(960,600) if "--small" in OS.get_cmdline_user_args() else Vector2i(1440,900)
+	get_window().size = display
+	get_window().content_scale_size = display
 	Game.set_process(false)
 	await _run()
 	_main.queue_free()
@@ -81,7 +90,7 @@ func _new_assignment() -> void:
 func _run() -> void:
 	_voice = VoiceRadioController.new()
 	_device = VoiceFixtures.Device.new()
-	_http = VoiceFixtures.Http.new()
+	_http = Http.new()
 	_voice.device = _device
 	_voice.transport = _http
 	_voice.recognition_factory = func() -> VoiceRecognition:
@@ -98,6 +107,8 @@ func _run() -> void:
 	await _test_settings()
 	await _test_keyboard_transmission()
 	await _test_mouse_transmission()
+	await _test_error_only_hud()
+	_test_drill_fits()
 	await _test_cancel_and_focus()
 	await _test_late_completion()
 	await _test_forget_and_pause_settings()
@@ -159,15 +170,81 @@ func _test_keyboard_transmission() -> void:
 
 
 func _test_mouse_transmission() -> void:
+	for id: String in ["TransmitButton", "Earpiece", "TransmitterMicrophone"]:
+		await _new_assignment()
+		var marker: Node3D = _main.mechanical_radio.controls[id].hit
+		var target := marker.global_position
+		target = marker.to_global(Vector3(.12 if id == "TransmitButton" else .085,0,0))
+		var point: Vector2 = _main.player.camera.unproject_position(target)
+		_check(str(_main.interactable_at(point).get("id", "")) == id, "the actual %s body is a usable push-to-talk target away from its centre" % id)
+		await _button(point, true)
+		_check(_voice.recording and _main.mechanical_radio.ptt_active, "holding %s starts the same microphone controller" % id)
+		_check(_main.hud._radio_label.text.contains("RELEASE MOUSE TO SEND"), "the live PTT indicator describes the actual held input")
+		_device.pcm_chunk.emit(VoiceFixtures.tone())
+		var toolbar: Control = _main.hud.find_child("ToolMap",true,false)
+		var release := toolbar.get_global_transform_with_canvas() * (toolbar.size*.5)
+		await _button(release, false)
+		await _frames(6)
+		_check(not _voice.recording and not _main.mechanical_radio.is_dragging() and Game.radio.has_active_calls() and not _main.player.map_raised, "release over the HUD submits %s once without activating another control" % id)
 	await _new_assignment()
-	var point: Vector2 = _main.player.camera.unproject_position(_main.mechanical_radio.control_position("TransmitButton"))
-	_check(str(_main.interactable_at(point).get("id", "")) == "TransmitButton", "the finished radio's physical PTT button is the nearest visible target")
-	await _button(point, true)
-	_check(_voice.recording and _main.mechanical_radio.ptt_active, "pressing the physical PTT starts the same microphone controller")
+	await _key(KEY_TAB,true)
+	await _key(KEY_TAB,false)
+	var point: Vector2 = _main.player.camera.unproject_position(_main.mechanical_radio.control_position("Earpiece"))
+	await _button(point,true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
-	await _button(point + Vector2(250, -160), false)
+	var paper: WorldSurface = _main.surfaces.handboard
+	await _button(paper.viewport_point_on_screen(_main.player.camera,Vector2(450,500)),false)
 	await _frames(6)
-	_check(not _voice.recording and not _main.mechanical_radio.is_dragging() and Game.radio.has_active_calls(), "mouse-up outside the button submits once and releases captured input")
+	_check(not _voice.recording and Game.radio.has_active_calls() and Game.field_notes_text == "", "held earpiece capture releases over visible paper without typing or repeating a transmission")
+
+
+func _test_error_only_hud() -> void:
+	await _new_assignment()
+	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible, "training starts with no routine on-screen guidance banner")
+	_voice.request_microphone()
+	_main._use_station({"id":"clock_note"})
+	_main._use_station({"id":"radio_log_note","displayed_text":"ANVIL: Ready for tasking."})
+	await _frames()
+	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible and Game.notepad.has("time"), "microphone readiness and successful copied observations stay off the HUD")
+	_http.failure = "OpenAI request failed: fixture authentication rejection."
+	await _key(KEY_T,true)
+	_device.pcm_chunk.emit(VoiceFixtures.tone())
+	await _key(KEY_T,false)
+	await _frames(7)
+	_check(_main.hud._error_label.visible and _main.hud.error_message == _http.failure and not Game.radio.has_active_calls(), "a real provider failure becomes a brief error notice without applying a command")
+	_http.failure = ""
+	_main._process(4.1)
+	_main.hud._process(0)
+	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible, "error notices expire instead of turning into persistent status prose")
+	_main.player.global_position = Vector3.ZERO
+	await _key(KEY_R,true)
+	await _key(KEY_R,false)
+	await _key(KEY_P,true)
+	await _key(KEY_P,false)
+	_check(_main.hud.error_message != "" and _main.hud._error_label.visible, "an actual invalid tripod placement still reports its error")
+	await _new_assignment()
+	await _key(KEY_T,true)
+	_device.pcm_chunk.emit(VoiceFixtures.tone())
+	await _key(KEY_T,false)
+	await _frames(7)
+	_check(Game.radio.has_active_calls() and _main.hud.error_message == "", "successful capture, recognition and interpretation produce wall traffic without routine HUD stages")
+
+
+func _test_drill_fits() -> void:
+	var anchor := _main.tower.find_child("InstructionTextAnchor",true,false) as Node3D
+	var board := anchor.get_parent() as Node3D if anchor != null else null
+	_check(board != null,"the imported operator-drill board is present")
+	if board == null: return
+	var field := Rect2(-.65,-.34,1.30,.68)
+	for name: String in ["RadioDrillHeading","RadioDrillInstructions"]:
+		var ink := board.find_child(name,true,false) as Label3D
+		_check(ink != null,"the short machine drill has named physical ink: "+name)
+		if ink == null: continue
+		var bounds := ink.get_aabb()
+		for x: float in [bounds.position.x,bounds.end.x]:
+			for y: float in [bounds.position.y,bounds.end.y]:
+				var corner := board.to_local(ink.to_global(Vector3(x,y,0)))
+				_check(field.has_point(Vector2(corner.x,corner.y)), name+" fits completely inside the authored painted field")
 
 
 func _test_cancel_and_focus() -> void:

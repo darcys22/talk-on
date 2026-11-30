@@ -130,19 +130,24 @@ func _run() -> void:
 	_check(_main.ranging.equipped == "", "obsolete F key does not equip a rangefinder")
 	await _key(KEY_R)
 	_check(_main.ranging.equipped == "rangefinder" and not _main.ranging.optics_active, "R equips the actual rangefinder in carry mode")
-	await _ranging_action("RangeCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
-	await _ranging_action("RangeFineWheel", MOUSE_BUTTON_WHEEL_UP)
-	_check(is_equal_approx(_main.ranging.drum, 1026), "separate physical range wheels provide25m and1m adjustments")
+	var original_fov: float = _main.ranging.rangefinder_fov
+	await _ranging_action("ZoomCoarseWheel", MOUSE_BUTTON_WHEEL_UP)
+	await _ranging_action("ZoomFineWheel", MOUSE_BUTTON_WHEEL_UP)
+	_check(_main.ranging.rangefinder_fov < original_fov, "separate physical zoom wheels adjust the instrument's optics")
+	var recorded_range: float = float(Game.notepad.get("range", -1))
 	await _ranging_action("RangeReadout")
-	_check(is_equal_approx(float(Game.notepad.get("range", 0)), 1026), "clicking the real instrument range window records its displayed range")
+	_check(is_equal_approx(float(Game.notepad.get("range", -1)), recorded_range), "an undeployed instrument cannot copy an invented range into notes")
 	await _ranging_action("Eyepiece")
 	_check(not _main.ranging.optics_active, "carried rangefinder eyepiece cannot be used before placement")
 	await _key(KEY_V)
 	_check(_main.ranging.equipped == "rangefinder" and not _main.ranging.optics_active, "V is reserved for binocular lowering and leaves held rangefinder unchanged")
 	_check(_main.player.global_transform.is_equal_approx(operator_pose) and _main.player.camera.transform.is_equal_approx(observer_eye), "R equip and V never change the observer's physical pose or gaze")
 	await _key(KEY_P)
-	if not _check(_main.ranging.deployed and _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.ranging.view_camera, "P places the tripod and automatically enters its optical view"):
+	if not _check(_main.ranging.deployed and not _main.ranging.optics_active and get_viewport().get_camera_3d() == _main.player.camera, "P places the tripod while leaving the observer outside the sight"):
 		return
+	_check(_main.player.global_transform.is_equal_approx(operator_pose) and _main.player.camera.transform.is_equal_approx(observer_eye), "placement preserves the observer's body and gaze")
+	await _key(KEY_R)
+	_check(_main.ranging.optics_active and get_viewport().get_camera_3d() == _main.ranging.view_camera, "R enters the nearby placed eyepiece as a separate action")
 	var original_rf_yaw: float = _main.ranging.yaw
 	var optical_pointer := Vector2(get_viewport().get_visible_rect().size) * 0.5
 	_move(optical_pointer)

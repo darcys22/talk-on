@@ -257,7 +257,9 @@ func _run() -> void:
 	_ranging.toggle_rangefinder()
 	var observer := _player.transform
 	var observer_camera := _player.camera.transform
-	_check(_ranging.deploy() and _ranging.deployed, "the rangefinder can be placed on the roof")
+	_check(_ranging.deploy() and _ranging.deployed and not _ranging.optics_active, "the rangefinder places on the roof without auto-entering")
+	_ranging.toggle_optics()
+	_check(_ranging.optics_active, "the roof instrument enters only after deliberate eyepiece use")
 	_check(is_equal_approx(_ranging.tripod.global_position.y, Tower.ROOF_Y) and _ranging.view_camera.global_position.y > Tower.ROOF_Y + 1.0, "roof deployment keeps the tripod and optical origin upstairs")
 	_check(_player.transform.is_equal_approx(observer) and _player.camera.transform.is_equal_approx(observer_camera), "roof placement and optical entry never move the observer")
 	_check(_ranging.pick_up() and not _ranging.deployed, "the roof rangefinder can be picked up within reach")

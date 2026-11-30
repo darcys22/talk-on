@@ -16,8 +16,9 @@ func _ready() -> void:
 	_accumulated = Input.use_accumulated_input
 	Sound.set_muted(true, false)
 	Input.use_accumulated_input = false
-	get_window().size = Vector2i(1440, 900)
-	get_window().content_scale_size = Vector2i(1440, 900)
+	var display := Vector2i(960,600) if "--small" in OS.get_cmdline_user_args() else Vector2i(1440,900)
+	get_window().size = display
+	get_window().content_scale_size = display
 	await _run()
 	Sound.set_muted(_muted, false)
 	Input.use_accumulated_input = _accumulated
@@ -56,9 +57,9 @@ func _run() -> void:
 	add_child(_radio)
 	_radio.setup(model)
 	if not _check(_radio.binding_errors.is_empty(), "all finished authored radio pivots bind: " + str(_radio.binding_errors)): return
-	for id: String in ["CoarseTuneWheel", "FineTuneWheel", "VolumeWheelA", "VolumeWheelB", "SquelchLeverA", "SquelchLeverB", "TxSelectorLever", "Handset"]:
+	for id: String in ["CoarseTuneWheel", "FineTuneWheel", "VolumeWheelA", "VolumeWheelB", "SquelchLeverA", "SquelchLeverB", "TxSelectorLever", "Earpiece", "TransmitterMicrophone"]:
 		_check(ImportedAssets.first_mesh(model.find_child(id, true, false)) != null, id + " contains independent imported geometry")
-	for obsolete: String in ["GridDigitWheel1", "HeadingCoarseWheel", "HeadingFineWheel", "ConfirmButton", "RepeatButton", "ClearLever", "AbortLever", "Radio1Lamp", "SetPowerLever", "ReadFrequency"]:
+	for obsolete: String in ["GridDigitWheel1", "HeadingCoarseWheel", "HeadingFineWheel", "ConfirmButton", "RepeatButton", "ClearLever", "AbortLever", "Radio1Lamp", "SetPowerLever", "ReadFrequency", "Handset"]:
 		_check(not _radio.controls.has(obsolete) and model.find_child(obsolete, true, false) == null, "obsolete fire-control actuator is removed: " + obsolete)
 	for binary: String in ["TxSelectorLever", "SquelchLeverA", "SquelchLeverB"]:
 		_check(str(_radio.controls[binary].kind) == "lever", "binary radio selection is an actual lever: " + binary)
@@ -83,6 +84,7 @@ func _run() -> void:
 	add_child(_camera)
 	_camera.make_current()
 	await _frames()
+	await _test_load_feedback()
 	_test_panel_faces()
 	var cancel_point := _point("FineTuneWheel")
 	_move(cancel_point)
@@ -203,13 +205,68 @@ func _test_push_to_talk() -> void:
 	_button(outside, MOUSE_BUTTON_LEFT, false)
 	await _frames()
 	_check(not _radio.ptt_active and not _radio.is_dragging() and events.up == 1, "releasing outside the button completes the same recording once")
-	point = _point("Handset")
+	point = _point("Earpiece")
 	_move(point)
 	_button(point, MOUSE_BUTTON_LEFT, true)
 	_radio.cancel_drag()
 	_button(point, MOUSE_BUTTON_LEFT, false)
-	_check(events.down == 2 and events.cancel == 1 and events.up == 1, "cancelled handset capture never commits partial audio on a later mouse-up")
+	_check(events.down == 2 and events.cancel == 1 and events.up == 1, "cancelled earpiece capture never commits partial audio on a later mouse-up")
+	for id: String in ["Earpiece", "TransmitterMicrophone", "TransmitButton"]:
+		var reach := .15 if id == "TransmitButton" else .09
+		for offset: Vector2 in [Vector2(-reach,0),Vector2(reach,0),Vector2(0,-.08),Vector2(0,.08)]:
+			_point(id)
+			var marker: Node3D = _radio.controls[id].hit
+			point = _camera.unproject_position(marker.to_global(Vector3(offset.x,offset.y,0)))
+			var hit := _radio.hit_test(_camera, point)
+			_check(str(hit.get("id", "")) == id, "visible %s rim/body can be held off-centre at %s" % [id,offset])
+			var before := int(events.down)
+			_button(point, MOUSE_BUTTON_LEFT, true)
+			await _frames()
+			_button(point+Vector2(260,-140), MOUSE_BUTTON_LEFT, false)
+			await _frames()
+			_check(events.down == before+1 and events.up == events.down-events.cancel and not _radio.is_dragging(), "every visible %s region preserves one held push-to-talk through an outside release" % id)
+	var grip := _radio.model.find_child("EarpieceGripHit", true, false) as Node3D
+	_check(grip != null, "the authored earpiece retains a reachable turned grip")
+	if grip != null:
+		_point("Earpiece")
+		point = _camera.unproject_position(grip.global_position)
+		_check(str(_radio.hit_test(_camera,point).get("id","")) == "Earpiece", "the upper grip works as well as the bell lip")
 	_check(Game.radio.active_conversations().is_empty(), "holding a microphone actuator never invents a target order")
+
+
+func _test_load_feedback() -> void:
+	var tx := Game.radio.tx_slot
+	_check(_radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B"), "LOAD queries compare each receiver to the current programmed memory")
+	_check(not _radio.is_programmed_memory_loaded("Z"), "an invalid receiver has no assignment indicator")
+	var lamps: Dictionary = _radio.get("_lamp_materials")
+	for material: BaseMaterial3D in lamps.get("LOADA",[]): _check(material.emission_enabled and not Game.radio.generator_on,"assignment indicators remain visible independently of live station power")
+	Game.radio.toggle_generator()
+	Game.radio.tick(Radio.WARM_TIME+.1)
+	_radio.set_receive_activity("A",true)
+	await _click("AssignAButton")
+	_check(bool(Game.radio.receivers.A.rx), "reloading the same memory preserves the currently playing receiver indication")
+	_check(not (lamps.get("LOADA",[]) as Array).is_empty() and not (lamps.get("LOADB",[]) as Array).is_empty(), "both LOAD controls bind actual independent green lens materials")
+	for material: BaseMaterial3D in lamps.get("LOADA",[]):
+		_check(material.emission_enabled and material.emission_energy_multiplier > 2.0, "loading an already assigned memory gives an immediate bright green success pulse")
+	_radio._process(.8)
+	for material: BaseMaterial3D in lamps.get("LOADA",[]):
+		_check(material.emission_enabled and is_equal_approx(material.emission_energy_multiplier,1.1), "the success pulse settles to a steady assignment indicator")
+	await _click("AssignAButton")
+	for material: BaseMaterial3D in lamps.get("LOADA",[]):
+		_check(material.emission_energy_multiplier > 2.0, "reloading that same memory restarts the visible pulse")
+	Game.radio.select_memory("R3")
+	await _frames()
+	_check(not _radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B"), "changing the programmed memory immediately updates both assignment queries")
+	_radio.set_receive_activity("B",true)
+	await _click("AssignBButton")
+	_check(_radio.is_programmed_memory_loaded("B") and Game.radio.tx_slot == tx and Game.radio.program_memory == "R3", "LOAD B assigns the viewed memory without changing transmit or programming selection")
+	_check(not bool(Game.radio.receivers.B.rx), "loading a different memory clears the old receiver's activity indication")
+	for material: BaseMaterial3D in lamps.get("LOADA",[]): _check(not material.emission_enabled,"the other memory's old success pulse cannot show a false assignment")
+	Game.radio.select_memory("R1")
+	await _frames()
+	_check(_radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B") and Game.radio.tx_slot == tx, "returning to a saved memory reveals its receiver without selecting it for TX")
+	Game.radio.toggle_generator()
+	await _frames()
 
 
 func _unhandled_input(event: InputEvent) -> void:

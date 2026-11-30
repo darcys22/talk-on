@@ -87,6 +87,8 @@ func _ready() -> void:
 		if cloth != null: _windsock_cloth.append(cloth)
 	_build_stations()
 	Game.log_line.connect(func(_who: String, _text: String) -> void: _update_radio_log())
+	Game.mission_started.connect(func(_assignment: Dictionary) -> void: _update_paper())
+	Game.objectives_changed.connect(_update_paper)
 	for at in [Vector3(0, 2.93, 0.55), Vector3(-1.95, 3.01, 3.0), Vector3(1.95, 3.01, 3.0), Vector3(-2.5, 2.93, -1.6), Vector3(.40, 2.005, 2.27)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at + Vector3.UP * FLOOR_Y
@@ -105,6 +107,7 @@ func configure_post(profile: Dictionary) -> void:
 	refresh_station_positions()
 	_update_windsock()
 	if _log_label != null: _log_label.text = _post_callsign() + " / RADIO LOG\n--------------------------"
+	if _orders_label != null: _update_paper()
 
 
 func _post_callsign() -> String:
@@ -201,12 +204,14 @@ func _build_stations() -> void:
 	var board := _place("radio_procedure_board", Vector3(3.05, FLOOR_Y + 2.85, 1.50), PI)
 	board.scale = Vector3.ONE * 1.25
 	var instruction_anchor := board.find_child("InstructionTextAnchor", true, false) as Node3D
-	var heading := _paper(instruction_anchor, 52, 0.0010, 1270)
-	heading.text = "RADIO / OPERATOR'S DRILL"
-	var instructions := _paper(instruction_anchor, 42, 0.0010, 1270)
+	var heading := _paper(instruction_anchor, 52, 0.0010, 1180)
+	heading.name = "RadioDrillHeading"
+	heading.text = "RADIO DRILL"
+	var instructions := _paper(instruction_anchor, 42, 0.0010, 1180)
+	instructions.name = "RadioDrillInstructions"
 	_left_ink(instructions)
-	instructions.position.y = -0.09
-	instructions.text = "1. MAIN POWER ON; WAIT FOR STATION READY\n2. SIDE: SELECT A MEMORY R1-R5\n3. SET TYPE / MODE; TUNE COARSE + FINE\n4. ASSIGN THE MEMORY TO RECEIVER A OR B\n5. FRONT: SELECT A / B TO TRANSMIT [X]\n6. NEAR THE RADIO, HOLD PTT [T] TO SPEAK\n   SAY CALLSIGN, TARGET GRID, ATTACK HEADING\n7. RELEASE PTT; LISTEN AND READ WALL LOG\n8. CHECK READBACK: SAY 'READBACK CORRECT'\n   UNCLEAR? SAY 'SAY AGAIN'; WRONG? 'CORRECTION'\n9. ON APPROACH: SAY 'CLEARED HOT'\n   SAY 'ABORT' TO CANCEL BEFORE RELEASE\n10. BOTH RECEIVERS LISTEN; REPLY ON THE RIGHT NET"
+	instructions.position.y = -0.10
+	instructions.text = "1  MAIN POWER ON — wait for READY\n2  SIDE: select R1–R5, type and frequency\n3  LOAD A or B — green confirms this memory\n4  FRONT: choose transmit A/B [X]\n5  Hold PUSH TO TALK [T]; release to send\n6  Say callsign, grid and attack heading\n7  Check readback: 'READBACK CORRECT'\n8  'CORRECTION…' or 'SAY AGAIN' if needed\n9  On approach: 'CLEARED HOT' / 'ABORT'"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D
@@ -241,7 +246,6 @@ func _process(delta: float) -> void:
 	if _speed_needle != null:
 		_speed_needle.rotation.z = deg_to_rad(115.0 - minf(Game.wind_speed, 20.0) * 11.5)
 	_update_clock()
-	_update_paper()
 
 
 func _update_paper() -> void:

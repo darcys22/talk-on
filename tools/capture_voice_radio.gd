@@ -66,11 +66,13 @@ func _capture() -> void:
 		Game.radio.set_receiver_rx("B",true)
 		await _save("02_dual_reception" + suffix)
 		var context := Game.radio.begin_transmission("art-ptt" + suffix)
-		mechanical.ptt_active = true
+		if not _press_control(mechanical,camera,"TransmitButton"):
+			await _finish(1)
+			return
 		mechanical.microphone_level = .65
 		await _save("03_transmitting_A_monitoring_B" + suffix)
+		_release_control(mechanical)
 		Game.radio.cancel_transmission(context)
-		mechanical.ptt_active = false
 		mechanical.microphone_level = 0
 		Game.radio.set_receiver_rx("A",false)
 		Game.radio.set_receiver_rx("B",false)
@@ -78,6 +80,16 @@ func _capture() -> void:
 		camera.position = Vector3(-.05,31.62,2.80)
 		camera.look_at(Vector3(1.76,31.38,2.80))
 		await _save("04_programming_side" + suffix)
+		for slot: String in ["A","B"]:
+			if not _press_control(mechanical,camera,"Assign" + slot + "Button"):
+				await _finish(1)
+				return
+			await _save("04e_load_" + slot + "_success_pulse" + suffix,1)
+			_release_control(mechanical)
+			for frame in 45: await get_tree().process_frame
+			await _save("04f_load_" + slot + "_assigned" + suffix)
+		Game.radio.assign_receiver("A","R1")
+		Game.radio.assign_receiver("B","R2")
 		Game.radio.toggle_generator()
 		await _save("04b_programming_power_off" + suffix)
 		var receiver := tower.radio_model.find_child("ReceiverSidePanel", true, false) as Node3D
@@ -88,20 +100,64 @@ func _capture() -> void:
 		Game.radio.toggle_generator()
 		Game.radio.tick(Radio.WARM_TIME + .1)
 		await _save("04d_power_on_closeup" + suffix)
+		camera.fov = 44
+		camera.position = tower.radio_model.to_global(Vector3(.45,1.35,2.65))
+		camera.look_at(tower.radio_model.to_global(Vector3(0,.99,1.17)))
+		await _save("06_receiver_assembly_rest" + suffix)
+		for id: String in ["Earpiece","TransmitterMicrophone","TransmitButton"]:
+			var held_context := Game.radio.begin_transmission("art-held-" + id + suffix)
+			if not _press_control(mechanical,camera,id):
+				await _finish(1)
+				return
+			mechanical.microphone_level = .55
+			await _save("06_" + id.to_snake_case() + "_held" + suffix)
+			_release_control(mechanical)
+			Game.radio.cancel_transmission(held_context)
+			mechanical.microphone_level = 0
+			await _save("06_" + id.to_snake_case() + "_released" + suffix)
 		camera.fov = 61
 		camera.position = Vector3(.40,32.60,-.10)
 		camera.look_at(Vector3(3.20,31.40,2.80))
 		await _save("05_cabinet_three_quarter" + suffix)
+		camera.fov = 35
+		camera.position = Vector3(3.05,Tower.FLOOR_Y+Player.EYE_HEIGHT,-.70)
+		camera.look_at(Vector3(3.05,Tower.FLOOR_Y+2.85,1.47))
+		await _save("07_radio_drill" + suffix)
 	print("VOICE RADIO CAPTURE PASSED")
-	await Sound.shutdown()
-	get_tree().quit(0)
+	await _finish(0)
 
 
-func _save(name: String) -> void:
-	for frame in 12: await get_tree().process_frame
+func _press_control(mechanical: MechanicalRadio,camera: Camera3D,id: String) -> bool:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.position = camera.unproject_position(mechanical.control_position(id))
+	var hit := mechanical.hit_test(camera,event.position)
+	if str(hit.get("id","")) != id:
+		push_error("Radio capture pointer missed " + id + ": " + str(hit))
+		return false
+	mechanical.handle_pointer(event,hit)
+	return true
+
+
+func _release_control(mechanical: MechanicalRadio) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = false
+	event.position = Vector2(-80,-80)
+	mechanical.handle_pointer(event,{})
+
+
+func _save(name: String,frames: int = 12) -> void:
+	for frame in frames: await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(_output.path_join(name))
 	print("VOICE RADIO REVIEW: " + _output.path_join(name))
+
+
+func _finish(code: int) -> void:
+	await Sound.shutdown()
+	get_tree().quit(code)
 
 
 func _build_environment() -> void:

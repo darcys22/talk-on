@@ -3,9 +3,9 @@ extends Node
 
 const SIZES: Array[Vector2i] = [Vector2i(1440,900),Vector2i(960,600)]
 const CASES := [
-	{"id":"level","bearing":26.5,"pitch":-1.6,"range":1200.0},
-	{"id":"depression","bearing":6.0,"pitch":-11.03,"range":412.0},
-	{"id":"elevation","bearing":359.9,"pitch":19.99,"range":4000.0},
+	{"id":"level","bearing":26.5,"pitch":-1.6},
+	{"id":"depression","bearing":6.0,"pitch":-11.03},
+	{"id":"elevation","bearing":359.9,"pitch":19.99},
 ]
 
 var _main: Node
@@ -46,7 +46,6 @@ func _capture() -> void:
 		await _finish(1)
 		return
 	tool.lower_optics()
-	_main._notice_time = 0.0
 	var review := Camera3D.new()
 	review.near = .04
 	review.far = 9000
@@ -61,7 +60,6 @@ func _capture() -> void:
 			player.camera.fov = Player.FOV_NORMAL
 			tool.yaw = float(sample.bearing)
 			tool.pitch = float(sample.pitch)
-			tool.drum = float(sample.range)
 			tool._sync_tripod()
 			tool._process(0)
 			var body: Node3D = tool.body
@@ -83,6 +81,10 @@ func _capture() -> void:
 			await _save("03_sight_" + str(sample.id) + suffix)
 			tool.lower_optics()
 			if str(sample.id) == "depression":
+				if not bool(tool.measurement_snapshot().has_return):
+					push_error("The depression review must aim at visible ground before recording it")
+					await _finish(1)
+					return
 				review.make_current()
 				for key: String in ["BearingReadout","RangeReadout","ElevationReadout"]:
 					var anchor := body.find_child(key + "Hit",true,false) as Node3D
@@ -133,8 +135,7 @@ func _capture_zoom() -> bool:
 			if not tool.deploy():
 				push_error("Zoom review placement failed in " + scene + ": " + tool.status)
 				return false
-			_main._notice_time = 0.0
-			tool.drum = 1200.0
+			tool.toggle_optics()
 			tool._process(0)
 			var sample := tool.measurement_snapshot()
 			var aim := tool.view_camera.global_transform
@@ -151,7 +152,7 @@ func _capture_zoom() -> bool:
 				push_error("Normal wheel did not zoom in to the 2 degree limit")
 				return false
 			if tool.measurement_snapshot() != sample or not tool.view_camera.global_transform.is_equal_approx(aim):
-				push_error("Optical zoom changed the observed aim or manually set measurements")
+				push_error("Optical zoom changed the observed aim or live measurements")
 				return false
 	return true
 
@@ -160,7 +161,6 @@ func _capture_stairs() -> void:
 	TestSession.start(0,_main)
 	Game.paused = true
 	_main.player.active = false
-	_main._notice_time = 0.0
 	var tower: Tower = _main.tower
 	var player: Player = _main.player
 	var base := tower.find_child("StairBaseAnchor",true,false) as Node3D

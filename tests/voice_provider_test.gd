@@ -37,9 +37,13 @@ func _run() -> void:
 	service.instruction_ready.connect(func(context: Dictionary, instruction: Dictionary) -> void: _received.append({"context": context, "instruction": instruction}))
 	service.speech_delivered.connect(func(id: String) -> void: _delivered.append(id))
 	service.speech_started.connect(func(_id: String, slot: String) -> void: _rx_started.append(slot))
+	var errors: PackedStringArray = []
+	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
 	add_child(service)
 	await get_tree().process_frame
 	_check(not bool(service.settings().openai_configured), "isolated service never reads the player's credentials")
+	_check(not service.begin_ptt({"utterance_id":"missing-key"}) and errors.size() == 1 and errors[0].contains("OpenAI key"), "an unusable provider configuration emits a typed error instead of a routine stage")
+	errors.clear()
 	service.save_settings({"provider": "openai", "unexpected_secret": "must-not-export"}, "fixture-openai-key", "fixture-cartesia-key")
 	_check(service.ready_problem() == "", "configured selected provider is usable")
 	_check(not JSON.stringify(service.settings()).contains("fixture-openai-key"), "public settings never expose a key")
@@ -54,6 +58,9 @@ func _run() -> void:
 	_check(_received.size() == 1 and str(_received[0].context.receiver) == "A", "async result retains the original transmit receiver")
 	_check(str(_received[0].instruction.transcript).begins_with("Anvil"), "the actual recognized transcript is attached locally")
 	_check(str(_received[0].instruction.grid) == "083-267", "leading-zero grid survives interpretation")
+	_check(errors.is_empty(), "successful capture, recognition and interpretation emit no error events")
+	service.device_event({"type":"playback_error","id":"retired-playback","message":"Late error from cancelled playback."})
+	_check(errors.is_empty(), "a retired playback cannot raise an unrelated current error")
 	_check(not JSON.stringify(http.calls[0].body).contains("frequency") and not JSON.stringify(http.calls[0].body).contains("targets"), "interpreter receives only minimum channel context and no world truth")
 	var emitted := _received.size()
 	service.cancel()

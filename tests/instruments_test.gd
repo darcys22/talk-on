@@ -103,46 +103,40 @@ func _run() -> void:
 func _rangefinder_readings() -> void:
 	var tool: RangingTool = _main.ranging
 	var player: Player = _main.player
-	player.look_heading(0, -0.0001)
-	_check(tool.measurement_snapshot().text.elevation == "+00.00", "tiny negative pitch normalizes to positive zero rather than a negative-zero reading")
-	player.look_heading(359.97, -11.03)
+	player.look_heading(359.97, -0.0001)
 	await _key(KEY_R)
-	tool.drum = 1234.6 # A fractional wheel pull must round identically everywhere.
-	await _frames()
-	var held: Dictionary = tool.measurement_snapshot()
-	_check(is_zero_approx(float(held.azimuth)) and is_equal_approx(float(held.range), 1235.0), "azimuth wraps through north and the displayed drum rounds to the nearest metre")
-	_check(is_equal_approx(float(held.elevation), -11.03), "held elevation reads the current physical sight pitch with a positive-up sign")
-	_check(held.text.azimuth == "000.0" and held.text.range == "1235" and held.text.elevation == "-11.03", "the canonical snapshot retains instrument precision and leading zeros")
-	_assert_rangefinder_windows(tool, held)
+	var held := tool.measurement_snapshot()
+	_check(held.text.azimuth == "000.0" and held.text.elevation == "+00.00", "bearing wraps through north and tiny negative elevation normalizes to positive zero")
+	_check(not held.has_return and held.range == null and held.text.range == "----", "carried optics show no fabricated range before placement")
+	var notes_before := Game.recorded_entries.duplicate(true)
+	tool.note_range()
+	_check(Game.recorded_entries == notes_before, "an undeployed reading cannot overwrite observations")
+	player.global_position = _main.tower.post_to_world(Vector3(3.3, Tower.ROOF_Y, 0))
+	player.look_heading(90, -1.6)
 	var observer := player.global_transform
 	var gaze := player.camera.global_transform
 	await _key(KEY_P)
-	_check(tool.deployed and tool.optics_active, "P places the finished rangefinder and enters its eyepiece")
-	_check(player.global_transform.is_equal_approx(observer) and player.camera.global_transform.is_equal_approx(gaze), "placing and viewing the instrument leaves the observer in place")
-	var optical: Dictionary = tool.measurement_snapshot()
-	_check(optical == held, "placing the rangefinder preserves the values visible in its carried windows")
-	var old_azimuth := float(optical.azimuth)
-	var old_elevation := float(optical.elevation)
-	tool._adjust("PanFineWheel", 1.0)
-	tool._adjust("ElevationFineWheel", 1.0)
-	await _frames()
-	_check(is_equal_approx(float(tool.measurement_snapshot().azimuth), fposmod(old_azimuth + .1, 360.0)) and is_equal_approx(float(tool.measurement_snapshot().elevation), old_elevation + .1), "the retained tripod wheels update the three top canonical measurement windows")
-	_assert_rangefinder_windows(tool, tool.measurement_snapshot())
-	tool._adjust("PanFineWheel", -1.0)
-	tool._adjust("ElevationFineWheel", -1.0)
-	await _frames()
-	var expected_zoom := tan(deg_to_rad(player.camera.fov * .5)) / tan(deg_to_rad(tool.view_camera.fov * .5))
-	_check(is_equal_approx(tool.optical_magnification(), expected_zoom), "eyepiece magnification comes from the current perspective cameras")
-	var previous_fov := player.camera.fov
-	player.camera.fov = 60.0
-	_check(is_equal_approx(tool.optical_magnification(), tan(deg_to_rad(30.0)) / tan(deg_to_rad(tool.view_camera.fov * .5))), "magnification updates when the source camera changes")
-	player.camera.fov = previous_fov
-	await _optical_aim(Vector2(20, -400))
-	var raised: Dictionary = tool.measurement_snapshot()
-	_check(float(raised.azimuth) > 0.0 and float(raised.azimuth) < 1.0 and float(raised.elevation) > 0.0, "optical aiming wraps azimuth across north and moves elevation through zero")
-	var physical_elevation := rad_to_deg(asin((-tool.body.global_basis.z.normalized()).y))
-	_check(absf(float(raised.elevation) - physical_elevation) <= .0051, "signed elevation agrees with the actual authored instrument aim")
-	_assert_rangefinder_windows(tool, raised)
+	_check(tool.deployed and not tool.optics_active and get_viewport().get_camera_3d() == player.camera, "P places the rangefinder without entering its eyepiece")
+	_check(player.global_transform.is_equal_approx(observer) and player.camera.global_transform.is_equal_approx(gaze), "placement preserves observer position and gaze")
+	var optical_origin := tool.body.find_child("OpticalOrigin", true, false) as Node3D
+	_check(optical_origin != null, "the authored objective-front optical origin exists")
+	if optical_origin == null: return
+	await _key(KEY_R)
+	_check(tool.optics_active and tool.view_camera.global_transform.is_equal_approx(optical_origin.global_transform), "R deliberately enters the exact authored objective viewpoint")
+
+	# This is a real authored vehicle in a known visible test location, not a
+	# mission-coordinate shortcut or a substitute collision primitive.
+	var truck := ImportedAssets.make("truck")
+	truck.name = "VisibleRangeTestTruck"
+	_main.add_child(truck)
+	truck.global_position = Vector3(500, 0, 0)
+	_aim_at(tool, truck.global_position + Vector3(0, 1.5, 0))
+	var reading := tool.measurement_snapshot()
+	var actual_origin := optical_origin.global_position
+	var expected_ground := Vector2(truck.global_position.x - actual_origin.x, truck.global_position.z - actual_origin.z).length()
+	_check(reading.has_return and absf(float(reading.range) - expected_ground) < 5.0, "the live ray measures the visible authored vehicle surface rather than the ground behind it")
+	_check(reading.has_return and float(reading.slant_range) > float(reading.range), "the display converts the visible surface hit to horizontal metres from the instrument for plotting")
+	_assert_rangefinder_windows(tool, reading)
 	for dimensions: Vector2i in [Vector2i(1440,900), Vector2i(960,600)]:
 		get_window().size = dimensions
 		get_window().content_scale_size = dimensions
@@ -152,44 +146,86 @@ func _rangefinder_readings() -> void:
 			Game.clear_note(key)
 			var cell: Rect2 = RangingOverlay.readout_layout(Vector2(dimensions))[field]
 			await _click(cell.get_center())
-			_check(is_equal_approx(float(Game.notepad.get(key, -9999)), float(raised[field])), "%s optical reading records exactly the visible value at %dx%d" % [field,dimensions.x,dimensions.y])
-		_check(str(Game.recorded_entries.back().text) == "ELE %s°" % str(raised.text.elevation), "elevation notes preserve the signed hundredth-degree reading")
-	# Tuning the coincidence drum still requires the operator's own adjustment.
-	var old_range := float(raised.range)
-	var wheel := InputEventMouseButton.new()
-	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
-	wheel.pressed = true
-	wheel.ctrl_pressed = true
-	wheel.position = get_viewport().get_visible_rect().size * .5
-	Input.parse_input_event(wheel)
-	await _frames()
-	_check(is_equal_approx(float(tool.measurement_snapshot().range), old_range + 25.0), "the redesigned sight retains manual coarse coincidence ranging")
-	var remembered: Dictionary = tool.measurement_snapshot()
+			_check(is_equal_approx(float(Game.notepad.get(key, -9999)), float(reading[field])), "%s notes copy the live displayed reading at %dx%d" % [field,dimensions.x,dimensions.y])
+		_check(str(Game.recorded_entries.back().text) == "ELE %s°" % str(reading.text.elevation), "elevation notes preserve signed hundredth-degree precision")
+
+	truck.hide()
+	tool._process(.11)
+	var behind := tool.measurement_snapshot()
+	_check(behind.has_return and float(behind.range) > float(reading.range) + 10.0, "hiding a vehicle exposes the rendered ground behind it without a stale target return")
+	truck.show()
+	tool._process(.11)
+	_check(tool.measurement_snapshot() == reading, "restoring visible geometry restores its actual range")
+
+	# A real fabric recognition panel at the objective tests near clipping and
+	# a transparent surface in front of the same far vehicle.
+	var panel := ImportedAssets.make("recognition_panel")
+	_main.add_child(panel)
+	var direction := -optical_origin.global_basis.z.normalized()
+	panel.global_transform = Transform3D(Basis.looking_at(direction, Vector3.UP) * Basis(Vector3.RIGHT, PI * .5), optical_origin.global_position + direction * .17)
+	panel.global_position += panel.global_basis.x * .3 + panel.global_basis.z * .2
+	tool._process(.11)
+	var close := tool.measurement_snapshot()
+	_check(close.has_return and float(close.slant_range) < .25, "a real near-objective obstruction is measured instead of being skipped by a forward camera offset")
+	var clear_glass := StandardMaterial3D.new()
+	clear_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear_glass.albedo_color = Color(1,1,1,.1)
+	for mesh: MeshInstance3D in panel.find_children("*", "MeshInstance3D", true, false): mesh.material_override = clear_glass
+	tool._process(.11)
+	_check(tool.measurement_snapshot() == reading, "a transparent visible surface does not obscure the opaque return behind it")
+	panel.free()
+	truck.free()
+
+	var grove := ValleyAssets.wood()
+	_main.add_child(grove)
+	var forest := grove.get_child(0) as MultiMeshInstance3D
+	_check(forest != null, "the range fixture uses the game's real authored MultiMesh grove")
+	if forest != null:
+		forest.multimesh.visible_instance_count = 1
+		var authored: Array = forest.multimesh.get_meta("instance_transforms")
+		var local_centre: Vector3 = (authored[0] as Transform3D) * forest.multimesh.mesh.get_aabb().get_center()
+		grove.global_position = Vector3(500,10,50) - local_centre
+		var tree_point := forest.global_transform * local_centre
+		_aim_at(tool, tree_point)
+		var tree_reading := tool.measurement_snapshot()
+		_check(tree_reading.has_return and absf(float(tree_reading.range) - Vector2(tree_point.x - optical_origin.global_position.x, tree_point.z - optical_origin.global_position.z).length()) < 20.0, "visible MultiMesh tree instances participate in the live surface query")
+		forest.multimesh.visible_instance_count = 0
+		tool._process(.11)
+		var no_tree := tool.measurement_snapshot()
+		_check(no_tree.has_return and float(no_tree.range) > float(tree_reading.range) + 20.0, "MultiMesh visible-instance count hides its range surfaces too")
+	grove.free()
+
+	# A flat patch tests the actual StaticBatch terrain and a pose change that
+	# is recorded in the same frame, before the normal ten-Hz refresh.
+	var ground_point := Vector3(400,0,-80)
+	_aim_at(tool, ground_point)
+	var ground := tool.measurement_snapshot()
+	_check(ground.has_return and absf((ground.hit_position as Vector3).y) < .01, "the static-batched terrain is an actual mesh return")
+	_check(ground.has_return and absf(float(ground.range) - Vector2(ground_point.x - optical_origin.global_position.x, ground_point.z - optical_origin.global_position.z).length()) < 1.0, "ground range starts at the current lens rather than the world's origin")
+	tool.pitch = 19.99
+	tool._sync_tripod()
+	tool.note_range()
+	var sky := tool.measurement_snapshot()
+	_check(not sky.has_return and sky.range == null and sky.text.range == "----", "sky returns clear dashes instead of retaining the previous number")
+	_check(is_equal_approx(float(Game.notepad.range), float(reading.range)), "a no-return click in the same frame cannot overwrite the last valid range note")
+	tool._process(0)
+	_assert_rangefinder_windows(tool, sky)
+	_check(sky.text.elevation == "+19.99", "elevation remains live while range has no return")
+
+	_aim_at(tool, ground_point)
+	tool.note_range()
+	var current := tool.measurement_snapshot()
+	_check(is_equal_approx(float(Game.notepad.range), float(current.range)), "a same-frame aim and record uses the same fresh surface as the displayed snapshot")
 	await _key(KEY_R)
 	player.look_heading(126.4, -4.25)
 	await _frames()
-	_check(tool.deployed and not tool.optics_active and tool.measurement_snapshot() == remembered, "leaving the eyepiece retains the placed instrument readings while the observer looks elsewhere")
-	_assert_rangefinder_windows(tool, remembered)
-	var elevation_hit := tool.body.find_child("ElevationReadoutHit", true, false) as Node3D
-	_check(elevation_hit != null, "the finished body has an authored elevation reading and click anchor")
-	if elevation_hit != null:
-		var eye := player.camera.global_transform
-		player.camera.global_position = elevation_hit.global_position + elevation_hit.global_basis.z * .8
-		player.camera.look_at(elevation_hit.global_position)
-		var point := player.camera.unproject_position(elevation_hit.global_position)
-		_check(str(tool.hit_test(player.camera, point).get("id", "")) == "ElevationReadout", "the actual exterior elevation glass can be selected without its neighbouring windows")
-		Game.clear_note("elevation")
-		await _click(point)
-		_check(is_equal_approx(float(Game.notepad.get("elevation", -9999)), float(remembered.elevation)), "clicking the exterior elevation window records the same value as the eyepiece")
-		player.camera.global_transform = eye
+	_check(not tool.optics_active and tool.measurement_snapshot() == current, "the rear windows keep the placed instrument aim while the observer looks elsewhere")
 	await _key(KEY_R)
-	_check(tool.optics_active, "R re-enters a nearby placed instrument without moving it")
+	_check(tool.optics_active, "R re-enters a nearby placed instrument")
 	await _key(KEY_P)
-	_check(not tool.deployed and not tool.optics_active and tool.equipped == "rangefinder", "P picks the instrument up into its carried state")
-	await _frames()
-	_check(is_equal_approx(float(tool.measurement_snapshot().elevation), -4.25), "picked-up readings return to the observer's current sight pitch")
+	_check(not tool.deployed and not tool.optics_active and tool.equipped == "rangefinder" and not tool.measurement_snapshot().has_return, "P picks up the instrument and ends its live range return")
 	await _key(KEY_R)
-	_check(tool.equipped == "" and not tool.optics_active, "R fully stows the carried rangefinder")
+	_check(tool.equipped == "" and not tool.optics_active, "R fully stows the carried instrument")
 
 
 func _rangefinder_zoom() -> void:
@@ -197,57 +233,64 @@ func _rangefinder_zoom() -> void:
 	await _frames()
 	var tool: RangingTool = _main.ranging
 	var player: Player = _main.player
-	player.look_heading(26.5, -1.6)
+	player.global_position = _main.tower.post_to_world(Vector3(3.3, Tower.ROOF_Y, 0))
+	player.look_heading(90, -1.6)
 	await _key(KEY_R)
 	await _key(KEY_P)
-	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, 4.0), "a fresh rangefinder sight starts at its four-degree field of view")
+	_check(tool.deployed and not tool.optics_active, "fresh deployment leaves the observer outside the optic")
+	await _key(KEY_R)
+	_aim_at(tool, Vector3(500,0,0))
+	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, 4.0), "a fresh sight starts at four degrees")
 	var observer := player.global_transform
 	var gaze := player.camera.global_transform
-	var readings := tool.measurement_snapshot()
+	var reading := tool.measurement_snapshot()
 	var notes := Game.recorded_entries.duplicate(true)
-	var cue := tool.split_offset()
 	await _wheel(MOUSE_BUTTON_WHEEL_UP)
-	var zoomed := tool.view_camera.fov
-	_check(zoomed < 4.0 and is_equal_approx(float(tool.measurement_snapshot().range), float(readings.range)), "normal wheel zooms the sight inward without adjusting the manual range drum")
-	var focal_scale := tan(deg_to_rad(2.0)) / tan(deg_to_rad(zoomed * .5))
-	_check(absf(cue) > 1.0 and absf(cue) < 100.0 and is_equal_approx(tool.split_offset(), cue * focal_scale), "manual coincidence error follows the actual optical image scale when zoom changes")
+	_check(tool.view_camera.fov < 4.0 and tool.measurement_snapshot() == reading, "normal wheel zooms without changing the actual range or aim")
 	await _wheel(MOUSE_BUTTON_WHEEL_DOWN)
-	_check(is_equal_approx(tool.view_camera.fov, 4.0), "one outward notch reverses an inward notch away from the zoom stops")
+	_check(is_equal_approx(tool.view_camera.fov, 4.0), "one outward notch reverses an inward notch")
 	await _wheel(MOUSE_BUTTON_WHEEL_UP, false, false, 20)
-	_check(is_equal_approx(tool.view_camera.fov, 2.0), "repeated inward wheel movement stops at the two-degree optical limit")
+	_check(is_equal_approx(tool.view_camera.fov, 2.0), "inward zoom stops at two degrees")
 	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, false, false, 40)
-	_check(is_equal_approx(tool.view_camera.fov, 12.0), "repeated outward wheel movement stops at the twelve-degree optical limit")
-	_check(tool.measurement_snapshot() == readings and Game.recorded_entries == notes, "zooming both ways never changes aim, range readings or recorded observations")
-	_check(player.global_transform.is_equal_approx(observer) and player.camera.global_transform.is_equal_approx(gaze), "zooming never moves or rotates the observer")
-	var fov := tool.view_camera.fov
+	_check(is_equal_approx(tool.view_camera.fov, 12.0), "outward zoom stops at twelve degrees")
+	_check(tool.measurement_snapshot() == reading and Game.recorded_entries == notes, "zoom never fabricates range values or records observations")
+	_check(player.global_transform.is_equal_approx(observer) and player.camera.global_transform.is_equal_approx(gaze), "zoom never moves or rotates the observer")
 	await _wheel(MOUSE_BUTTON_WHEEL_UP, true)
-	_check(is_equal_approx(tool.drum, float(readings.range) + 25.0) and is_equal_approx(tool.view_camera.fov, fov), "Ctrl and wheel retain coarse twenty-five-metre coincidence adjustment without zoom")
 	await _wheel(MOUSE_BUTTON_WHEEL_UP, false, true)
-	_check(is_equal_approx(tool.drum, float(readings.range) + 26.0) and is_equal_approx(tool.view_camera.fov, fov), "Shift and wheel retain one-metre fine adjustment without zoom")
-	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, true, true)
-	_check(is_equal_approx(tool.drum, float(readings.range) + 25.0) and is_equal_approx(tool.view_camera.fov, fov), "Shift wins over Ctrl when both ranging modifiers are held")
-	_check(Game.recorded_entries == notes, "modified wheel adjustment never records a note automatically")
-	await _wheel(MOUSE_BUTTON_WHEEL_UP, false, false, 5)
+	_check(tool.measurement_snapshot() == reading and tool.view_camera.fov < 12.0, "old range modifiers now leave live distance alone and still zoom")
 	var retained_fov := tool.view_camera.fov
-	var retained_drum := tool.drum
 	await _key(KEY_R)
 	await _key(KEY_R)
-	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, retained_fov), "leaving and returning to the placed eyepiece preserves zoom")
+	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, retained_fov), "leaving and returning preserves the zoom")
 	await _key(KEY_P)
 	await _key(KEY_P)
-	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, retained_fov), "picking up and replacing the rangefinder preserves zoom")
+	_check(tool.deployed and not tool.optics_active and is_equal_approx(tool.rangefinder_fov, retained_fov), "pickup and replacement preserve zoom without auto-entry")
+	await _key(KEY_R)
+	var placed := tool.measurement_snapshot()
 	await _key(KEY_B)
 	var estimate := tool.binocular_range
 	await _wheel(MOUSE_BUTTON_WHEEL_UP)
-	_check(tool.equipped == "binoculars" and is_equal_approx(tool.view_camera.fov, Player.FOV_BINOCULARS) and is_equal_approx(tool.binocular_range, estimate + 50.0), "binocular wheel behavior remains a fixed-optics fifty-metre estimate adjustment")
+	_check(tool.equipped == "binoculars" and is_equal_approx(tool.view_camera.fov, Player.FOV_BINOCULARS) and is_equal_approx(tool.binocular_range, estimate + 50.0), "binocular estimation keeps its separate fixed-optics behavior")
+	_check(tool.measurement_snapshot() == placed, "binocular camera use does not redirect the placed rangefinder's live ray")
 	await _key(KEY_B)
 	await _key(KEY_R)
-	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, retained_fov) and is_equal_approx(tool.drum, retained_drum), "using binoculars leaves the rangefinder's retained zoom and drum alone")
+	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, retained_fov), "using binoculars leaves the retained rangefinder zoom alone")
 	TestSession.start(0, _main)
 	await _frames()
 	await _key(KEY_R)
 	await _key(KEY_P)
-	_check(tool.optics_active and is_equal_approx(tool.view_camera.fov, 4.0), "a new assignment resets the rangefinder to its default zoom")
+	_check(not tool.optics_active and is_equal_approx(tool.rangefinder_fov, 4.0), "a new assignment resets zoom and still requires deliberate eyepiece entry")
+
+
+func _aim_at(tool: RangingTool, point: Vector3) -> void:
+	var origin := tool.body.find_child("OpticalOrigin", true, false) as Node3D
+	if origin == null: return
+	for iteration in 3:
+		var delta := point - origin.global_position
+		tool.yaw = fposmod(rad_to_deg(atan2(delta.x, -delta.z)), 360.0)
+		tool.pitch = rad_to_deg(atan2(delta.y, Vector2(delta.x, delta.z).length()))
+		tool._sync_tripod()
+	tool._process(.11)
 
 
 func _wheel(button: int, control: bool = false, shift: bool = false, notches: int = 1) -> void:
@@ -270,7 +313,7 @@ func _assert_rangefinder_windows(tool: RangingTool, reading: Dictionary) -> void
 		_check(tool.tripod.find_child(obsolete, true, false) == null, "duplicate lower numeric panel is removed: " + obsolete)
 	for key: String in ["range", "bearing", "elevation"]:
 		_check(labels.has(key), "the imported rangefinder binds its actual %s window" % key)
-	if labels.has("range"): _check((labels.range as Label3D).text == "%s m" % str(reading.text.range), "body range window and eyepiece use the same set drum")
+	if labels.has("range"): _check((labels.range as Label3D).text == ("%s m" % str(reading.text.range) if reading.has_return else "----"), "body window and eyepiece use the same live range or no-return state")
 	if labels.has("bearing"): _check((labels.bearing as Label3D).text == "%s°" % str(reading.text.azimuth), "body azimuth window and eyepiece show the same global bearing")
 	if labels.has("elevation"): _check((labels.elevation as Label3D).text == "%s°" % str(reading.text.elevation), "top elevation window and eyepiece show the same signed elevation")
 

@@ -126,6 +126,7 @@ func _capture() -> void:
 		await _save("12_rangefinder_carried")
 		_main.player.look_heading(26.5, -1.6)
 		_main._open_tool("deploy")
+		_main._open_tool("rangefinder")
 		if not _main.ranging.deployed or not _main.ranging.optics_active:
 			push_error("Capture rangefinder placement failed: " + str(_main.ranging.status))
 			await _finish(1)
@@ -148,7 +149,6 @@ func _capture() -> void:
 			push_error("Second capture rangefinder placement failed: " + str(_main.ranging.status))
 			await _finish(1)
 			return
-		_main._open_tool("rangefinder")
 		await _save("17_rangefinder_moved")
 		var observer_eye := body.to_global(Vector3(0.225, 0.32, 1.05))
 		var bearing_window := body.find_child("BearingReadout", true, false) as Node3D

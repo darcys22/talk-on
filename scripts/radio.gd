@@ -183,8 +183,9 @@ func assign_receiver(slot: String, memory: String) -> bool:
 	memory = memory.to_upper()
 	if not receivers.has(slot) or not presets.has(memory): return false
 	if is_transmitting() and transmitting_slot() == slot: return false
-	receivers[slot].preset = memory
-	receivers[slot].rx = false
+	if str(receivers[slot].preset) != memory:
+		receivers[slot].preset = memory
+		receivers[slot].rx = false
 	changed.emit()
 	return true
 
