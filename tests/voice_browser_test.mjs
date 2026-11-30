@@ -7,7 +7,7 @@ import vm from "node:vm";
 const source = await readFile(new URL("../assets/voice/local_voice.js", import.meta.url), "utf8");
 
 // An in-memory IndexedDB boundary, retaining the real browser crypto operations.
-function indexedDBFixture() {
+function indexedDBFixture({failWrites=false} = {}) {
   const records = new Map();
   const db = {
     createObjectStore() {},
@@ -20,6 +20,7 @@ function indexedDBFixture() {
           return request;
         },
         put(value, key) {
+          if (failWrites) { queueMicrotask(() => tx.onerror?.()); return; }
           records.set(key, structuredClone(value));
           queueMicrotask(() => tx.oncomplete?.());
         },
@@ -99,14 +100,14 @@ test("automatic browser vault encrypts, reloads and forgets without a passphrase
   const loaded = await waitEvents(first.api, "loaded");
   assert.deepEqual(loaded.find(e => e.type === "loaded").credentials, {});
   assert.equal(JSON.parse(first.api.diagnostics()).keyExtractable, false);
-  const credentials = {openai:"synthetic-openai-credential", cartesia:"synthetic-cartesia-credential"};
-  await first.api.save(JSON.stringify({provider:"openai"}), JSON.stringify(credentials));
+  const credentials = {openai:"synthetic-openai-credential"};
+  await first.api.save(JSON.stringify({ptt_key:"E"}), JSON.stringify(credentials));
   await waitEvents(first.api, "saved");
   const saved = db.records.get("credentials");
   assert.ok(saved.ciphertext instanceof ArrayBuffer);
   assert.ok(!Buffer.from(saved.ciphertext).includes(Buffer.from(credentials.openai)));
   const previousIV = Buffer.from(saved.iv);
-  await first.api.save(JSON.stringify({provider:"openai"}), JSON.stringify(credentials));
+  await first.api.save(JSON.stringify({ptt_key:"E"}), JSON.stringify(credentials));
   await waitEvents(first.api, "saved");
   assert.notDeepEqual(previousIV, Buffer.from(db.records.get("credentials").iv));
 
@@ -114,12 +115,67 @@ test("automatic browser vault encrypts, reloads and forgets without a passphrase
   await second.api.initialize();
   const restored = (await waitEvents(second.api, "loaded")).find(e => e.type === "loaded");
   assert.deepEqual(restored.credentials, credentials);
-  assert.equal(restored.config.provider, "openai");
+  assert.equal(restored.config.ptt_key, "E");
   await second.api.forget();
   await waitEvents(second.api, "forgotten");
   const third = browser(db);
   await third.api.initialize();
   assert.deepEqual((await waitEvents(third.api, "loaded")).find(e => e.type === "loaded").credentials, {});
+});
+
+async function decryptedCredentials(db) {
+  const saved = db.records.get("credentials");
+  const clear = await webcrypto.subtle.decrypt({name:"AES-GCM", iv:saved.iv}, db.records.get("device-key"), saved.ciphertext);
+  return JSON.parse(new TextDecoder().decode(clear));
+}
+
+test("loading legacy credentials deletes the retired secret while preserving OpenAI and the device key", async () => {
+  const db = indexedDBFixture();
+  const key = await webcrypto.subtle.generateKey({name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const legacy = {openai:"synthetic-preserved-openai", cartesia:"synthetic-retired-credential"};
+  const ciphertext = await webcrypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(JSON.stringify(legacy)));
+  db.records.set("device-key", key);
+  db.records.set("credentials", {iv, ciphertext});
+  db.records.set("settings", {ptt_key:"G", speech_gain:0.4});
+  const fixture = browser(db);
+  await fixture.api.initialize();
+  const loaded = (await waitEvents(fixture.api, "loaded")).find(event => event.type === "loaded");
+  assert.deepEqual(loaded.credentials, {openai:legacy.openai});
+  assert.equal(loaded.config.ptt_key, "G");
+  assert.equal(loaded.config.speech_gain, 0.4);
+  assert.strictEqual(db.records.get("device-key"), key);
+  assert.deepEqual(await decryptedCredentials(db), {openai:legacy.openai});
+  assert.notDeepEqual(Buffer.from(db.records.get("credentials").iv), Buffer.from(iv));
+  const reloaded = browser(db);
+  await reloaded.api.initialize();
+  assert.deepEqual((await waitEvents(reloaded.api, "loaded")).find(event => event.type === "loaded").credentials, {openai:legacy.openai});
+});
+
+test("saving credentials accepts only the OpenAI secret", async () => {
+  const db = indexedDBFixture();
+  const fixture = browser(db);
+  await fixture.api.initialize();
+  await waitEvents(fixture.api, "loaded");
+  await fixture.api.save(JSON.stringify({ptt_key:"E"}), JSON.stringify({openai:"synthetic-openai", cartesia:"synthetic-retired", extra:"discard"}));
+  await waitEvents(fixture.api, "saved");
+  assert.deepEqual(await decryptedCredentials(db), {openai:"synthetic-openai"});
+});
+
+test("a failed legacy-vault rewrite retains the OpenAI key for the session and reports a storage error", async () => {
+  const db = indexedDBFixture({failWrites:true});
+  const key = await webcrypto.subtle.generateKey({name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const legacy = {openai:"synthetic-preserved-openai", cartesia:"synthetic-retired"};
+  const ciphertext = await webcrypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(JSON.stringify(legacy)));
+  db.records.set("device-key", key);
+  db.records.set("credentials", {iv, ciphertext});
+  const fixture = browser(db);
+  await fixture.api.initialize();
+  const events = await waitEvents(fixture.api, "loaded");
+  assert.deepEqual(events.find(event => event.type === "loaded").credentials, {openai:legacy.openai});
+  assert.match(events.find(event => event.type === "storage_error").message, /could not be saved/);
+  assert.ok(!JSON.stringify(events.filter(event => event.type !== "loaded")).includes(legacy.openai));
 });
 
 test("microphone captures only inside PTT and resamples 48 kHz to signed 24 kHz PCM", async () => {

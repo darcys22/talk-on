@@ -63,20 +63,27 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   removed: instructions are spoken. Pilot chatter/countdowns belong on the log.
   LOAD A/B is steady green only for the selected memory's exact receiver assignment
   while powered; unassigned lenses stay dark, with no press or signal flash.
-  Keep normal instructions on the orders/log paper; centre-screen notices are
-  for actual errors, never routine tutorial or copied-note prose.
+  Keep radio text on the wall log: the operator's final transcript, pilot replies,
+  procedure refusals and voice-service failures. No radio subtitles or error popups.
+  Settings retain their own provider diagnostics. Centre-screen notices are only
+  for non-radio equipment errors, never routine tutorial or copied-note prose.
 - Five channel memories are distinct from two receivers. Programming selection
   must not change TX selection. Monitor A and B independently; same-net aliases
   must not duplicate a pilot or call. Capture an immutable net/call/pass context
   on PTT down; never route an asynchronous result using the current selector.
-- Voice supports Cartesia STT/TTS + OpenAI interpretation and OpenAI-only through
-  one instruction schema. AI extracts what was spoken; deterministic Radio rules
+- Voice uses OpenAI for recognition, command interpretation and pilot speech through
+  one instruction schema. Do not restore alternate providers or comparison paths.
+  AI extracts what was spoken; deterministic Radio rules
   validate it. Never send hidden target positions or silently fix/fill numbers
-  from notes, cards or mission truth. Partial recognition cannot trigger actions.
+  from notes, cards or mission truth. Supply the actual public callsign and
+  conversation phase so short readback acknowledgements have context. Harmless
+  spelling, punctuation and spacing changes must not reject an explicit command;
+  raw transcripts, recipients and spoken figures remain unchanged. Partial
+  recognition cannot trigger actions.
 - API credentials are user supplied and local only. Generate an encryption key
   automatically; no passphrase or unlock prompt. Browser keys use Web Crypto /
   IndexedDB, desktop app-data encryption. No credentials in repo, exports, logs,
-  comparison reports or test fixtures. Tests explicitly disable persistence.
+  evaluation reports or test fixtures. Tests explicitly disable persistence.
 - E is held PTT, X switches A/B by default; settings allow rebinding. Operate only
   near the radio. Release/focus loss/pause/device loss must end capture. Late or
   duplicate results cannot act after a cancelled call, pass or session. No global

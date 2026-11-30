@@ -4,53 +4,37 @@ extends Node
 
 signal completed(result: Dictionary)
 
-const CARTESIA_VOICES := {
-	"dive_bomber": "ef191366-f52f-447a-a398-ed8c0f2943a1",
-	"fighter": "47c38ca4-5f35-497b-b1a3-415245fb35e1",
-	"rocket": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
-	"level_bomber": "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"}
-const OPENAI_VOICES := {"dive_bomber": "cedar", "fighter": "marin", "rocket": "coral", "level_bomber": "ash"}
+const VOICES := {"dive_bomber": "cedar", "fighter": "marin", "rocket": "coral", "level_bomber": "ash"}
 var _socket: VoiceSocket
 var _done := false
 var _started := 0
 var _pcm := PackedByteArray()
 var _spoken := ""
 var _spoken_transcript := ""
-var _config: Dictionary
+var _model := ""
 var _voice := ""
 var _usage: Dictionary = {}
 
 
-func start(text: String, flight: String, config: Dictionary, key: String, transport: VoiceHttp) -> void:
+func start(text: String, flight: String, model: String, key: String, transport: VoiceHttp) -> void:
+	if _done or _socket != null: return
 	_started = Time.get_ticks_msec()
-	_config = config
+	_model = model
 	_spoken = VoiceAudio.spoken_text(text)
-	if str(config.provider) == "cartesia_openai":
-		var body := cartesia_request(_spoken, flight, str(config.cartesia_tts))
-		var result: Dictionary = await transport.send_json("https://api.cartesia.ai/tts/bytes", ["Authorization: Bearer " + key, "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], body)
+	_voice = str(VOICES.get(flight.to_lower(), "cedar"))
+	_socket = VoiceSocket.new()
+	add_child(_socket)
+	_socket.packet.connect(_packet)
+	_socket.failed.connect(_failed)
+	var url := "wss://api.openai.com/v1/realtime?model=" + model.uri_encode()
+	if OS.has_feature("web"):
+		var secret_result: Dictionary = await transport.send_json("https://api.openai.com/v1/realtime/client_secrets", ["Authorization: Bearer " + key], {"session": speech_config(model, _voice), "expires_after": {"anchor": "created_at", "seconds": 60}})
 		if _done: return
-		if not bool(result.ok): return _failed(str(result.error))
-		_pcm = result.body
-		_finish_audio()
-	else:
-		_voice = str(OPENAI_VOICES.get(flight.to_lower(), "cedar"))
-		_socket = VoiceSocket.new()
-		add_child(_socket)
-		_socket.packet.connect(_packet)
-		_socket.failed.connect(_failed)
-		var url := "wss://api.openai.com/v1/realtime?model=" + str(config.openai_tts).uri_encode()
-		if OS.has_feature("web"):
-			var secret_result: Dictionary = await transport.send_json("https://api.openai.com/v1/realtime/client_secrets", ["Authorization: Bearer " + key], {"session": speech_config(str(config.openai_tts), _voice), "expires_after": {"anchor": "created_at", "seconds": 60}})
-			if _done: return
-			if not bool(secret_result.ok): return _failed(str(secret_result.error))
-			var secret := str(secret_result.json.get("value", ""))
-			if secret.is_empty(): return _failed("OpenAI did not issue a speech session token.")
-			_socket.start(url, [], ["realtime", "openai-insecure-api-key." + secret], 20.0)
-		else: _socket.start(url, ["Authorization: Bearer " + key], [], 20.0)
-
-
-static func cartesia_request(spoken: String, flight: String, model: String) -> Dictionary:
-	return {"model_id": model, "transcript": spoken, "voice": str(CARTESIA_VOICES.get(flight.to_lower(), CARTESIA_VOICES.dive_bomber)), "language": "en", "normalization": "off", "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": 24000}}
+		if not bool(secret_result.ok): return _failed(str(secret_result.error))
+		var secret := str(secret_result.json.get("value", ""))
+		if secret.is_empty(): return _failed("OpenAI did not issue a speech session token.")
+		_socket.start(url, [], ["realtime", "openai-insecure-api-key." + secret], 20.0)
+	else: _socket.start(url, ["Authorization: Bearer " + key], [], 20.0)
 
 
 static func speech_config(model: String, voice: String) -> Dictionary:
@@ -67,7 +51,7 @@ func _packet(event: Dictionary) -> void:
 	if _done: return
 	match str(event.get("type", "")):
 		"session.created":
-			var update := speech_config(str(_config.openai_tts), _voice)
+			var update := speech_config(_model, _voice)
 			update.erase("model") # Model is fixed by session creation, never updated.
 			_socket.send_json({"type": "session.update", "session": update})
 		"session.updated":

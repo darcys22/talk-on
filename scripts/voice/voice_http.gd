@@ -19,14 +19,6 @@ const ERROR_HINTS := {
 	"organization_usage_limit_exceeded": "The organization API usage limit has been reached. Check the provider account's limits.",
 	"rate_limit_exceeded": "Voice service rate limit reached. Wait before trying again.",
 	"slow_down": "Requests are arriving too quickly. Wait before trying again.",
-	"quota_exceeded": "Voice service quota is exhausted. Check the provider account.",
-	"concurrency_limited": "Too many concurrent voice requests. Wait for current transmissions to finish.",
-	"voice_model_mismatch": "The selected voice does not support this speech model.",
-	"voice_not_found": "The selected pilot voice is unavailable.",
-	"language_not_supported": "The selected speech language is unsupported.",
-	"file_too_large": "The recording exceeds the provider's upload limit.",
-	"unsupported_audio_format": "The provider rejected the recording's audio format.",
-	"plan_upgrade_required": "This voice feature is unavailable on the provider account's plan.",
 	"unknown_parameter": "Voice service rejected an unsupported request field.",
 	"invalid_value": "Voice service rejected a request field's value.",
 	"missing_required_parameter": "Voice service requires a missing request field.",
@@ -49,19 +41,14 @@ var _jobs: Dictionary = {}
 
 static func provider_error(details: Variant, fallback: String, status: int = 0) -> String:
 	# Provider messages can echo request audio, transcripts, URLs or credentials.
-	# Only known protocol identifiers are suitable for the HUD and evaluation log.
+	# Only known protocol identifiers are suitable for the wall log and diagnostics.
 	var error: Dictionary = details if details is Dictionary else {}
 	if error.get("error") is Dictionary: error = error.error
-	var code := str(error.get("code", error.get("error_code", "")))
+	var code := str(error.get("code", ""))
 	var kind := str(error.get("type", ""))
 	var field := str(error.get("param", ""))
 	var tags := PackedStringArray()
 	var classification := code if ERROR_HINTS.has(code) else kind
-	# Cartesia errors are top-level objects; OpenAI uses an error envelope.
-	# Quota can also be identified by type when there is no recognized code.
-	if status == 0 and (error.get("status_code") is int or error.get("status_code") is float):
-		var reported := int(error.status_code)
-		if reported >= 100 and reported <= 599: status = reported
 	if ERROR_HINTS.has(classification) or classification in ERROR_TYPES: tags.append(classification)
 	if field in ERROR_FIELDS: tags.append(field)
 	if status > 0: tags.append("HTTP %d" % status)

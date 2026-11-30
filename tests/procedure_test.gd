@@ -3,6 +3,7 @@ extends Node
 
 var _failures: PackedStringArray = []
 var _utterance := 0
+var _log_start := 0
 
 
 func _ready() -> void:
@@ -12,8 +13,10 @@ func _ready() -> void:
 	_test_programming_limits()
 	_test_partial_spoken_order()
 	_test_corrections_and_readback()
+	_test_readback_wording()
 	_test_explicit_authorizations()
 	_test_recording_context()
+	_test_transcript_recording()
 	_test_randomized_air_nets()
 	await Sound.shutdown()
 	if _failures.is_empty():
@@ -36,6 +39,7 @@ func _start() -> Radio:
 	TestSession.program_air(Game.radio, "A", 0, "R1")
 	TestSession.program_air(Game.radio, "B", 1, "R2")
 	Game.radio.select_tx("A")
+	_log_start = int(Game.radio_log.back().id) if not Game.radio_log.is_empty() else 0
 	return Game.radio
 
 
@@ -157,6 +161,56 @@ func _test_corrections_and_readback() -> void:
 	_check(not bool(TestSession.instruct(radio, "correct", "300-300", null).accepted), "changing an already dispatched order requires abort instead of overwriting its aim")
 
 
+func _test_readback_wording() -> void:
+	for phrase: String in ["anvil, read back correct over", "Anvil, readback correct. Over.",
+		"ANVIL. READBACK, CORRECT. OVER.", "Anvil, read-back is correct, over.",
+		"Anvil, read\tback\n  correct; over.", "Anvil. Correct. Over.", "Correct."]:
+		var radio := _start()
+		var before_order := _capture(radio)
+		_check(before_order.procedure_phase == "no_active_call", "new order context contains no assumed acknowledgement")
+		radio.cancel_transmission(before_order)
+		TestSession.instruct(radio, "order", "251-153", 26)
+		var sending := _capture(radio)
+		_check(sending.procedure_phase == "sending_order", "a sending order does not pretend the readback was delivered")
+		radio.cancel_transmission(sending)
+		TestSession.instruct(radio, "order", "252-154", 90, "B")
+		radio.tick(Radio.SEND_TIME + 0.01)
+		radio.select_tx("A")
+		var call := radio.current_conversation("A")
+		var other := radio.current_conversation("B")
+		var context := _capture(radio)
+		_check(context.procedure_phase == "awaiting_readback" and context.callsign == "Anvil", "PTT freezes the public phase and actual addressed callsign")
+		radio.record_transcript(context, phrase)
+		var parsed := {"action":"confirm", "recipient":"Anvil", "needs_clarification":false, "transcript":"Readback correct."}
+		var result := radio.submit_instruction(context, parsed)
+		_check(bool(result.accepted) and call.phase == Radio.Phase.INBOUND and not bool(call.cleared), "normal speech spelling and punctuation acknowledge once without weapons clearance: " + phrase)
+		_check(other.phase == Radio.Phase.READBACK and Game.flights_left.has("fighter"), "acknowledgement cannot dispatch the other monitored aircraft")
+		_check(str(_you_lines().back().text) == phrase and context.procedure_phase == "awaiting_readback", "raw ink and captured phase are unchanged by command normalization")
+		_check(not bool(radio.submit_instruction(context, parsed).accepted), "repeated completion cannot confirm the same transmission twice")
+		var inbound := _capture(radio)
+		_check(inbound.procedure_phase == "inbound", "next PTT sees the advanced public conversation phase")
+		radio.cancel_transmission(inbound)
+	var radio := _start()
+	TestSession.instruct(radio, "order", "251-153", 26)
+	var early := _capture(radio)
+	radio.record_transcript(early, "Anvil, correct over.")
+	radio.tick(Radio.SEND_TIME + 0.01)
+	var call := radio.current_conversation("A")
+	_check(not bool(radio.submit_instruction(early, {"action":"confirm", "recipient":"Anvil", "needs_clarification":false}).accepted) and call.phase == Radio.Phase.READBACK,
+		"a short answer captured before the readback cannot become confirmation while interpretation is pending")
+	radio.tick(7.0)
+	var waiting := float(call.readback_wait)
+	for phrase: String in ["Anvil, read back not correct over.", "Anvil, readback is incorrect.",
+		"Is the read back correct?", "Anvil, correct?", "If I said read back correct.",
+		"The pilot said read back correct.", '"Read back correct."', "Anvil, correct grid two five one one five three."]:
+		_check(not bool(_say(radio, "confirm", phrase).accepted) and call.phase == Radio.Phase.READBACK, "questions, negation, quotations and target corrections are not acknowledgements: " + phrase)
+	_check(is_equal_approx(float(call.readback_wait), waiting), "refusals neither consume a sortie nor restart the readback deadline")
+	var wrong := _say(radio, "confirm", "Magpie, read back correct over.", {"recipient":"Magpie"})
+	_check(not bool(wrong.accepted) and wrong.code == "recipient" and call.phase == Radio.Phase.READBACK, "a spoken other-aircraft recipient stays wrong even when acknowledgement wording is valid")
+	_check(bool(_say(radio, "confirm", "Anvil, read back correct over.").accepted), "a good acknowledgement exits the refusal loop before expiry")
+	_check(not bool(_say(radio, "confirm", "Anvil, correct over.").accepted), "a short correct answer cannot confirm twice after dispatch")
+
+
 func _test_explicit_authorizations() -> void:
 	var radio := _start()
 	TestSession.instruct(radio, "order", "700-700", 25)
@@ -195,6 +249,42 @@ func _test_recording_context() -> void:
 	var stale := _capture(radio)
 	Game.leave_assignment()
 	_check(not bool(radio.submit_instruction(stale, parsed).accepted) and not radio.has_active_calls(), "leaving a session invalidates every previous recording and call")
+
+
+func _test_transcript_recording() -> void:
+	var radio := _start()
+	_utterance += 1
+	var held := radio.begin_transmission("ink-%d" % _utterance)
+	var words := "  Anvil, grid zero eight three, two six seven; heading one eight zero.  "
+	_check(not radio.record_transcript(held,words),"partial held speech cannot print as a final transmission")
+	radio.finish_transmission(held)
+	_check(radio.record_transcript(held,words) and not radio.has_active_calls(),"a released final transcript prints before interpretation without executing an order")
+	_check(not radio.record_transcript(held,"rewritten figures") and _you_lines().size() == 1 and str(_you_lines()[0].text) == words,"raw final words print once without whitespace or digit rewriting")
+	var parsed := {"action":"order","recipient":"Anvil","grid":"083-267","heading":180,"needs_clarification":false,"transcript":"Anvil grid083267 heading180."}
+	_check(bool(radio.submit_instruction(held,parsed).accepted) and _you_lines().size() == 1,"command application uses the same issued transaction without printing a duplicate YOU line")
+	_check(not radio.record_transcript(held,words),"a consumed transaction cannot print another final")
+	var cancelled := _capture(radio)
+	radio.cancel_transmission(cancelled)
+	_check(not radio.record_transcript(cancelled,words) and _you_lines().size() == 1,"cancelled final recognition cannot add ink")
+	var old := _capture(radio)
+	var recent := _capture(radio)
+	radio.submit_instruction(recent,parsed)
+	var count := _you_lines().size()
+	_check(not radio.record_transcript(old,words) and _you_lines().size() == count,"a newer applied transmission prevents stale older speech from printing")
+	var guarded := _capture(radio)
+	radio.record_transcript(guarded,"Anvil, do not abort.")
+	_check(not bool(radio.submit_instruction(guarded,{"action":"abort","transcript":"Anvil, abort."}).accepted) and radio.has_active_calls(),"critical commands use recorded raw speech rather than a replacement interpreter transcript")
+	var stale := _capture(radio)
+	radio = _start()
+	_check(not radio.record_transcript(stale,words) and _you_lines().is_empty(),"late previous-assignment recognition cannot write onto new mission paper")
+	var direct := _capture(radio)
+	radio.submit_instruction(direct,parsed)
+	radio.submit_instruction(direct,parsed)
+	_check(_you_lines().size() == 1,"direct domain callers share one deduplicated transcript path")
+
+
+func _you_lines() -> Array:
+	return Game.radio_log.filter(func(row: Dictionary) -> bool: return int(row.id) > _log_start and str(row.who) == "YOU")
 
 
 func _test_randomized_air_nets() -> void:

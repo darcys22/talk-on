@@ -253,8 +253,9 @@ Focus loss, pause, device loss and leaving reach during capture cancel reliably.
 The microphone is never locally monitored into the speakers.
 
 Routine guidance and lesson progress appear on the incoming orders and radio log.
-The middle of the view stays clear during normal play; brief screen messages
-report actual errors such as an unavailable provider or invalid interaction.
+The wall log records the operator's final recognized words and pilot replies,
+including refusals and voice-service errors. Radio text never appears as a HUD
+subtitle or red popup. Brief screen notices remain for non-radio equipment errors.
 
 The procedure is:
 
@@ -266,6 +267,9 @@ The procedure is:
 5. Explicitly confirm a matching readback. Ask for repetition if unclear, or give
    an explicit correction when numbers are wrong. Acknowledging a wrong readback
    still authorises the pilot to use that grid: AI does not solve the player's plot.
+   Readback/read back/read-back and normal punctuation are equivalent. A direct
+   'Anvil, correct, over' acknowledges a delivered readback; a question, quotation,
+   negation or correction with new figures does not.
 6. On approach, transmit the callsign and 'cleared hot' to authorise release.
    'Abort' cancels before release, including after clearance was accepted.
 7. Observe and assess the actual strike.
@@ -276,28 +280,27 @@ net play one pilot utterance. Simultaneous different nets may overlap; each has
 ordered messages, its own volume and a consistent pilot voice. Conversation text
 and countdowns remain on the wall printer, never the cabinet's main readouts.
 
-## Speech providers and local settings
+## Speech and local settings
 
-The atlas and pause menu expose VOICE SETTINGS. The two routes are **Cartesia +
-OpenAI** (Cartesia recognition/synthesis, OpenAI interpretation) and **OpenAI only**.
-They share one instruction schema and the same deterministic aircraft rules.
-Settings show the active route and unsaved changes separately. APPLY & SAVE
-applies the chosen route; previews and provider tests cannot silently use a
-different saved route while edits are pending. Errors identify the provider and
-step, including OpenAI command interpretation after successful Cartesia recognition.
+The atlas and pause menu expose VOICE SETTINGS. OpenAI handles recognition,
+interpretation and pilot speech through one instruction schema and deterministic
+aircraft rules. APPLY & SAVE applies the edited settings; previews and connection
+tests require saving pending edits first. Errors identify the failing OpenAI step.
 The AI extracts an action, recipient, grid/heading and need for clarification.
 It is not given enemy/friendly positions or hidden target answers, cannot pull
 numbers from the handboard/cards and cannot directly mutate game state.
 Incomplete, ambiguous, negated, stale or duplicated instructions do not execute.
-Only final transcripts enter the command path.
+Only final transcripts enter the command path. The interpreter receives the
+public callsign and conversation phase captured on PTT down so a short readback
+acknowledgement has context. It cannot repair an explicitly wrong recipient.
 
 OpenAI recognition uploads a bounded in-memory WAV after PTT release using
-`gpt-transcribe`. Cartesia streams during capture and finalizes on release.
-Neither route acts on partial recognition, writes microphone audio to disk or
-changes the recipient captured when PTT began. Known provider error codes and
+`gpt-transcribe`. No partial recognition can act, microphone audio is never
+written to disk, and the recipient captured when PTT began does not change.
+Known provider error codes and
 request fields identify rejections without printing raw provider messages.
 
-The player supplies provider keys. Save uses an automatically generated local
+The player supplies an OpenAI API key. Save uses an automatically generated local
 encryption key with no passphrase or unlock prompt. Browser encryption uses a
 non-exportable Web Crypto AES-GCM key and IndexedDB, named consistently across
 versioned Pages URLs. Desktop uses encrypted app-data outside the project.
@@ -314,12 +317,10 @@ prepared from the same canonical text printed on the wall. Numbers are expanded
 explicitly for speech. OpenAI speech transcripts are checked against that prepared
 text before playback. Failed synthesis leaves the printed message available.
 
-Comparison reuses the last in-memory clip through both provider routes without
-applying game instructions twice. Reports include provider/model configuration,
+Local evaluation reports include model configuration,
 transcripts, interpreted fields, stage latency, failures and available usage data.
-Keys and raw audio are excluded from exports; a comparison click explicitly
-incurs calls to both services. These measurements establish performance rather
-than relying on advertised model latency. The clip is not written to disk.
+Keys and raw audio are excluded from exports. These measurements establish
+performance from actual game turns without replaying commands.
 
 ## Concurrent flights and timing
 
@@ -412,7 +413,7 @@ engraved-style SVG with coastlines, contours, waterways, roads and selectable
 post pins. Mission cards and completion marks use the existing field-station
 palette and typography.
 
-Pilot speech is generated by the configured provider; there is no prerecorded voice acting or music.
+Pilot speech is generated by OpenAI; there is no prerecorded voice acting or music.
 The audio bed contains wind, generator and low radio noise, with paper,
 teleprinter, switch/squelch, aircraft, whistle and impact sounds. Aircraft and
 impacts are spatial, attenuated and capped. Concurrent runs share an aggregate

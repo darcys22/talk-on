@@ -3,6 +3,7 @@ extends Node
 ## Owns bounded voice transactions. Radio remains the sole game-rule authority.
 
 signal instruction_ready(context: Dictionary, instruction: Dictionary)
+signal transcript_ready(context: Dictionary, transcript: String)
 signal capture_cancelled(context: Dictionary)
 signal status_changed(message: String)
 signal error_occurred(message: String)
@@ -16,9 +17,8 @@ signal speech_failed(message_id: String, slot: String)
 const CONFIG_PATH := "user://voice_settings.cfg"
 const BINDINGS_VERSION := 1
 const DEFAULTS := {
-	"provider": "openai", "microphone": "", "ptt_key": "E", "ab_key": "X", "bindings_version": BINDINGS_VERSION, "speech_gain": 0.8,
-	"interpreter_model": "gpt-6.2-sol", "openai_stt": "gpt-transcribe", "openai_tts": "gpt-realtime-2.1-mini",
-	"cartesia_stt": "ink-2", "cartesia_tts": "sonic-3.6-2026-08-27"}
+	"microphone": "", "ptt_key": "E", "ab_key": "X", "bindings_version": BINDINGS_VERSION, "speech_gain": 0.8,
+	"interpreter_model": "gpt-6.2-sol", "openai_stt": "gpt-transcribe", "openai_tts": "gpt-realtime-2.1-mini"}
 
 ## Set before adding to the tree. Isolated tests never read a player's keys.
 var persist_settings := true
@@ -32,18 +32,14 @@ var routing_validator: Callable
 var status := "Voice settings are loading."
 var recording := false
 var _config: Dictionary = DEFAULTS.duplicate(true)
-var _keys := {"openai": "", "cartesia": ""}
+var _keys := {"openai": ""}
 var _vault := VoiceVault.new()
 var _loaded := false
 var _generation := 0
 var _context: Dictionary = {}
 var _recorded := PackedByteArray()
 var _recognitions: Dictionary = {}
-var _comparisons: Dictionary = {}
 var _metrics: Array[Dictionary] = []
-var _last_pcm := PackedByteArray()
-var _last_context: Dictionary = {}
-var _last_provider := ""
 var _record_started := 0
 var _utterance_times: Dictionary = {}
 var _test_recording := false
@@ -69,12 +65,12 @@ func _ready() -> void:
 	if not OS.has_feature("web"):
 		if persist_settings:
 			var file := ConfigFile.new()
-			if file.load(config_path) == OK:
+			if file.load(config_path) == OK and file.has_section("voice"):
 				var saved := {}
-				for key: String in DEFAULTS:
-					if file.has_section_key("voice", key): saved[key] = file.get_value("voice", key)
+				for key: String in file.get_section_keys("voice"):
+					saved[key] = file.get_value("voice", key)
 				if _load_saved_config(saved): _save_native_config()
-			_keys.merge(_vault.load_credentials(), true)
+			_keys = {"openai": str(_vault.load_credentials().get("openai", ""))}
 		_loaded = true
 		if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
 		else: _set_status("Voice settings ready. Enter your own API key to enable the radio microphone.")
@@ -84,17 +80,15 @@ func _ready() -> void:
 func settings() -> Dictionary:
 	var result := _config.duplicate(true)
 	result.openai_configured = not str(_keys.openai).is_empty()
-	result.cartesia_configured = not str(_keys.cartesia).is_empty()
 	result.loaded = _loaded
 	return result
 
 
-func save_settings(config: Dictionary, openai_key: String = "", cartesia_key: String = "") -> void:
+func save_settings(config: Dictionary, openai_key: String = "") -> void:
 	cancel()
 	_apply_config(config)
 	_config.bindings_version = BINDINGS_VERSION
 	if not openai_key.strip_edges().is_empty(): _keys.openai = openai_key.strip_edges()
-	if not cartesia_key.strip_edges().is_empty(): _keys.cartesia = cartesia_key.strip_edges()
 	if persist_settings:
 		if OS.has_feature("web"):
 			if _loaded: device.save_browser(_config, _keys)
@@ -102,19 +96,17 @@ func save_settings(config: Dictionary, openai_key: String = "", cartesia_key: St
 			_save_native_config()
 			_vault.save_credentials(_keys)
 	if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
-	else: _set_status("Voice settings saved locally. No keys are included in the game or repository.")
+	else: _set_status("Voice settings applied.")
 	settings_changed.emit()
 
 
 func forget_keys() -> void:
 	cancel()
-	_last_pcm.clear()
-	_last_context.clear()
-	_keys = {"openai": "", "cartesia": ""}
+	_keys = {"openai": ""}
 	if persist_settings:
 		if OS.has_feature("web"): device.forget_browser()
 		else: _vault.forget()
-	_set_status("Saved voice keys removed. Re-enter them to use microphone radio.")
+	_set_status("Saved voice key removed. Re-enter it to use microphone radio.")
 	settings_changed.emit()
 
 
@@ -125,7 +117,6 @@ func microphone_devices() -> Array[Dictionary]:
 func ready_problem() -> String:
 	if not _loaded: return "Voice settings are still loading."
 	if str(_keys.openai).is_empty(): return "Enter an OpenAI key in Voice Settings."
-	if str(_config.provider) == "cartesia_openai" and str(_keys.cartesia).is_empty(): return "Enter a Cartesia key or select OpenAI only."
 	return ""
 
 
@@ -159,10 +150,8 @@ func begin_ptt(context: Dictionary) -> bool:
 	var job: VoiceRecognition = recognition_factory.call() if recognition_factory.is_valid() else VoiceRecognition.new()
 	add_child(job)
 	_recognitions[id] = job
-	job.completed.connect(_recognized.bind(id, _context.duplicate(true), _generation, str(_config.provider)))
-	var key := str(_keys.cartesia) if str(_config.provider) == "cartesia_openai" else str(_keys.openai)
-	var model := str(_config.cartesia_stt) if str(_config.provider) == "cartesia_openai" else str(_config.openai_stt)
-	job.start(str(_config.provider), key, model, transport)
+	job.completed.connect(_recognized.bind(id, _context.duplicate(true), _generation))
+	job.start(str(_keys.openai), str(_config.openai_stt), transport)
 	_update_playback_gains()
 	_set_status("Transmitting on " + str(_context.get("receiver", "")) + ". Release to send.")
 	return true
@@ -178,9 +167,6 @@ func end_ptt() -> void:
 	if float(metrics.seconds) < 0.25 or float(metrics.rms) < 0.001:
 		_cancel_capture("No clear speech detected. Hold transmit while speaking, then release.", true)
 		return
-	_last_pcm = _recorded.duplicate()
-	_last_context = _context.duplicate(true)
-	_last_provider = str(_config.provider)
 	if _recognitions.has(id): (_recognitions[id] as VoiceRecognition).finish()
 	_context.clear()
 	_recorded.clear()
@@ -194,9 +180,6 @@ func cancel() -> void:
 	for id: String in _recognitions.keys():
 		if _recognitions.has(id): (_recognitions[id] as VoiceRecognition).cancel()
 	_recognitions.clear()
-	for id: int in _comparisons.keys():
-		if _comparisons.has(id): (_comparisons[id] as VoiceRecognition).cancel()
-	_comparisons.clear()
 	for id: String in _synthesis.keys():
 		if _synthesis.has(id): (_synthesis[id] as VoiceSynthesis).cancel()
 	_synthesis.clear()
@@ -279,72 +262,39 @@ func test_connection() -> void:
 	var problem := ready_problem()
 	if not problem.is_empty(): return _set_error(problem)
 	var generation := _generation
-	var provider := str(_config.provider)
-	_set_status("Checking provider keys and model access; no microphone audio is sent.")
-	var checks := [{"stage":"command interpretation", "model":str(_config.interpreter_model)}]
-	if provider == "openai":
-		checks.push_front({"stage":"speech recognition", "model":str(_config.openai_stt)})
-		checks.append({"stage":"pilot speech", "model":str(_config.openai_tts)})
+	_set_status("Checking OpenAI key and model access; no microphone audio is sent.")
+	var checks := [{"stage":"speech recognition", "model":str(_config.openai_stt)},
+		{"stage":"command interpretation", "model":str(_config.interpreter_model)},
+		{"stage":"pilot speech", "model":str(_config.openai_tts)}]
 	for check: Dictionary in checks:
 		var result: Dictionary = await transport.send_json("https://api.openai.com/v1/models/" + str(check.model).uri_encode(), ["Authorization: Bearer " + str(_keys.openai)], {}, HTTPClient.METHOD_GET)
 		if generation != _generation: return
-		if not bool(result.ok): return _set_error(_stage_error("openai", str(check.stage), str(result.error)))
-	if provider == "cartesia_openai":
-		var cartesia: Dictionary = await transport.send_json("https://api.cartesia.ai/access-token", ["Authorization: Bearer " + str(_keys.cartesia), "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], {"grants": {"stt": true, "tts": true}, "expires_in": 60})
-		if generation != _generation: return
-		if not bool(cartesia.ok): return _set_error(_stage_error(provider, "authentication", str(cartesia.error)))
-	_set_status("Provider model access passed. Use voice preview and a microphone transmission to check audio.")
+		if not bool(result.ok): return _set_error(_stage_error(str(check.stage), str(result.error)))
+	_set_status("OpenAI model access passed. Use voice preview and a microphone transmission to check audio.")
 
 
 func preview_voice() -> void:
 	if ready_problem() != "": return _set_error(ready_problem())
 	speak({"id": "preview-%d" % Time.get_ticks_msec(), "flight": "dive_bomber", "text": "Anvil, radio check. Grid zero eight three, two six seven. Heading one eight zero.", "priority": 1, "preview": true}, ["A"])
-	_set_status("Requesting a short AI-generated voice preview. This uses the selected provider.")
-
-
-func compare_last() -> void:
-	if not _comparisons.is_empty(): return _set_status("A comparison is already processing.")
-	if _last_pcm.is_empty(): return _set_status("Make a microphone transmission first. Its in-memory recording can then be compared.")
-	if str(_keys.openai).is_empty() or str(_keys.cartesia).is_empty(): return _set_status("Both provider keys are needed to compare the same recording.")
-	var provider := "cartesia_openai" if _last_provider == "openai" else "openai"
-	var generation := _generation
-	var context := _last_context.duplicate(true)
-	var job: VoiceRecognition = recognition_factory.call() if recognition_factory.is_valid() else VoiceRecognition.new()
-	add_child(job)
-	var job_id := job.get_instance_id()
-	_comparisons[job_id] = job
-	_set_status("Comparing the last recording with the other provider. This is a paid dry run; no game command will execute.")
-	job.start.call_deferred(provider, str(_keys.cartesia) if provider == "cartesia_openai" else str(_keys.openai), str(_config.cartesia_stt) if provider == "cartesia_openai" else str(_config.openai_stt), transport)
-	job.push_pcm(_last_pcm)
-	job.finish()
-	var result: Dictionary = await job.completed
-	_comparisons.erase(job_id)
-	job.queue_free()
-	if generation != _generation: return
-	if not bool(result.ok): return _set_error(_stage_error(provider, "speech recognition", str(result.get("error", "Comparison failed."))))
-	await _interpret(str(result.transcript), context, generation, provider, true, int(result.get("elapsed_ms", 0)), float(result.get("audio_seconds", 0.0)))
+	_set_status("Requesting a short AI-generated voice preview. This uses OpenAI.")
 
 
 func evaluation_summary() -> String:
-	if _metrics.is_empty(): return "No transmissions or comparisons yet. Make a radio transmission, then compare the same recording with the other provider."
-	var lines := PackedStringArray(["Local voice evaluation: %d recorded results" % _metrics.size()])
-	for provider in ["openai", "cartesia_openai"]:
-		var recognition: Array[float] = []
-		var understanding: Array[float] = []
-		var first_voice: Array[float] = []
-		var errors := 0
-		for row in _metrics:
-			if str(row.provider) != provider: continue
-			if str(row.get("kind", "")) == "speech":
-				if float(row.get("first_audio_ms", -1)) >= 0: first_voice.append(float(row.first_audio_ms))
-			elif bool(row.get("ok", false)):
-				recognition.append(float(row.get("stt_ms", 0)))
-				understanding.append(float(row.get("interpret_ms", 0)))
-			else: errors += 1
-		var name := "OpenAI only" if provider == "openai" else "Cartesia + OpenAI"
-		lines.append("%s: %d turns / %d failed; median recognition %.2fs, understanding %.2fs, first voice %.2fs" % [name, recognition.size(), errors, _median(recognition) / 1000.0, _median(understanding) / 1000.0, _median(first_voice) / 1000.0])
-	lines.append("Compare the recognized digits and commands in your exported results. Rate voice clarity and errors after each route.")
-	return "\n".join(lines)
+	if _metrics.is_empty(): return "Local voice evaluation: no transmissions yet. Speak on the radio to record processing timings."
+	var recognition: Array[float] = []
+	var understanding: Array[float] = []
+	var first_voice: Array[float] = []
+	var errors := 0
+	var transmissions := 0
+	for row in _metrics:
+		if not bool(row.get("ok", false)): errors += 1
+		if str(row.get("kind", "")) == "transmission": transmissions += 1
+		if str(row.get("kind", "")) == "speech":
+			if float(row.get("first_audio_ms", -1)) >= 0: first_voice.append(float(row.first_audio_ms))
+		elif bool(row.get("ok", false)):
+			recognition.append(float(row.get("stt_ms", 0)))
+			understanding.append(float(row.get("interpret_ms", 0)))
+	return "Local voice evaluation: %d transmissions / %d failures.\nMedian recognition %.2fs, interpretation %.2fs, first voice %.2fs.\nExport includes timings, recognized words and usage; no keys or audio." % [transmissions, errors, _median(recognition) / 1000.0, _median(understanding) / 1000.0, _median(first_voice) / 1000.0]
 
 
 func _median(values: Array[float]) -> float:
@@ -362,13 +312,18 @@ func download_evaluation() -> void:
 
 func _load_saved_config(values: Dictionary) -> bool:
 	var saved := values.duplicate(true)
+	var obsolete := false
+	for field: String in saved.keys():
+		if not DEFAULTS.has(field):
+			saved.erase(field)
+			obsolete = true
 	var legacy := int(saved.get("bindings_version", 0)) < BINDINGS_VERSION
 	if legacy and str(saved.get("ptt_key", "")) == "T": saved.ptt_key = "E"
 	var live_model := str(saved.get("openai_stt", "")) == "gpt-live-transcribe"
 	if live_model: saved.openai_stt = DEFAULTS.openai_stt
 	saved.bindings_version = BINDINGS_VERSION
 	_apply_config(saved)
-	return (legacy or live_model) and not values.is_empty()
+	return (legacy or live_model or obsolete) and not values.is_empty()
 
 
 func _save_native_config() -> void:
@@ -383,8 +338,7 @@ func _apply_config(values: Dictionary) -> void:
 		if key == "bindings_version": _config[key] = int(values[key])
 		elif key == "speech_gain": _config[key] = clampf(float(values[key]), 0.0, 1.0)
 		else: _config[key] = str(values[key]).strip_edges().substr(0, 128)
-	if str(_config.provider) not in ["openai", "cartesia_openai"]: _config.provider = "openai"
-	for key in ["interpreter_model", "openai_stt", "openai_tts", "cartesia_stt", "cartesia_tts"]:
+	for key in ["interpreter_model", "openai_stt", "openai_tts"]:
 		var regex := RegEx.new()
 		regex.compile("^[a-zA-Z0-9_.-]{1,80}$")
 		if regex.search(str(_config[key])) == null: _config[key] = DEFAULTS[key]
@@ -395,10 +349,10 @@ func device_event(data: Dictionary) -> void:
 		"loaded":
 			var migrated := _load_saved_config(data.get("config", {}))
 			var credentials: Dictionary = data.get("credentials", {})
-			_keys = {"openai": str(credentials.get("openai", "")), "cartesia": str(credentials.get("cartesia", ""))}
+			_keys = {"openai": str(credentials.get("openai", ""))}
 			_loaded = true
 			if migrated and persist_settings: device.save_browser(_config, _keys)
-			_set_status("Voice settings ready. Saved keys load automatically on this device.")
+			_set_status("Voice settings ready. The saved key loads automatically on this device.")
 			settings_changed.emit()
 		"storage_error":
 			_loaded = true
@@ -443,40 +397,44 @@ func _pcm_chunk(pcm: PackedByteArray) -> void:
 		if _recognitions.has(id): (_recognitions[id] as VoiceRecognition).push_pcm(pcm)
 
 
-func _recognized(result: Dictionary, id: String, context: Dictionary, generation: int, provider: String) -> void:
+func _recognized(result: Dictionary, id: String, context: Dictionary, generation: int) -> void:
+	if not _recognitions.has(id): return
 	var timing: Dictionary = _utterance_times.get(id, {})
 	_utterance_times.erase(id)
-	if _recognitions.has(id):
-		(_recognitions[id] as VoiceRecognition).queue_free()
-		_recognitions.erase(id)
+	(_recognitions[id] as VoiceRecognition).queue_free()
+	_recognitions.erase(id)
 	if generation != _generation or bool(result.get("cancelled", false)): return
 	if not bool(result.ok):
-		var message := _stage_error(provider, "speech recognition", str(result.get("error", "Speech recognition failed.")))
-		_add_metric({"kind": "transmission", "provider": provider, "ok": false, "error": message, "dry_run": false})
+		var message := _stage_error("speech recognition", str(result.get("error", "Speech recognition failed.")))
+		_add_metric({"kind": "transmission", "ok": false, "error": message})
 		if recording and str(_context.get("utterance_id", "")) == id: _cancel_capture(message, true)
 		else:
 			capture_cancelled.emit(context)
 			_set_error(message)
 		return
 	var stt_ms := maxi(0, Time.get_ticks_msec() - int(timing.get("released", Time.get_ticks_msec())))
-	await _interpret(str(result.transcript), context, generation, provider, false, stt_ms, float(result.get("audio_seconds", 0.0)))
+	var issued := context.duplicate(true)
+	issued.make_read_only()
+	transcript_ready.emit(issued, str(result.transcript))
+	if generation != _generation: return
+	await _interpret(str(result.transcript), context, generation, stt_ms, float(result.get("audio_seconds", 0.0)))
 
 
-func _interpret(transcript: String, context: Dictionary, generation: int, provider: String, dry_run: bool, stt_ms: int, seconds: float) -> void:
+func _interpret(transcript: String, context: Dictionary, generation: int, stt_ms: int, seconds: float) -> void:
 	var started := Time.get_ticks_msec()
-	_set_status("Comparing interpreted radio words." if dry_run else "Interpreting the radio transmission.")
+	_set_status("Interpreting the radio transmission.")
 	var response: Dictionary = await transport.send_json("https://api.openai.com/v1/responses", ["Authorization: Bearer " + str(_keys.openai)], RadioInterpreter.request_body(transcript, context, str(_config.interpreter_model)))
 	if generation != _generation: return
 	var interpreted: Dictionary = RadioInterpreter.parse_response(response.json, transcript) if bool(response.ok) else {"ok": false, "error": str(response.error)}
-	var row := {"kind": "transmission", "models": {"recognition": str(_config.cartesia_stt) if provider == "cartesia_openai" else str(_config.openai_stt), "interpreter": str(_config.interpreter_model)}, "provider": provider, "ok": bool(interpreted.ok), "dry_run": dry_run, "transcript": transcript, "stt_ms": stt_ms, "interpret_ms": Time.get_ticks_msec() - started, "audio_seconds": seconds}
+	var row := {"kind": "transmission", "models": {"recognition": str(_config.openai_stt), "interpreter": str(_config.interpreter_model)}, "ok": bool(interpreted.ok), "transcript": transcript, "stt_ms": stt_ms, "interpret_ms": Time.get_ticks_msec() - started, "audio_seconds": seconds}
 	if bool(interpreted.ok):
 		row.instruction = interpreted.instruction
 		row.usage = interpreted.get("usage", {})
-		_set_status("Comparison complete. Export evaluation to compare the two transcripts and commands." if dry_run else "Transmission interpreted. Check the wall radio log for the response.")
-		if not dry_run: instruction_ready.emit(context, interpreted.instruction)
+		_set_status("Transmission interpreted. Check the wall radio log for the response.")
+		instruction_ready.emit(context, interpreted.instruction)
 	else:
-		row.error = _stage_error("openai", "command interpretation", str(interpreted.error))
-		if not dry_run: capture_cancelled.emit(context)
+		row.error = _stage_error("command interpretation", str(interpreted.error))
+		capture_cancelled.emit(context)
 		_set_error(str(row.error))
 	_add_metric(row)
 
@@ -499,13 +457,11 @@ func _start_next(slot: String) -> void:
 	queue.pop_front()
 	var id := str(entry.message.id)
 	_active[id] = entry
-	_active[id].provider = str(_config.provider)
 	var job: VoiceSynthesis = synthesis_factory.call() if synthesis_factory.is_valid() else VoiceSynthesis.new()
 	add_child(job)
 	_synthesis[id] = job
 	job.completed.connect(_synthesized.bind(slot, id, int(entry.generation)))
-	var key := str(_keys.cartesia) if str(_config.provider) == "cartesia_openai" else str(_keys.openai)
-	job.start(str(entry.message.get("text", "")), str(entry.message.get("flight", "")), _config.duplicate(true), key, transport)
+	job.start(str(entry.message.get("text", "")), str(entry.message.get("flight", "")), str(_config.openai_tts), str(_keys.openai), transport)
 
 
 func _synthesized(result: Dictionary, _owner: String, id: String, generation: int) -> void:
@@ -516,14 +472,14 @@ func _synthesized(result: Dictionary, _owner: String, id: String, generation: in
 	_prune_listeners(id)
 	if not _active.has(id): return
 	if not bool(result.ok):
-		var message := _stage_error(str(_active[id].provider), "pilot speech", str(result.get("error", "Pilot voice unavailable; read the wall log.")))
-		_add_metric({"kind": "speech", "provider": str(_active[id].provider), "message_id": id, "ok": false, "error": message, "first_audio_ms": -1})
+		var message := _stage_error("pilot speech", str(result.get("error", "Pilot voice unavailable; read the wall log.")))
+		_add_metric({"kind": "speech", "message_id": id, "ok": false, "error": message, "first_audio_ms": -1})
 		_set_error(message)
 		_drop_active(id, true)
 		return
 	_active[id].duration = float((result.pcm as PackedByteArray).size()) / 48000.0
 	_active[id].audible = _gain_for(id) > 0.001
-	_add_metric({"kind": "speech", "provider": str(_active[id].provider), "model": str(_config.cartesia_tts) if str(_active[id].provider) == "cartesia_openai" else str(_config.openai_tts), "message_id": id, "ok": true, "synthesis_ms": int(result.get("elapsed_ms", 0)), "characters": int(result.get("characters", 0)), "audio_seconds": float(_active[id].duration), "usage": result.get("usage", {}), "first_audio_ms": -1, "completed": false})
+	_add_metric({"kind": "speech", "model": str(_config.openai_tts), "message_id": id, "ok": true, "synthesis_ms": int(result.get("elapsed_ms", 0)), "characters": int(result.get("characters", 0)), "audio_seconds": float(_active[id].duration), "usage": result.get("usage", {}), "first_audio_ms": -1, "completed": false})
 	device.play(id, result.pcm, _gain_for(id))
 
 
@@ -621,8 +577,8 @@ func _set_status(message: String) -> void:
 	status_changed.emit(message)
 
 
-static func _stage_error(provider: String, step: String, message: String) -> String:
-	return "%s %s: %s" % ["Cartesia" if provider == "cartesia_openai" else "OpenAI", step, message]
+static func _stage_error(step: String, message: String) -> String:
+	return "OpenAI %s: %s" % [step, message]
 
 
 func _set_error(message: String) -> void:
@@ -646,5 +602,3 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	cancel()
-	_last_pcm.clear()
-	_last_context.clear()

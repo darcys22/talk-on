@@ -16,6 +16,8 @@ var _device: VoiceFixtures.Device
 var _http: Http
 var _recognition_jobs: Array[VoiceRecognition] = []
 var _auto_recognition := true
+var _transcript := "Anvil, grid zero eight three two six seven, heading one eight zero."
+var _log_start := 0
 
 
 func _ready() -> void:
@@ -85,6 +87,7 @@ func _new_assignment() -> void:
 	ReviewPose.at_station(_main, "transmit")
 	await _frames()
 	_check(_main._radio_within_reach(), "standing operator can reach the real radio")
+	_log_start = int(Game.radio_log.back().id) if not Game.radio_log.is_empty() else 0
 
 
 func _run() -> void:
@@ -96,6 +99,7 @@ func _run() -> void:
 	_voice.recognition_factory = func() -> VoiceRecognition:
 		var job := VoiceFixtures.Recognition.new()
 		job.auto_complete = _auto_recognition
+		job.transcript = _transcript
 		_recognition_jobs.append(job)
 		return job
 	_voice.synthesis_factory = func() -> VoiceSynthesis: return VoiceFixtures.Synthesis.new()
@@ -107,7 +111,7 @@ func _run() -> void:
 	await _test_settings()
 	await _test_keyboard_transmission()
 	await _test_mouse_transmission()
-	await _test_error_only_hud()
+	await _test_wall_radio_messages()
 	_test_drill_fits()
 	await _test_cancel_and_focus()
 	await _test_late_completion()
@@ -116,42 +120,41 @@ func _run() -> void:
 
 func _test_settings() -> void:
 	var home := _main.views.title as TitleView
-	_check(not bool(_voice.settings().openai_configured), "isolated Main never reads the player's saved keys")
+	_check(not bool(_voice.settings().openai_configured), "isolated Main never reads the player's saved key")
 	await _click(home.find_child("VoiceSettingsButton", true, false))
-	_check(_main.mode == "voice_settings" and _main.views.voice_settings.visible and not home.visible, "real atlas settings button opens voice setup without deploying")
+	_check(_main.mode == "voice_settings" and _main.views.voice_settings.visible and not home.visible, "the atlas opens OpenAI setup without deploying")
 	var view := _main.views.voice_settings as VoiceSettingsView
-	_check(VoiceSettingsView.BINDINGS[view._ptt.selected] == "E" and "T" in VoiceSettingsView.BINDINGS, "voice settings default to E while retaining T as a rebindable option")
-	_check(view._openai.secret and view._cartesia.secret, "both provider inputs mask their text")
-	view._provider.select(1)
+	_check(VoiceSettingsView.BINDINGS[view._ptt.selected] == "E" and "T" in VoiceSettingsView.BINDINGS, "voice settings default to E while retaining T as an option")
+	_check(view._openai.secret, "the OpenAI key input masks its text")
 	view._openai.text = "fixture-ui-openai-key"
-	view._cartesia.text = "fixture-ui-cartesia-key"
 	await _click(view.find_child("SaveVoiceSettingsButton", true, false))
 	var config := _voice.settings()
-	_check(config.provider == "openai" and bool(config.openai_configured) and bool(config.cartesia_configured), "actual save control stores the chosen route and both supplied credentials")
-	_check(view._openai.text == "" and view._cartesia.text == "" and view._cartesia.editable, "saved secrets are cleared from controls and both keys can be entered for comparison in either route")
-	_check(not JSON.stringify(config).contains("fixture-ui") and not _voice.evaluation_export().contains("fixture-ui"), "public settings and comparison export contain no entered credentials")
-	_check(view._active_route.text == "ACTIVE: OPENAI ONLY", "settings identify the active applied route")
-	view._provider.select(0)
-	view._provider.item_selected.emit(0)
-	_check(view._active_route.text.contains("ACTIVE: OPENAI ONLY") and view._active_route.text.contains("UNSAVED: CARTESIA + OPENAI") and view._route_detail.text.contains("OpenAI interprets commands"), "an unsaved Cartesia choice is distinguished from the still active OpenAI route and explains command processing")
+	_check(bool(config.openai_configured) and not config.has("provider"), "Apply & Save configures the single OpenAI service")
+	_check(view._openai.text == "" and view._saved.text == "OPENAI KEY: SAVED", "the saved key is cleared from its input and identified as saved")
+	_check(not JSON.stringify(config).contains("fixture-ui") and not _voice.evaluation_export().contains("fixture-ui"), "public settings and evaluation export contain no entered key")
+	_check(view._active_settings.text == "ACTIVE: OPENAI", "settings clearly identify the applied OpenAI configuration")
+	view._microphone.select(1)
+	view._microphone.item_selected.emit(1)
+	_check(view._active_settings.text.contains("UNSAVED CHANGES"), "draft microphone changes are marked before applying")
 	var requests_before := _http.calls.size()
-	for button_name: String in ["TestVoiceConnectionButton","PreviewPilotVoiceButton","CompareVoiceButton"]:
+	for button_name: String in ["TestVoiceConnectionButton","PreviewPilotVoiceButton","TestMicrophoneButton"]:
 		await _click(view.find_child(button_name,true,false))
-		_check(_http.calls.size() == requests_before and view._status.text.begins_with("Apply & Save") and _voice.settings().provider == "openai", "network tests, preview and comparison cannot silently use the old applied route")
+		_check(_http.calls.size() == requests_before and not _device.recording and view._status.text.begins_with("Apply & Save") and _voice.settings().microphone == "", "voice tests cannot silently use an unapplied microphone setting")
 	await _click(view.find_child("VoiceSettingsBackButton",true,false))
 	await _click(home.find_child("VoiceSettingsButton",true,false))
-	_check(view._provider.selected == 1 and view._active_route.text == "ACTIVE: OPENAI ONLY", "reopening settings discards the unsaved route choice without applying it")
-	view._provider.select(0)
-	view._provider.item_selected.emit(0)
+	_check(view._microphone.selected == 0 and view._active_settings.text == "ACTIVE: OPENAI", "reopening discards unapplied controls without changing active settings")
+	view._microphone.select(1)
+	view._microphone.item_selected.emit(1)
 	await _click(view.find_child("SaveVoiceSettingsButton",true,false))
-	_check(_voice.settings().provider == "cartesia_openai" and view._active_route.text == "ACTIVE: CARTESIA + OPENAI" and (view.find_child("SaveVoiceSettingsButton",true,false) as Button).text == "APPLY & SAVE", "Apply & Save activates the selected Cartesia route immediately")
+	_check(_voice.settings().microphone == "fixture-microphone" and view._active_settings.text == "ACTIVE: OPENAI", "Apply & Save activates the chosen microphone immediately")
 	view._openai.text = "fixture-ui-unsaved-key"
+	view._openai.text_changed.emit(view._openai.text)
 	await _click(view.find_child("PreviewPilotVoiceButton",true,false))
-	_check(view._status.text.begins_with("Apply & Save") and view._active_route.text.contains("UNSAVED CHANGES"), "an entered replacement key is not used by preview before applying")
+	_check(view._status.text.begins_with("Apply & Save") and view._active_settings.text.contains("UNSAVED CHANGES"), "an entered replacement key cannot be used before applying")
 	view._openai.clear()
-	view._provider.select(1)
-	view._provider.item_selected.emit(1)
 	await _click(view.find_child("SaveVoiceSettingsButton",true,false))
+	await _click(view.find_child("ExportVoiceEvaluationButton",true,false))
+	_check(_device.exported != "" and not _device.exported.contains("fixture-ui"), "the OpenAI evaluation export remains available without exposing a key")
 	view._ptt.select(0)
 	view._switch.select(0)
 	await _click(view.find_child("SaveVoiceSettingsButton", true, false))
@@ -221,36 +224,61 @@ func _test_mouse_transmission() -> void:
 	_check(not _voice.recording and Game.radio.has_active_calls() and Game.field_notes_text == "", "held earpiece capture releases over visible paper without typing or repeating a transmission")
 
 
-func _test_error_only_hud() -> void:
+func _test_wall_radio_messages() -> void:
 	await _new_assignment()
-	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible, "training starts with no routine on-screen guidance banner")
+	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible, "training starts without a routine screen banner")
 	_voice.request_microphone()
 	_main._use_station({"id":"clock_note"})
 	_main._use_station({"id":"radio_log_note","displayed_text":"ANVIL: Ready for tasking."})
 	await _frames()
-	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible and Game.notepad.has("time"), "microphone readiness and successful copied observations stay off the HUD")
-	_http.failure = "OpenAI request failed: fixture authentication rejection."
+	_check(_main.hud.error_message == "" and Game.notepad.has("time"), "microphone readiness and copied observations stay off the HUD")
+	await _transmit_clip()
+	Game.radio.tick(Radio.SEND_TIME+.01)
+	await _frames()
+	_check(_log_count("YOU",_transcript) == 1 and _log_count("ANVIL","Confirm readback.") == 1 and _main.hud.error_message == "", "successful speech prints raw YOU and one canonical pilot readback without a red popup")
+	await _new_assignment()
+	var original := _http.instruction.duplicate(true)
+	_http.instruction = {"action":"unrecognized","recipient":"Anvil","grid":null,"heading":null,"needs_clarification":true,"clarification":"Which target grid?"}
+	_transcript = "Anvil, I have a target, uh, wait."
+	await _transmit_clip()
+	_check(_log_count("YOU",_transcript) == 1 and _log_count("ANVIL","Say again. Which target grid?") == 1 and _main.hud.error_message == "", "clarification talkback is printed once instead of being duplicated as a HUD error")
+	_http.instruction = original
+	await _new_assignment()
+	_http.failure = "Fixture quota reached."
+	await _transmit_clip()
+	_check(_log_count("YOU",_transcript) == 1 and _log_count("VOICE",_http.failure) == 1 and not Game.radio.has_active_calls() and _main.hud.error_message == "", "interpreter failure retains raw operator words and writes its service error only on the wall log")
+	_http.failure = ""
+	await _new_assignment()
+	_auto_recognition = false
 	await _key(KEY_E,true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
 	await _key(KEY_E,false)
+	var job: VoiceRecognition = _recognition_jobs.back()
+	job.completed.emit({"ok":false,"error":"Fixture recognition failure."})
 	await _frames(7)
-	_check(_main.hud._error_label.visible and _main.hud.error_message == "OpenAI command interpretation: " + _http.failure and not Game.radio.has_active_calls(), "a real provider failure becomes a brief error notice identifying its service and step without applying a command")
-	_http.failure = ""
-	_main._process(4.1)
-	_main.hud._process(0)
-	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible, "error notices expire instead of turning into persistent status prose")
+	_auto_recognition = true
+	_check(_log_count("VOICE","Fixture recognition failure.") == 1 and _log_count("YOU") == 0 and _main.hud.error_message == "", "recognition errors print on the wall without inventing operator words or a red popup")
 	_main.player.global_position = Vector3.ZERO
+	await _key(KEY_E,true)
+	await _key(KEY_E,false)
+	_check(_log_count("RADIO","Stand near the radio") == 1 and _main.hud.error_message == "", "out-of-reach radio use reports only on the wall log")
 	await _key(KEY_R,true)
 	await _key(KEY_R,false)
 	await _key(KEY_P,true)
 	await _key(KEY_P,false)
-	_check(_main.hud.error_message != "" and _main.hud._error_label.visible, "an actual invalid tripod placement still reports its error")
-	await _new_assignment()
+	_check(_main.hud.error_message != "" and _main.hud._error_label.visible, "nonradio invalid tripod placement still gets a brief equipment error")
+	_transcript = "Anvil, grid zero eight three two six seven, heading one eight zero."
+
+
+func _transmit_clip() -> void:
 	await _key(KEY_E,true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
 	await _key(KEY_E,false)
 	await _frames(7)
-	_check(Game.radio.has_active_calls() and _main.hud.error_message == "", "successful capture, recognition and interpretation produce wall traffic without routine HUD stages")
+
+
+func _log_count(who: String, text: String = "") -> int:
+	return Game.radio_log.filter(func(row: Dictionary) -> bool: return int(row.id) > _log_start and str(row.who) == who and (text == "" or str(row.text).contains(text))).size()
 
 
 func _test_drill_fits() -> void:
@@ -311,7 +339,7 @@ func _test_late_completion() -> void:
 	# Simulate even a misbehaving adapter reporting success after cancellation.
 	job.completed.emit({"ok": true, "transcript": "Anvil, grid083267, heading180.", "elapsed_ms": 999, "audio_seconds": 0.5})
 	await _frames(6)
-	_check(not Game.radio.has_active_calls() and not _voice.recording, "late provider success after pause cannot create a stale target order")
+	_check(not Game.radio.has_active_calls() and not _voice.recording and _log_count("YOU") == 0, "late provider success after pause cannot create an order or operator ink")
 	_auto_recognition = true
 
 
@@ -320,7 +348,12 @@ func _test_forget_and_pause_settings() -> void:
 	_check(_main.mode == "voice_settings" and _main._voice_return_mode == "pause", "pause opens the same voice settings without replacing the mission")
 	var view := _main.views.voice_settings as VoiceSettingsView
 	await _click(view.find_child("ForgetVoiceKeysButton", true, false))
-	_check(not bool(_voice.settings().openai_configured) and not bool(_voice.settings().cartesia_configured) and _voice.ready_problem() != "", "forget removes both entered keys and disables voice cleanly")
+	_check(not bool(_voice.settings().openai_configured) and _voice.ready_problem() != "", "forget removes the OpenAI key and disables voice cleanly")
+	var log_size := Game.radio_log.size()
+	_voice.preview_voice()
+	_voice.test_connection()
+	await _frames()
+	_check(Game.radio_log.size() == log_size,"settings-only preview and connection errors never pollute the play log")
 	await _click(view.find_child("VoiceSettingsBackButton", true, false))
 	_check(_main.mode == "pause" and Game.running, "closing in-mission settings returns to its paused assignment")
 	Game.leave_assignment()

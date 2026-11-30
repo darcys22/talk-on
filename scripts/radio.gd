@@ -380,12 +380,24 @@ func begin_transmission(utterance_id: String) -> Dictionary:
 		"receiver": tx_slot, "preset": str(receivers[tx_slot].preset), "flight": str(contact.flight),
 		"callsign": str(contact.callsign), "type": str(contact.set_id), "mode": str(contact.mode),
 		"frequency": float(contact.frequency), "call_id": str(call.get("id", "")),
-		"pass": int(call.get("pass", 0)), "started_at": _clock}
-	_utterances[utterance_id] = {"context": context.duplicate(true), "released": false, "consumed": false}
+		"pass": int(call.get("pass", 0)), "procedure_phase": _procedure_phase(call), "started_at": _clock}
+	_utterances[utterance_id] = {"context": context.duplicate(true), "released": false, "consumed": false,
+		"transcript_recorded": false, "transcript": ""}
 	_held_utterance = utterance_id
 	status = "Transmitting on %s / %s." % [tx_slot, str(contact.callsign).to_upper()]
 	changed.emit()
 	return context
+
+
+## Public conversation state helps interpret short acknowledgements, never figures.
+func _procedure_phase(call: Dictionary) -> String:
+	if call.is_empty(): return "no_active_call"
+	match int(call.phase):
+		Phase.SENDING: return "sending_order"
+		Phase.READBACK: return "awaiting_readback" if str(call.pending.heard_grid) != "" else "awaiting_pilot_readback"
+		Phase.INBOUND: return "inbound"
+		Phase.APPROACH, Phase.RUN_IN: return "awaiting_clearance"
+	return "no_active_call"
 
 
 func _issued_record(context: Dictionary) -> Dictionary:
@@ -427,29 +439,58 @@ func _reject_instruction(context: Dictionary, code: String, message: String, rep
 	return _result(false, code, message, context)
 
 
-func submit_instruction(context: Dictionary, parsed: Dictionary) -> Dictionary:
-	var record := _issued_record(context)
-	if record.is_empty(): return _result(false, "stale", "That recording no longer belongs to this session.")
-	if bool(record.consumed): return _result(false, "duplicate", "That transmission has already been processed.")
-	if not bool(record.released): return _result(false, "recording", "Release push-to-talk before processing an instruction.")
-	record.consumed = true
-	if not game.running: return _result(false, "stale", "The assignment has stopped.")
+func _utterance_problem(context: Dictionary, record: Dictionary) -> Dictionary:
+	if record.is_empty(): return {"code":"stale", "message":"That recording no longer belongs to this session."}
+	if bool(record.consumed): return {"code":"duplicate", "message":"That transmission has already been processed."}
+	if not bool(record.released): return {"code":"recording", "message":"Release push-to-talk before processing an instruction."}
+	if not game.running: return {"code":"stale", "message":"The assignment has stopped."}
 	var flight := str(context.flight)
-	if int(context.sequence) <= int(_last_applied.get(flight, -1)): return _result(false, "stale", "A newer transmission already superseded this recording.")
-	_last_applied[flight] = int(context.sequence)
+	if int(context.sequence) <= int(_last_applied.get(flight, -1)): return {"code":"stale", "message":"A newer transmission already superseded this recording."}
 	var call := conversation_for_flight(flight)
 	if str(call.get("id", "")) != str(context.call_id) or int(call.get("pass", 0)) != int(context.pass):
-		return _result(false, "stale", "That aircraft conversation or approach has changed.")
+		return {"code":"stale", "message":"That aircraft conversation or approach has changed."}
+	return {}
+
+
+## STT finals print before interpretation, without granting command authority.
+func record_transcript(context: Dictionary, transcript: String) -> bool:
+	var record := _issued_record(context)
+	if not _utterance_problem(context,record).is_empty(): return false
+	return _record_operator_transcript(context,record,transcript)
+
+
+func _record_operator_transcript(context: Dictionary, record: Dictionary, transcript: String) -> bool:
+	if bool(record.transcript_recorded) or transcript.strip_edges() == "": return false
+	record.transcript_recorded = true
+	record.transcript = transcript
+	_traffic(context,"YOU",transcript,"operator")
+	return true
+
+
+func submit_instruction(context: Dictionary, parsed: Dictionary) -> Dictionary:
+	var record := _issued_record(context)
+	var problem := _utterance_problem(context,record)
+	if not problem.is_empty(): return _result(false,str(problem.code),str(problem.message))
+	# Direct domain callers use this same path; a production STT final has
+	# already printed and cannot be replaced with rewritten interpreter text.
+	if _record_operator_transcript(context,record,str(parsed.get("transcript", ""))):
+		record = _issued_record(context)
+		problem = _utterance_problem(context,record)
+		if not problem.is_empty(): return _result(false,str(problem.code),str(problem.message))
+	record.consumed = true
+	var flight := str(context.flight)
+	_last_applied[flight] = int(context.sequence)
+	var call := conversation_for_flight(flight)
 	var recipient := str(parsed.get("recipient", "")).strip_edges().to_lower()
 	if recipient != "" and recipient not in [str(context.callsign).to_lower(), flight.to_lower()]:
 		return _reject_instruction(context, "recipient", "Wrong callsign for this channel. This is %s." % str(context.callsign).to_upper())
-	var transcript := str(parsed.get("transcript", "")).strip_edges().left(1000)
-	if transcript != "": _traffic(context, "YOU", transcript, "operator")
+	var transcript := str(record.transcript)
 	if bool(parsed.get("needs_clarification", false)):
 		return _reject_instruction(context, "clarify", "Say again. " + str(parsed.get("clarification", "Transmit the grid and attack heading clearly.")).left(180))
 	var action := str(parsed.get("action", "unrecognized"))
-	if action in ["confirm", "clear", "abort"] and not _explicit_action(action, transcript):
-		return _reject_instruction(context, "ambiguous", "Say again your instruction explicitly.")
+	if action in ["confirm", "clear", "abort"] and not _explicit_action(action, transcript, context, call):
+		var message := "Readback acknowledgement unclear. Say 'readback correct', 'say again', or send a correction." if action == "confirm" else "Say again your instruction explicitly."
+		return _reject_instruction(context, "ambiguous", message)
 	match action:
 		"order", "correct": return _order_instruction(context, parsed, action == "correct")
 		"confirm": return _confirm(context, call)
@@ -464,11 +505,12 @@ func submit_instruction(context: Dictionary, parsed: Dictionary) -> Dictionary:
 
 
 ## Critical verbs need direct, unquoted evidence as well as an interpreted action.
-func _explicit_action(action: String, transcript: String) -> bool:
-	var words := transcript.to_lower().replace("’", "'")
+func _explicit_action(action: String, transcript: String, context: Dictionary, call: Dictionary) -> bool:
+	if "?" in transcript or '"' in transcript or "“" in transcript or "”" in transcript: return false
+	var words := _speech_words(transcript)
 	var reported := RegEx.new()
 	reported.compile("\\b(if|whether|quote|quoted)\\b|\\b(he|she|they|pilot)\\s+(said|says)\\b")
-	if words == "" or "?" in words or reported.search(words) != null: return false
+	if words == "" or reported.search(words) != null: return false
 	var negation := RegEx.new()
 	if action == "abort":
 		# 'Do not fire' is an explicit stop command, whereas 'do not abort'
@@ -477,13 +519,27 @@ func _explicit_action(action: String, transcript: String) -> bool:
 	else:
 		negation.compile("\\b(not|never|negative|don't|dont|withhold|uncleared|hold)\\b|\\bno\\s+(clear|cleared|affirm)")
 	if negation.search(words) != null: return false
+	# A short answer has meaning only after this aircraft delivered its readback.
+	# Do not let 'correct grid ...' or a question become a confirmation.
+	if action == "confirm" and str(context.procedure_phase) == "awaiting_readback" and not call.is_empty() and int(call.phase) == Phase.READBACK and str(call.pending.heard_grid) != "":
+		var acknowledgement := words
+		var contact := _speech_words(str(context.callsign))
+		if contact != "" and acknowledgement.begins_with(contact + " "): acknowledgement = acknowledgement.trim_prefix(contact + " ")
+		if acknowledgement in ["correct", "correct over", "correct out"]: return true
 	var phrases := {"clear": "\\b(clear(?:ed)? hot|cleared to engage)\\b",
-		"confirm": "\\b(readback (?:is )?correct|affirm(?:ative)?|confirmed|confirm readback|that(?:'s| is) correct)\\b",
+		"confirm": "\\b(read ?back (?:is )?correct|affirm(?:ative)?|confirmed|confirm read ?back|that(?:'s| is) correct)\\b",
 		"abort": "\\b(abort|cancel (?:the |that )?(?:attack|mission|strike)|stop (?:the |that )?attack|disregard|hold (?:your )?fire|cease fire|do not (?:fire|release|attack)|don't (?:fire|release|attack))\\b"}
 	if not phrases.has(action): return false
 	var positive := RegEx.new()
 	positive.compile(str(phrases[action]))
 	return positive.search(words) != null
+
+
+## Normalise command-word boundaries only; the recorded transcript stays verbatim.
+static func _speech_words(transcript: String) -> String:
+	var separators := RegEx.new()
+	separators.compile("[^a-z0-9']+")
+	return separators.sub(transcript.to_lower().replace("’", "'"), " ", true).strip_edges()
 
 
 func _order_instruction(context: Dictionary, parsed: Dictionary, correction: bool) -> Dictionary:

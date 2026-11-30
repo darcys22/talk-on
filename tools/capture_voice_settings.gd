@@ -35,20 +35,18 @@ func _capture() -> void:
 				(main.views.title.find_child("OperatorGuide", true, false) as Panel).show()
 				await _save("02_operator_guide" + suffix)
 				(main.views.title.find_child("OperatorGuide", true, false) as Panel).hide()
-			main.voice.save_settings({"provider": "cartesia_openai"})
 			main.set_mode("voice_settings")
-			await _save("03_cartesia_openai_settings" + suffix)
-			main.voice.save_settings({"provider": "openai"})
-			main.set_mode("voice_settings")
-			await _save("04_openai_only_settings" + suffix)
 			var settings: VoiceSettingsView = main.views.voice_settings
-			settings._provider.select(0)
-			settings._provider.item_selected.emit(0)
+			settings._on_status("")
+			await _save("03_openai_settings" + suffix)
+			settings._openai.text = "fixture-unsaved-key"
+			settings._openai.text_changed.emit(settings._openai.text)
 			settings._test_connection()
-			await _save("09_unsaved_cartesia_choice" + suffix)
-			main.voice.save_settings({"provider":"cartesia_openai"})
+			await _save("09_unsaved_openai_key" + suffix)
+			settings._openai.clear()
+			settings._update_active()
 			main.voice._set_error("OpenAI command interpretation: " + VoiceHttp.provider_error({"code":"credit_balance_exhausted"},"Rejected.",429))
-			await _save("10_cartesia_openai_quota" + suffix)
+			await _save("10_openai_quota" + suffix)
 		if _settings_only: continue
 		TestSession.start(0, main)
 		Game.paused = true

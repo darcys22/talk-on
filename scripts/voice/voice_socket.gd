@@ -1,6 +1,6 @@
 class_name VoiceSocket
 extends Node
-## Small finite JSON/binary WebSocket transport shared by both speech providers.
+## Finite JSON WebSocket transport for prepared OpenAI pilot speech.
 
 signal opened
 signal packet(data: Dictionary)
@@ -35,11 +35,6 @@ func start(url: String, headers: PackedStringArray = [], protocols: PackedString
 func send_json(value: Dictionary) -> void:
 	if not _closed and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_socket.send_text(JSON.stringify(value))
-
-
-func send_pcm(value: PackedByteArray) -> void:
-	if not _closed and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		_socket.put_packet(value)
 
 
 func close() -> void:

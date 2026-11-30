@@ -7,17 +7,14 @@ class StoredDevice extends VoiceFixtures.Device:
 		saved_config = config.duplicate(true)
 		saved_keys = credentials.duplicate(true)
 
-class Cartesia429Http extends VoiceHttp:
-	signal token_reply(response: Dictionary)
-	var requests: Array[Dictionary] = []
+class QuotaHttp extends VoiceFixtures.TranscriptionReplyHttp:
 	func send_json(url: String, _headers: PackedStringArray, body: Dictionary, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
-		requests.append({"url":url,"body":body.duplicate(true)})
-		if url.ends_with("/access-token"): return await token_reply
+		calls.append({"url":url,"body":body.duplicate(true)})
 		await get_tree().process_frame
-		return {"ok":false,"status":429,"json":{},"error":VoiceHttp.provider_error({"error":{"type":"insufficient_quota","code":"credit_balance_exhausted","message":"fixture-hidden-provider-data"}},"Rejected.",429)}
+		return {"ok":false,"status":429,"json":{},"error":VoiceHttp.provider_error({"error":{"type":"insufficient_quota","code":"credit_balance_exhausted","message":"fixture-hidden-service-data"}},"Rejected.",429)}
 
 class HeldSynthesis extends VoiceSynthesis:
-	func start(_text: String, _flight: String, _config: Dictionary, _key: String, _http: VoiceHttp) -> void: pass
+	func start(_text: String, _flight: String, _model: String, _key: String, _http: VoiceHttp) -> void: pass
 
 var _failures: PackedStringArray = []
 var _received: Array[Dictionary] = []
@@ -44,18 +41,17 @@ func _run() -> void:
 	await _test_binding_migration()
 	_test_vault()
 	_test_protocols()
+	_test_interpretation_context()
 	await _test_binary_http()
 	await _test_http_errors()
-	await _test_delayed_speech_token()
 	await _test_socket_timeout()
 	await _test_openai_upload()
 	await _test_upload_validation()
-	await _test_recorded_comparison()
 	await _test_model_access()
-	await _test_cartesia_interpreter_quota()
-	await _test_immutable_error_stages()
+	await _test_transcript_events()
+	await _test_interpreter_quota()
+	await _test_error_stages()
 	await _test_openai_speech()
-	await _test_final_transcript()
 	var service := VoiceRadioController.new()
 	service.persist_settings = false
 	var device := VoiceFixtures.Device.new()
@@ -74,8 +70,8 @@ func _run() -> void:
 	_check(not bool(service.settings().openai_configured), "isolated service never reads the player's credentials")
 	_check(not service.begin_ptt({"utterance_id":"missing-key"}) and errors.size() == 1 and errors[0].contains("OpenAI key"), "an unusable provider configuration emits a typed error instead of a routine stage")
 	errors.clear()
-	service.save_settings({"provider": "openai", "unexpected_secret": "must-not-export"}, "fixture-openai-key", "fixture-cartesia-key")
-	_check(service.ready_problem() == "", "configured selected provider is usable")
+	service.save_settings({"unexpected_secret": "must-not-export"}, "fixture-openai-key")
+	_check(service.ready_problem() == "", "configured OpenAI key is usable")
 	_check(not JSON.stringify(service.settings()).contains("fixture-openai-key"), "public settings never expose a key")
 	var context := {"utterance_id": "voice-1", "receiver": "A", "flight": "dive_bomber", "call_id": "call-1", "session": 2, "frequency": 124.35}
 	_check(service.begin_ptt(context), "PTT begins through the actual service")
@@ -92,13 +88,10 @@ func _run() -> void:
 	service.device_event({"type":"playback_error","id":"retired-playback","message":"Late error from cancelled playback."})
 	_check(errors.is_empty(), "a retired playback cannot raise an unrelated current error")
 	_check(not JSON.stringify(http.calls[0].body).contains("frequency") and not JSON.stringify(http.calls[0].body).contains("targets"), "interpreter receives only minimum channel context and no world truth")
-	var emitted := _received.size()
-	service.cancel()
-	service.compare_last()
-	for i in 8: await get_tree().process_frame
-	_check(_received.size() == emitted, "same-recording provider comparison never executes another instruction")
-	_check(service.evaluation_export().contains('"dry_run": true'), "comparison is explicitly labelled as a dry run")
-	_check(not service.evaluation_export().contains("fixture-openai-key") and not service.evaluation_export().contains("fixture-cartesia-key") and not service.evaluation_export().contains("must-not-export"), "evaluation exports contain neither keys nor unrecognized settings")
+	_check(service._recorded.is_empty(), "release discards the controller's raw microphone recording")
+	service.download_evaluation()
+	_check(device.exported.contains('"transcript"') and device.exported.contains('"interpret_ms"'), "OpenAI diagnostics retain recognized words and processing timings")
+	_check(not device.exported.contains("fixture-openai-key") and not device.exported.contains("must-not-export"), "diagnostic exports contain neither keys nor unrecognized settings")
 	service.set_mix(false, 0.0, 1.0)
 	service.speak({"id": "pilot-1", "flight": "dive_bomber", "text": "Grid 083-267, heading 180."}, ["A", "B"])
 	for i in 3: await get_tree().process_frame
@@ -124,13 +117,13 @@ func _run() -> void:
 		job.auto_complete = false
 		held.append(job)
 		return job
-	service.compare_last()
-	await get_tree().process_frame
-	_check(service._comparisons.size() == 1, "comparison recognition is registered for lifecycle cancellation")
+	service.begin_ptt({"utterance_id":"pending-cancel","receiver":"A","callsign":"Anvil"})
+	device.pcm_chunk.emit(VoiceFixtures.tone())
+	service.end_ptt()
 	service.cancel()
-	_check(service._comparisons.is_empty() and bool(held[0].stopped), "pause/leave cancels the comparison stream immediately")
+	_check(service._recognitions.is_empty() and bool(held[0].stopped), "pause/leave cancels the outstanding microphone transaction immediately")
 	service.forget_keys()
-	_check(service.ready_problem().contains("OpenAI") and service._last_pcm.is_empty(), "forget clears both configured keys and the in-memory comparison recording")
+	_check(service.ready_problem().contains("OpenAI") and service._recorded.is_empty(), "forget removes the configured key and retains no microphone recording")
 	service.queue_free()
 	await get_tree().process_frame
 
@@ -151,38 +144,6 @@ func _test_binary_http() -> void:
 	await get_tree().process_frame
 
 
-func _test_delayed_speech_token() -> void:
-	var http := VoiceFixtures.DelayedTokenHttp.new()
-	add_child(http)
-	var recognition := VoiceRecognition.new()
-	add_child(recognition)
-	var results: Array[Dictionary] = []
-	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
-	# This production token path yields just like OpenAI's browser client-secret
-	# request. The socket exists in the tree before any connection is started.
-	recognition.start("cartesia_openai", "fixture-key", "ink-2", http)
-	recognition.push_pcm(VoiceFixtures.tone())
-	recognition.finish()
-	for i in 4: await get_tree().process_frame
-	_check(results.is_empty(), "waiting for a speech token cannot time out an unstarted socket")
-	http.respond.emit({"ok": false, "error": "Fixture token permission denied."})
-	_check(results.size() == 1 and str(results[0].get("error", "")) == "Fixture token permission denied.", "a delayed token failure retains its actual error instead of a premature stream timeout")
-	recognition.queue_free()
-	recognition = VoiceRecognition.new()
-	add_child(recognition)
-	var cancelled_results: Array[Dictionary] = []
-	recognition.completed.connect(func(result: Dictionary) -> void: cancelled_results.append(result))
-	recognition.start("cartesia_openai", "fixture-key", "ink-2", http)
-	await get_tree().process_frame
-	recognition.cancel()
-	http.respond.emit({"ok": true, "json": {"token": "fixture-token-never-connect"}})
-	for i in 4: await get_tree().process_frame
-	_check(cancelled_results.size() == 1 and bool(cancelled_results[0].get("cancelled", false)) and not recognition._socket._started, "a late token cannot connect a cancelled capture")
-	recognition.queue_free()
-	http.queue_free()
-	await get_tree().process_frame
-
-
 func _test_http_errors() -> void:
 	var http := VoiceHttp.new()
 	add_child(http)
@@ -196,9 +157,6 @@ func _test_http_errors() -> void:
 		{"status":429,"details":{"code":"organization_usage_limit_exceeded"},"tag":"organization_usage_limit_exceeded"},
 		{"status":429,"details":{"code":"slow_down","type":"insufficient_quota"},"tag":"slow_down"},
 		{"status":429,"details":{"code":"fixture-secret-raw","type":"insufficient_quota"},"tag":"insufficient_quota"},
-		{"status":429,"details":{"error_code":"quota_exceeded"},"tag":"quota_exceeded","top_level":true},
-		{"status":429,"details":{"error_code":"concurrency_limited"},"tag":"concurrency_limited","top_level":true},
-		{"status":429,"details":{"error_code":"fixture-secret-raw","title":"fixture-secret-raw","request_id":"fixture-secret-raw","doc_url":"https://fixture-secret-raw"},"tag":"HTTP 429","top_level":true},
 		{"status":400,"details":{"code":"unknown_parameter","param":"session.audio.input.transcription.model"},"tag":"unknown_parameter; session.audio.input.transcription.model"},
 		{"status":400,"details":{"code":"fixture-secret-raw","type":"fixture-secret-raw","param":"https://fixture-secret-raw"},"tag":"HTTP 400"}
 	]
@@ -211,7 +169,7 @@ func _test_http_errors() -> void:
 		http._jobs[index] = job
 		var responses: Array[Dictionary] = []
 		job.completed.connect(func(response: Dictionary) -> void: responses.append(response))
-		var payload: Dictionary = fixture.details if bool(fixture.get("top_level",false)) else {"error":fixture.details}
+		var payload := {"error":fixture.details}
 		http._received(HTTPRequest.RESULT_SUCCESS, int(fixture.status), ["Content-Type: application/json"], JSON.stringify(payload).to_utf8_buffer(), index)
 		_check(responses.size() == 1 and not bool(responses[0].ok) and str(responses[0].error).contains(str(fixture.tag)), "HTTP rejection retains only the known actionable error identifiers")
 		_check(responses.size() == 1 and not JSON.stringify(responses[0]).contains("fixture-secret-raw") and (responses[0].json as Dictionary).is_empty() and (responses[0].body as PackedByteArray).is_empty(), "raw provider errors cannot escape through messages, JSON or body fields")
@@ -261,11 +219,11 @@ func _test_openai_upload() -> void:
 	add_child(recognition)
 	var results: Array[Dictionary] = []
 	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
-	recognition.start("openai", "fixture-upload-key", "gpt-transcribe", http)
+	recognition.start("fixture-upload-key", "gpt-transcribe", http)
 	var pcm := VoiceFixtures.tone()
 	recognition.push_pcm(pcm.slice(0, 12000))
 	for i in 4: await get_tree().process_frame
-	_check(http.requested_urls.is_empty() and results.is_empty() and recognition._socket == null, "OpenAI capture sends no partial recording and creates no Realtime socket")
+	_check(http.requested_urls.is_empty() and results.is_empty(), "OpenAI capture sends no partial recording")
 	recognition.push_pcm(pcm.slice(12000))
 	recognition.finish()
 	recognition.finish()
@@ -317,7 +275,7 @@ func _test_cancelled_upload() -> void:
 	add_child(recognition)
 	var results: Array[Dictionary] = []
 	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
-	recognition.start("openai", "fixture-upload-key", "gpt-transcribe", http)
+	recognition.start("fixture-upload-key", "gpt-transcribe", http)
 	recognition.push_pcm(VoiceFixtures.tone())
 	recognition.finish()
 	for i in 200:
@@ -333,7 +291,7 @@ func _test_cancelled_upload() -> void:
 	add_child(invalid)
 	var invalid_results: Array[Dictionary] = []
 	invalid.completed.connect(func(result: Dictionary) -> void: invalid_results.append(result))
-	invalid.start("openai", "fixture-upload-key", "gpt-transcribe", http)
+	invalid.start("fixture-upload-key", "gpt-transcribe", http)
 	invalid.push_pcm(PackedByteArray([1,2,3]))
 	invalid.finish()
 	_check(invalid_results.size() == 1 and not bool(invalid_results[0].get("ok", true)) and http.requested_urls.size() == 1, "unaligned PCM is rejected locally before an upload can begin")
@@ -352,56 +310,23 @@ func _test_upload_validation() -> void:
 		add_child(recognition)
 		var results: Array[Dictionary] = []
 		recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
-		recognition.start("openai", "fixture-key", "gpt-transcribe", http)
+		recognition.start("fixture-key", "gpt-transcribe", http)
 		recognition.push_pcm(VoiceFixtures.tone())
 		recognition.finish()
 		for i in 4: await get_tree().process_frame
 		var expected := "No speech was recognized" if reply.get("text") is String else "returned no final transcript"
 		_check(results.size() == 1 and not bool(results[0].get("ok", true)) and str(results[0].get("error", "")).contains(expected), "malformed provider replies are distinguished from a valid empty transcript")
 		recognition.queue_free()
-	http.reply = {"text":"Anvil, say again."}
-	var deferred := VoiceRecognition.new()
-	add_child(deferred)
-	var deferred_results: Array[Dictionary] = []
-	deferred.completed.connect(func(result: Dictionary) -> void: deferred_results.append(result))
-	deferred.start.call_deferred("openai", "fixture-key", "gpt-transcribe", http)
-	deferred.push_pcm(VoiceFixtures.tone())
-	deferred.finish()
-	for i in 4: await get_tree().process_frame
-	_check(deferred_results.size() == 1 and bool(deferred_results[0].get("ok", false)), "a comparison clip queued and released before deferred start uploads and completes once")
-	deferred.queue_free()
 	var cancelled := VoiceRecognition.new()
 	add_child(cancelled)
-	cancelled.start("openai", "fixture-key", "gpt-transcribe", http)
+	cancelled.start("fixture-key", "gpt-transcribe", http)
 	cancelled.push_pcm(VoiceFixtures.tone())
 	var before := http.requests
 	cancelled.cancel()
 	cancelled.finish()
-	_check(http.requests == before and cancelled._key.is_empty() and cancelled._queue.is_empty(), "cancelling before release discards capture and credentials without any upload")
+	_check(http.requests == before and cancelled._key.is_empty() and cancelled._audio.is_empty(), "cancelling before release discards capture and credentials without any upload")
 	cancelled.queue_free()
 	http.queue_free()
-	await get_tree().process_frame
-
-
-func _test_recorded_comparison() -> void:
-	var service := VoiceRadioController.new()
-	service.persist_settings = false
-	service.device = VoiceFixtures.Device.new()
-	var http := VoiceFixtures.TranscriptionReplyHttp.new()
-	http.reply = {"text":"Anvil, grid 083-267, heading 180."}
-	service.transport = http
-	var applied: Array[Dictionary] = []
-	service.instruction_ready.connect(func(_context: Dictionary, instruction: Dictionary) -> void: applied.append(instruction))
-	add_child(service)
-	service.save_settings({"provider":"openai"}, "fixture-openai-key", "fixture-cartesia-key")
-	service._last_pcm = VoiceFixtures.tone()
-	service._last_context = {"flight":"dive_bomber","receiver":"A","utterance_id":"comparison-upload"}
-	service._last_provider = "cartesia_openai"
-	service.compare_last()
-	for i in 8: await get_tree().process_frame
-	_check(service._comparisons.is_empty() and service._metrics.size() == 1 and bool(service._metrics[0].get("dry_run",false)) and str(service._metrics[0].get("provider","")) == "openai", "actual OpenAI upload recognition completes the controller's deferred comparison path")
-	_check(http.requests == 1 and http.calls.size() == 1 and applied.is_empty(), "recorded comparison uploads once and interprets once without applying a radio instruction")
-	service.queue_free()
 	await get_tree().process_frame
 
 
@@ -414,84 +339,125 @@ func _test_model_access() -> void:
 	var errors: PackedStringArray = []
 	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
 	add_child(service)
-	service.save_settings({"provider":"openai"}, "fixture-openai-key", "fixture-cartesia-key")
+	service.save_settings({}, "fixture-openai-key")
 	await service.test_connection()
 	_check(http.requests.size() == 3 and str(http.requests[0].url).ends_with("/gpt-transcribe") and str(http.requests[1].url).ends_with("/gpt-6.2-sol") and str(http.requests[2].url).ends_with("/gpt-realtime-2.1-mini"), "OpenAI connection checks cover recognition, interpretation and pilot speech models in order")
-	_check(errors.is_empty() and service.status.begins_with("Provider model access passed"), "model access checks pass without uploading microphone audio")
+	_check(errors.is_empty() and service.status.begins_with("OpenAI model access passed"), "model access checks pass without uploading microphone audio")
 	http.requests.clear()
 	http.unavailable_model = "gpt-transcribe"
 	await service.test_connection()
 	_check(http.requests.size() == 1 and errors.size() == 1 and errors[0].begins_with("OpenAI speech recognition:") and errors[0].contains("model_not_found"), "a missing recognition model fails its own stage before claiming connection success")
-	http.requests.clear()
-	http.unavailable_model = ""
-	service.save_settings({"provider":"cartesia_openai"})
-	await service.test_connection()
-	_check(http.requests.size() == 2 and str(http.requests[0].url).ends_with("/gpt-6.2-sol") and int(http.requests[0].method) == HTTPClient.METHOD_GET and str(http.requests[1].url).ends_with("/access-token") and int(http.requests[1].method) == HTTPClient.METHOD_POST, "Cartesia route checks its own authentication and only its OpenAI interpreter model")
 	service.queue_free()
 	await get_tree().process_frame
 
 
-func _test_cartesia_interpreter_quota() -> void:
+func _test_interpreter_quota() -> void:
 	var service := VoiceRadioController.new()
 	service.persist_settings = false
 	var device := VoiceFixtures.Device.new()
-	var http := Cartesia429Http.new()
+	var http := QuotaHttp.new()
+	http.reply = {"text":"Anvil, grid 083-267, heading 180."}
 	service.device = device
 	service.transport = http
 	var errors: PackedStringArray = []
 	var applied: Array[Dictionary] = []
+	var transcripts: Array[Dictionary] = []
 	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
 	service.instruction_ready.connect(func(_context: Dictionary, instruction: Dictionary) -> void: applied.append(instruction))
+	service.transcript_ready.connect(func(context: Dictionary, transcript: String) -> void: transcripts.append({"context":context,"text":transcript,"requests":http.calls.size()}))
 	add_child(service)
-	service.save_settings({"provider":"cartesia_openai"}, "fixture-cartesia-route-openai-key", "fixture-cartesia-route-key")
-	_check(service.begin_ptt({"utterance_id":"cartesia-quota","receiver":"A","flight":"dive_bomber"}), "Cartesia recognition begins through the production controller and provider")
+	service.save_settings({}, "fixture-quota-key")
+	_check(service.begin_ptt({"utterance_id":"quota-transcript","receiver":"A","flight":"dive_bomber","callsign":"Anvil"}), "recognition begins through the production controller and upload path")
 	device.pcm_chunk.emit(VoiceFixtures.tone())
 	service.end_ptt()
-	var job: VoiceRecognition = service._recognitions["cartesia-quota"]
-	job._packet({"type":"transcript","is_final":false,"text":"uncommitted partial"})
-	job._packet({"type":"transcript","is_final":true,"text":"Anvil, grid 083-267, heading 180."})
-	_check(http.requests.size() == 1 and applied.is_empty(), "Cartesia final chunks still wait for provider flush before reaching OpenAI commands")
-	job._packet({"type":"flush_done"})
 	for i in 5: await get_tree().process_frame
-	_check(http.requests.size() == 2 and str(http.requests[1].url) == "https://api.openai.com/v1/responses" and str(http.requests[1].body.input).contains("Anvil, grid 083-267, heading 180."), "the actual assembled Cartesia transcript reaches the OpenAI command interpreter")
-	_check(errors.size() == 1 and errors[0].begins_with("OpenAI command interpretation:") and errors[0].contains("credit_balance_exhausted") and errors[0].count("OpenAI command interpretation:") == 1, "a Cartesia-route interpreter quota error identifies OpenAI and the exact failing step once")
+	_check(http.requests == 1 and http.calls.size() == 1 and str(http.calls[0].url) == "https://api.openai.com/v1/responses" and str(http.calls[0].body.input).contains("Anvil, grid 083-267, heading 180."), "the recognized OpenAI transcript reaches the command interpreter exactly once")
+	_check(transcripts.size() == 1 and str(transcripts[0].text) == "Anvil, grid 083-267, heading 180." and int(transcripts[0].requests) == 0, "final words are available for wall ink before the command request")
+	_check(errors.size() == 1 and errors[0].begins_with("OpenAI command interpretation:") and errors[0].contains("credit_balance_exhausted") and errors[0].count("OpenAI command interpretation:") == 1, "an interpreter quota error identifies OpenAI and the failing step once")
 	_check(applied.is_empty() and device.played.is_empty() and service._active.is_empty(), "an interpreter quota rejection applies no command or pilot speech")
-	_check(service.settings().provider == "cartesia_openai" and bool(service.settings().openai_configured) and bool(service.settings().cartesia_configured), "a rejected OpenAI command does not alter the saved Cartesia route or credentials")
-	_check(not service.evaluation_export().contains("fixture-cartesia-route") and not service.evaluation_export().contains("fixture-hidden-provider-data"), "provider attribution does not leak credentials or echoed provider text into evaluation")
-	http.token_reply.emit({"ok":true,"json":{"token":"fixture-retired-token"}})
+	_check(bool(service.settings().openai_configured) and not service.settings().has("provider"), "a rejected command preserves the OpenAI key without restoring obsolete route settings")
+	_check(not service.evaluation_export().contains("fixture-quota-key") and not service.evaluation_export().contains("fixture-hidden-service-data"), "failure diagnostics expose neither credentials nor echoed service text")
 	service.queue_free()
 	await get_tree().process_frame
 
 
-func _test_immutable_error_stages() -> void:
+func _test_transcript_events() -> void:
 	var service := VoiceRadioController.new()
 	service.persist_settings = false
 	var device := VoiceFixtures.Device.new()
-	var http := Cartesia429Http.new()
+	var http := VoiceFixtures.Http.new()
+	var jobs: Array[VoiceRecognition] = []
 	service.device = device
 	service.transport = http
+	service.recognition_factory = func() -> VoiceRecognition:
+		var job := VoiceFixtures.Recognition.new()
+		job.auto_complete = false
+		jobs.append(job)
+		return job
+	var transcripts: Array[Dictionary] = []
+	var instructions: Array[Dictionary] = []
+	service.transcript_ready.connect(func(context: Dictionary, transcript: String) -> void:
+		transcripts.append({"context":context,"text":transcript,"requests":http.calls.size()})
+		# Mutating a nested value on the deep copy cannot change the issued
+		# context that interpretation will later return to Radio.
+		if context.has("fixture_nested"): context.fixture_nested.value = "observer-copy"
+	)
+	service.instruction_ready.connect(func(context: Dictionary, _instruction: Dictionary) -> void: instructions.append(context))
+	add_child(service)
+	service.save_settings({}, "fixture-key")
+	var context := {"utterance_id":"transcript-event","receiver":"A","flight":"dive_bomber","fixture_nested":{"value":"issued"}}
+	service.begin_ptt(context)
+	context.receiver = "B"
+	context.fixture_nested.value = "caller-copy"
+	device.pcm_chunk.emit(VoiceFixtures.tone())
+	_check(transcripts.is_empty() and http.calls.is_empty(), "captured partial microphone audio cannot emit transcript ink")
+	service.end_ptt()
+	var final := {"ok":true,"transcript":"Anvil, grid 083-267.","elapsed_ms":1,"audio_seconds":.5}
+	jobs[0].completed.emit(final)
+	jobs[0].completed.emit(final)
+	_check(transcripts.size() == 1 and (transcripts[0].context as Dictionary).is_read_only() and transcripts[0].context.receiver == "A" and int(transcripts[0].requests) == 0, "one final transcript exposes a read-only issued-context copy before interpretation starts")
+	_check(http.calls.size() == 1, "duplicate recognition callbacks cannot print or interpret a second transmission")
+	for i in 4: await get_tree().process_frame
+	_check(instructions.size() == 1 and instructions[0].fixture_nested.value == "issued", "transcript observers cannot alter the private issued context by changing their deep copy")
+	service.begin_ptt({"utterance_id":"cancelled-transcript","receiver":"A"})
+	device.pcm_chunk.emit(VoiceFixtures.tone())
+	service.end_ptt()
+	service.cancel()
+	jobs[1].completed.emit(final)
+	_check(transcripts.size() == 1 and http.calls.size() == 1, "a final result after capture cancellation cannot print words or reach the LLM")
+	service.queue_free()
+	await get_tree().process_frame
+
+
+func _test_error_stages() -> void:
+	var service := VoiceRadioController.new()
+	service.persist_settings = false
+	var device := VoiceFixtures.Device.new()
+	service.device = device
+	service.transport = VoiceFixtures.Http.new()
+	var recognitions: Array[VoiceRecognition] = []
+	service.recognition_factory = func() -> VoiceRecognition:
+		var job := VoiceFixtures.Recognition.new()
+		job.auto_complete = false
+		recognitions.append(job)
+		return job
 	var errors: PackedStringArray = []
 	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
 	add_child(service)
-	service.save_settings({"provider":"cartesia_openai"}, "fixture-key", "fixture-key")
-	service.begin_ptt({"utterance_id":"cartesia-stt-error","receiver":"A"})
+	service.save_settings({}, "fixture-key")
+	service.begin_ptt({"utterance_id":"stt-error","receiver":"A","callsign":"Anvil"})
 	device.pcm_chunk.emit(VoiceFixtures.tone())
 	service.end_ptt()
-	var recognition: VoiceRecognition = service._recognitions["cartesia-stt-error"]
-	service._config.provider = "openai" # Mutate selection without changing this issued job.
-	recognition._packet({"type":"error","status_code":429,"error_code":"concurrency_limited","title":"fixture-hidden-title","message":"fixture-hidden-provider-data"})
-	_check(errors.size() == 1 and errors[0].begins_with("Cartesia speech recognition:") and errors[0].contains("concurrency_limited") and errors[0].contains("HTTP 429"), "late Cartesia recognition errors retain the issued provider and parse its top-level WebSocket schema")
+	recognitions[0].completed.emit({"ok":false,"error":VoiceHttp.provider_error({"code":"rate_limit_exceeded"},"Rejected.",429)})
+	_check(errors.size() == 1 and errors[0].begins_with("OpenAI speech recognition:") and errors[0].contains("rate_limit_exceeded"), "recognition errors identify the OpenAI speech step")
 	var held: Array[HeldSynthesis] = []
 	service.synthesis_factory = func() -> VoiceSynthesis:
 		var job := HeldSynthesis.new()
 		held.append(job)
 		return job
-	service._config.provider = "cartesia_openai"
-	service.speak({"id":"immutable-cartesia-speech","flight":"dive_bomber","text":"Anvil, ready."},["A"])
-	service._config.provider = "openai"
-	held[0].completed.emit({"ok":false,"error":VoiceHttp.provider_error({"error_code":"quota_exceeded"},"Rejected.",429)})
-	_check(errors.size() == 2 and errors[1].begins_with("Cartesia pilot speech:") and errors[1].contains("quota_exceeded") and errors[1].count("Cartesia pilot speech:") == 1, "synthesis errors use the active job's provider rather than the current selector")
-	_check(not JSON.stringify(errors).contains("fixture-hidden"), "WebSocket error titles and arbitrary text stay private")
+	service.speak({"id":"pilot-speech-error","flight":"dive_bomber","text":"Anvil, ready."},["A"])
+	held[0].completed.emit({"ok":false,"error":VoiceHttp.provider_error({"code":"insufficient_quota"},"Rejected.",429)})
+	_check(errors.size() == 2 and errors[1].begins_with("OpenAI pilot speech:") and errors[1].contains("insufficient_quota") and errors[1].count("OpenAI pilot speech:") == 1, "synthesis errors identify the OpenAI pilot speech step once")
 	service.queue_free()
 	await get_tree().process_frame
 
@@ -506,7 +472,7 @@ func _test_openai_speech() -> void:
 		return
 	var synthesis := VoiceSynthesis.new()
 	add_child(synthesis)
-	synthesis._config = {"openai_tts": "gpt-realtime-2.1-mini"}
+	synthesis._model = "gpt-realtime-2.1-mini"
 	synthesis._voice = "cedar"
 	synthesis._spoken = "Anvil, running in."
 	synthesis._socket = VoiceSocket.new()
@@ -543,34 +509,27 @@ func _test_openai_speech() -> void:
 	await get_tree().process_frame
 
 
-func _test_final_transcript() -> void:
-	var recognition := VoiceRecognition.new()
-	add_child(recognition)
-	recognition._provider = "cartesia_openai"
-	recognition._released = true
-	recognition._socket = VoiceSocket.new()
-	recognition.add_child(recognition._socket)
-	var results: Array[Dictionary] = []
-	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
-	recognition._packet({"type": "transcript", "is_final": false, "text": "wrong partial"})
-	recognition._packet({"type": "transcript", "is_final": true, "text": "An"})
-	recognition._packet({"type": "transcript", "is_final": true, "text": "vil, grid 083-267."})
-	_check(results.is_empty(), "final text chunks still wait for explicit provider flush completion")
-	recognition._packet({"type": "flush_done"})
-	_check(results.size() == 1 and str(results[0].transcript) == "Anvil, grid 083-267.", "Cartesia deltas join verbatim without injecting spaces into words")
-	recognition.queue_free()
-	await get_tree().process_frame
-
-
 func _test_vault() -> void:
 	var prefix := "/tmp/talk-on-voice-vault-%d" % Time.get_ticks_usec()
 	var vault := VoiceVault.new(prefix)
-	_check(vault.save_credentials({"openai": "fixture-encryption-secret", "cartesia": "fixture-other-secret"}), "native credentials save without a passphrase")
+	_check(vault.save_credentials({"openai": "fixture-encryption-secret", "cartesia": "fixture-other-secret"}), "native credentials save without a passphrase and discard retired fields")
 	var encrypted := FileAccess.get_file_as_bytes(prefix + ".credentials")
 	_check(not encrypted.hex_encode().contains("fixture-encryption-secret".to_utf8_buffer().hex_encode()), "saved credentials are encrypted rather than plain JSON")
 	var reloaded := VoiceVault.new(prefix)
-	_check(str(reloaded.load_credentials().get("openai", "")) == "fixture-encryption-secret", "fresh vault instance automatically decrypts with its generated local device key")
-	_check(FileAccess.get_file_as_bytes(prefix + ".device").size() == 32, "generated key is 256 bits")
+	_check(reloaded.load_credentials() == {"openai": "fixture-encryption-secret"}, "fresh vault instance decrypts only the retained OpenAI secret")
+	var device_key := FileAccess.get_file_as_bytes(prefix + ".device")
+	_check(device_key.size() == 32, "generated key is 256 bits")
+	var legacy := FileAccess.open_encrypted(prefix + ".credentials", FileAccess.WRITE, device_key)
+	legacy.store_string(JSON.stringify({"openai": "fixture-preserved-secret", "cartesia": "fixture-retired-secret"}))
+	legacy.close()
+	_check(reloaded.load_credentials() == {"openai": "fixture-preserved-secret"}, "loading a legacy vault preserves OpenAI and removes the retired secret from runtime")
+	_check(FileAccess.get_file_as_bytes(prefix + ".device") == device_key, "legacy migration preserves the generated encryption key")
+	var migrated := FileAccess.open_encrypted(prefix + ".credentials", FileAccess.READ, device_key)
+	var persisted: Variant = JSON.parse_string(migrated.get_as_text())
+	migrated.close()
+	_check(persisted == {"openai": "fixture-preserved-secret"}, "legacy migration rewrites the encrypted file without the retired credential")
+	_check(VoiceVault.new(prefix).load_credentials() == {"openai": "fixture-preserved-secret"}, "a fresh instance reloads the migrated OpenAI key")
+	device_key.fill(0)
 	vault.forget()
 	_check(not FileAccess.file_exists(prefix + ".credentials") and not FileAccess.file_exists(prefix + ".device"), "forget removes ciphertext and its local key")
 
@@ -586,13 +545,29 @@ func _test_protocols() -> void:
 	var response := RadioInterpreter.parse_response({"status": "completed", "output": [{"content": [{"type": "refusal"}]}]}, "anything")
 	_check(not bool(response.ok), "model refusals are handled without executing a command")
 	_check(VoiceAudio.spoken_text("Grid 083-267, frequency 124.35") == "Grid zero eight three break two six seven, frequency one two four decimal three five", "speech preserves grid and frequency digits with an explicit group break")
-	var request := VoiceSynthesis.cartesia_request("Grid zero eight three", "fighter", "sonic-3.6-2026-08-27")
-	_check(str(request.voice) != str(VoiceSynthesis.cartesia_request("test", "dive_bomber", "test").voice), "actual aircraft IDs select distinct pilot voices")
-	_check(str(request.normalization) == "off" and int(request.output_format.sample_rate) == 24000, "Cartesia speaks prepared digits in the shared PCM format")
 	var maximum := PackedByteArray()
 	maximum.resize(24000)
 	for i in 12000: maximum.encode_s16(i * 2, 32767 if i % 2 == 0 else -32768)
 	_check(float(VoiceAudio.pcm_metrics(VoiceAudio.radio_pcm(maximum)).peak) <= 0.651, "both playback backends receive finite peak-capped speech")
+
+
+func _test_interpretation_context() -> void:
+	var raw := "anvil, read back correct over"
+	var context := {"callsign":"Anvil", "flight":"dive_bomber", "receiver":"A", "call_id":"call-7", "procedure_phase":"awaiting_readback",
+		"pending":{"grid":"917-653","heading":243}, "targets":[{"name":"HIDDEN_TARGET","east":2719}], "frequency":130.125}
+	var body := RadioInterpreter.request_body(raw, context, "fixture-model")
+	var input: Dictionary = JSON.parse_string(str(body.input))
+	_check(str(input.transcript) == raw and str(input.radio_context.contact) == "Anvil" and str(input.radio_context.procedure_phase) == "awaiting_readback", "interpretation receives unchanged recognized words, the public callsign and the immutable public procedure phase")
+	_check(not str(body.input).contains("dive_bomber") and not str(body.input).contains("917-653") and not str(body.input).contains("243") and not str(body.input).contains("HIDDEN_TARGET") and not str(body.input).contains("130.125"), "language context cannot leak hidden target positions, pending target figures, internal aircraft IDs or tuning data")
+	context.procedure_phase = "HIDDEN_TARGET_STATE"
+	var unknown: Dictionary = JSON.parse_string(str(RadioInterpreter.request_body(raw, context, "fixture-model").input))
+	_check(str(unknown.radio_context.procedure_phase) == "no_active_call" and not JSON.stringify(unknown).contains("HIDDEN_TARGET_STATE"), "unrecognized procedure fields cannot pass arbitrary state into the language model")
+	var fallback: Dictionary = JSON.parse_string(str(RadioInterpreter.request_body(raw, {"flight":"fixture-flight"}, "fixture-model").input))
+	_check(str(fallback.radio_context.contact) == "" and not JSON.stringify(fallback).contains("fixture-flight"), "a missing callsign cannot expose an internal aircraft ID as the spoken contact")
+	var parsed := {"action":"confirm","recipient":"Magpie","grid":null,"heading":null,"needs_clarification":false,"clarification":""}
+	var response := {"status":"completed","output":[{"content":[{"type":"output_text","text":JSON.stringify(parsed)}]}]}
+	var result := RadioInterpreter.parse_response(response, raw)
+	_check(bool(result.ok) and str(result.instruction.transcript) == raw and str(result.instruction.recipient) == "Magpie" and result.instruction.grid == null and result.instruction.heading == null, "structured parsing preserves raw speech and an explicitly different recipient without filling figures or rewriting callsigns")
 
 
 func _test_binding_migration() -> void:
@@ -604,9 +579,11 @@ func _test_binding_migration() -> void:
 	saved.set_value("voice","microphone","fixture-custom-mic")
 	saved.set_value("voice","speech_gain",.42)
 	saved.set_value("voice","openai_stt","gpt-live-transcribe")
+	saved.set_value("voice","provider","retired-route")
+	saved.set_value("voice","retired_model","retired-model")
 	saved.save(settings_path)
 	var vault := VoiceVault.new(prefix)
-	vault.save_credentials({"openai":"fixture-migration-key","cartesia":"fixture-migration-cartesia"})
+	vault.save_credentials({"openai":"fixture-migration-key"})
 	var encrypted := FileAccess.get_file_as_bytes(prefix+".credentials")
 	var device_key := FileAccess.get_file_as_bytes(prefix+".device")
 	var service := VoiceRadioController.new()
@@ -617,17 +594,26 @@ func _test_binding_migration() -> void:
 	_check(service.settings().ptt_key == "E" and service.settings().ab_key == "H" and service.settings().microphone == "fixture-custom-mic" and is_equal_approx(float(service.settings().speech_gain),.42), "legacy desktop default T migrates to E while custom controls, microphone and gain survive")
 	_check(service.settings().openai_stt == "gpt-transcribe", "a saved Realtime-only transcription model migrates to the documented bounded-upload model")
 	_check(bool(service.settings().openai_configured) and FileAccess.get_file_as_bytes(prefix+".credentials") == encrypted and FileAccess.get_file_as_bytes(prefix+".device") == device_key,"desktop binding migration leaves encrypted credentials and the device key untouched")
+	saved = ConfigFile.new()
 	saved.load(settings_path)
 	_check(int(saved.get_value("voice","bindings_version",0)) == VoiceRadioController.BINDINGS_VERSION and saved.get_value("voice","ptt_key") == "E","desktop migration persists its completion marker")
+	_check(not saved.has_section_key("voice","provider") and not saved.has_section_key("voice","retired_model"), "native preferences drop obsolete route and model fields when loaded")
 	service.save_settings({"ptt_key":"T"})
 	service.queue_free()
 	await get_tree().process_frame
+	saved = ConfigFile.new()
+	saved.load(settings_path)
+	saved.set_value("voice","provider","retired-route")
+	saved.save(settings_path)
 	var reloaded := VoiceRadioController.new()
 	reloaded.config_path = settings_path
 	reloaded._vault = VoiceVault.new(prefix)
 	reloaded.device = VoiceFixtures.Device.new()
 	add_child(reloaded)
 	_check(reloaded.settings().ptt_key == "T" and reloaded.settings().ab_key == "H","an explicit later T rebind survives desktop reload after the migration")
+	var normalized := ConfigFile.new()
+	normalized.load(settings_path)
+	_check(not normalized.has_section_key("voice","provider"), "obsolete route fields are removed even when binding and model migration already ran")
 	reloaded.queue_free()
 	await get_tree().process_frame
 	var browser := VoiceRadioController.new()
@@ -636,8 +622,9 @@ func _test_binding_migration() -> void:
 	browser.device = device
 	add_child(browser)
 	browser.persist_settings = true # Ready already ran with isolated persistence disabled.
-	browser.device_event({"type":"loaded","config":{"ptt_key":"T","ab_key":"G","openai_stt":"gpt-live-transcribe"},"credentials":{"openai":"fixture-browser-key","cartesia":"fixture-browser-cartesia"}})
+	browser.device_event({"type":"loaded","config":{"ptt_key":"T","ab_key":"G","openai_stt":"gpt-live-transcribe","provider":"retired-route","retired_model":"retired-model"},"credentials":{"openai":"fixture-browser-key"}})
 	_check(browser.settings().ptt_key == "E" and device.saved_config.ptt_key == "E" and device.saved_config.ab_key == "G" and device.saved_keys.openai == "fixture-browser-key","browser loaded settings migrate once through the real save boundary while preserving keys and custom A/B")
+	_check(not device.saved_config.has("provider") and not device.saved_config.has("retired_model") and not browser.settings().has("provider"), "browser preferences drop obsolete route and model fields while retaining the key")
 	_check(browser.settings().openai_stt == "gpt-transcribe" and device.saved_config.openai_stt == "gpt-transcribe", "browser migration persists a file-compatible transcription model automatically")
 	device.saved_config.ptt_key = "T"
 	browser.device_event({"type":"loaded","config":device.saved_config,"credentials":device.saved_keys})

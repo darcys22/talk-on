@@ -88,7 +88,7 @@ func _run() -> void:
 	_main.voice = _voice
 	add_child(_main)
 	await _frames(5)
-	_voice.save_settings({"provider": "openai"}, "fixture-manual-key", "")
+	_voice.save_settings({}, "fixture-manual-key")
 	_check(TestSession.start(0, _main), "manual test starts through the production assignment path")
 	TestSession.program_air(Game.radio, "A", 0, "R1")
 	ReviewPose.at_station(_main, "transmit")

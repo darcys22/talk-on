@@ -15,11 +15,11 @@ func load_credentials() -> Dictionary:
 	last_error = ""
 	if not FileAccess.file_exists(path + ".credentials"): return {}
 	if not FileAccess.file_exists(path + ".device"):
-		last_error = "The local voice encryption key is missing. Re-enter the API keys."
+		last_error = "The local voice encryption key is missing. Re-enter the API key."
 		return {}
 	var key := FileAccess.get_file_as_bytes(path + ".device")
 	if key.size() != 32:
-		last_error = "The local voice encryption key is damaged. Re-enter the API keys."
+		last_error = "The local voice encryption key is damaged. Re-enter the API key."
 		return {}
 	var file := FileAccess.open_encrypted(path + ".credentials", FileAccess.READ, key)
 	key.fill(0)
@@ -27,7 +27,11 @@ func load_credentials() -> Dictionary:
 		last_error = "Saved voice credentials could not be read. Re-enter them."
 		return {}
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	return parsed if parsed is Dictionary else {}
+	file.close()
+	if not parsed is Dictionary: return {}
+	var credentials := _credentials_only(parsed)
+	if parsed != credentials: save_credentials(credentials)
+	return credentials
 
 
 func save_credentials(credentials: Dictionary) -> bool:
@@ -44,7 +48,7 @@ func save_credentials(credentials: Dictionary) -> bool:
 	var file := FileAccess.open_encrypted(path + ".credentials", FileAccess.WRITE, key)
 	key.fill(0)
 	if file == null: return _failed()
-	file.store_string(JSON.stringify(credentials))
+	file.store_string(JSON.stringify(_credentials_only(credentials)))
 	file.close()
 	_private_file(path + ".credentials")
 	return true
@@ -59,6 +63,11 @@ func _private_file(file_path: String) -> void:
 	if OS.get_name() != "Windows": FileAccess.set_unix_permissions(file_path, FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
 
 
+func _credentials_only(credentials: Dictionary) -> Dictionary:
+	var value: Variant = credentials.get("openai", "")
+	return {"openai": value if value is String else ""}
+
+
 func _failed() -> bool:
-	last_error = "Voice keys work for this session but could not be saved on this device."
+	last_error = "The voice key works for this session but could not be saved on this device."
 	return false

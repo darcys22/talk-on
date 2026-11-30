@@ -27,6 +27,13 @@
     tx.oncomplete = resolve;
     tx.onerror = () => reject(new Error("Could not save local voice settings."));
   });
+  const credentialsOnly = value => ({openai:typeof value?.openai === "string" ? value.openai : ""});
+  const storeCredentials = async (credentials, key) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key,
+      new TextEncoder().encode(JSON.stringify(credentialsOnly(credentials))));
+    await write("credentials", {iv, ciphertext});
+  };
   const b64 = bytes => {
     let s = "";
     for (let start = 0; start < bytes.length; start += 8192)
@@ -51,18 +58,22 @@
         api.key = key;
         const saved = await read("credentials");
         let credentials = {};
+        let migrationFailed = false;
         if (saved) {
           const clear = await crypto.subtle.decrypt({name:"AES-GCM", iv:saved.iv}, key, saved.ciphertext);
-          credentials = JSON.parse(new TextDecoder().decode(clear));
+          const previous = JSON.parse(new TextDecoder().decode(clear));
+          credentials = credentialsOnly(previous);
+          if (JSON.stringify(previous) !== JSON.stringify(credentials)) {
+            try { await storeCredentials(credentials, key); } catch (_) { migrationFailed = true; }
+          }
         }
         emit("loaded", {config:await read("settings") || {}, credentials});
+        if (migrationFailed) emit("storage_error", {message:"Voice settings work for this session but could not be saved."});
       } catch (_) { emit("storage_error", {message:"Local voice storage could not be opened. Use this session or clear the game’s saved voice data."}); }
     },
     async save(configJSON, credentialsJSON) {
       try {
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM", iv}, api.key, new TextEncoder().encode(credentialsJSON));
-        await write("credentials", {iv, ciphertext});
+        await storeCredentials(JSON.parse(credentialsJSON), api.key);
         await write("settings", JSON.parse(configJSON));
         emit("saved");
       } catch (_) { emit("storage_error", {message:"Voice settings work for this session but could not be saved."}); }

@@ -44,8 +44,9 @@ func _ready() -> void:
 		return slot in Game.radio.monitoring_slots(message.get("channel", {}))
 	add_child(voice)
 	voice.instruction_ready.connect(_on_voice_instruction)
+	voice.transcript_ready.connect(_on_voice_transcript)
 	voice.capture_cancelled.connect(_on_capture_cancelled)
-	voice.error_occurred.connect(_show_error)
+	voice.error_occurred.connect(_show_voice_error)
 	voice.input_level_changed.connect(func(level: float) -> void:
 		if mechanical_radio != null: mechanical_radio.microphone_level = level
 	)
@@ -102,7 +103,7 @@ func _ready() -> void:
 	mechanical_radio.ptt_pressed.connect(func() -> void: _begin_ptt(true))
 	mechanical_radio.ptt_released.connect(_end_ptt)
 	mechanical_radio.ptt_cancelled.connect(_cancel_ptt)
-	mechanical_radio.error_occurred.connect(_show_error)
+	mechanical_radio.error_occurred.connect(_show_radio_error)
 	workshop = WorkshopControls.new()
 	add_child(workshop)
 	workshop.setup(tower.map_table_model, tower.card_printer_model)
@@ -243,7 +244,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if key == OS.find_keycode_from_string(str(config.get("ab_key", "X"))):
 			if _radio_within_reach() and _ptt_context.is_empty(): Game.radio.switch_tx()
-			else: _show_error("Stand near the radio and release PTT before switching A/B.")
+			else: _show_radio_error("Stand near the radio and release PTT before switching A/B.")
 			get_viewport().set_input_as_handled()
 			return
 	match mode:
@@ -637,6 +638,14 @@ func _show_error(message: String) -> void:
 	_error_time = 4.0
 
 
+func _show_radio_error(message: String) -> void:
+	if mode == "walk" and Game.running and message.strip_edges() != "": Game.say("RADIO",message)
+
+
+func _show_voice_error(message: String) -> void:
+	if mode == "walk" and Game.running and message.strip_edges() != "": Game.say("VOICE",message)
+
+
 func _hovered_station(pointer: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var at := get_viewport().get_mouse_position() if pointer.x < 0 else pointer
 	var origin := player.camera.project_ray_origin(at)
@@ -714,16 +723,15 @@ func _radio_within_reach() -> bool:
 func _begin_ptt(from_mouse: bool = false) -> void:
 	if mode != "walk" or not _ptt_context.is_empty(): return
 	if not _radio_within_reach():
-		_show_error("Stand near the radio to push to talk.")
+		_show_radio_error("Stand near the radio to push to talk.")
 		return
 	var problem := voice.ready_problem()
 	if problem != "":
-		_show_error(problem + " Open VOICE SETTINGS from the atlas or pause menu.")
+		_show_voice_error(problem + " Open VOICE SETTINGS from the atlas or pause menu.")
 		return
 	_utterance_serial += 1
 	var context: Dictionary = Game.radio.begin_transmission("operator-%d" % _utterance_serial)
 	if context.is_empty():
-		_show_error(Game.radio.status)
 		return
 	if not voice.begin_ptt(context):
 		Game.radio.cancel_transmission(context)
@@ -754,8 +762,11 @@ func _cancel_ptt() -> void:
 
 
 func _on_voice_instruction(context: Dictionary, instruction: Dictionary) -> void:
-	var result := Game.radio.submit_instruction(context, instruction)
-	if not bool(result.get("accepted", false)): _show_error(str(result.get("message", "Transmission was not understood.")))
+	Game.radio.submit_instruction(context, instruction)
+
+
+func _on_voice_transcript(context: Dictionary, transcript: String) -> void:
+	if mode == "walk": Game.radio.record_transcript(context,transcript)
 
 
 func _on_capture_cancelled(context: Dictionary) -> void:

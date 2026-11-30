@@ -22,9 +22,9 @@ single-aircraft implementation or index-based mission launcher.
 | `WorldSurface` | Camera rays and native input mapped onto a paper SubViewport | A full-screen station mode |
 | `MapView` / `HandboardView` / `RadioManualView` | Plotting, note editing and facing manual pages | Entering the manual radio grid |
 | `CardDrag` | One authored physical card per registry serial, printed-face viewports, placement/drag/discard | Mutating the printed snapshot |
-| `VoiceRadioController` | Voice settings, PTT/provider orchestration, bounded speech queues and comparison | Aircraft state or hidden objective truth |
+| `VoiceRadioController` | Voice settings, OpenAI PTT orchestration, bounded speech queues and local evaluation | Aircraft state or hidden objective truth |
 | `RadioInterpreter` | Strict transcript-to-instruction schema | Plot correction, channel selection or game mutations |
-| `VoiceRecognition` / `VoiceSynthesis` | Provider protocols for one bounded utterance | Domain validation or UI |
+| `VoiceRecognition` / `VoiceSynthesis` | OpenAI protocols for one bounded utterance | Domain validation or UI |
 | `VoiceDevice` / `VoiceVault` | Microphone/playback and automatic local encrypted credentials | Channel/call scheduling |
 | `Sound` | Room channels, bounded identified spatial voices and finite-effect deadlines | A separate aircraft conversation state machine |
 
@@ -145,25 +145,36 @@ muted callback. An absolute per-pass cap prevents network delay/repeats extendin
 an approach. `aircraft_run_started(call_id,flight,aim,heading,duration)` uses the
 actual run duration; Valley and Sound do not infer it from the current receiver.
 
-## Voice providers, devices and credentials
+## Voice, devices and credentials
 
-`VoiceRadioController` composes device capture, provider recognition, the shared
-OpenAI interpreter and prepared pilot synthesis. Its instruction-ready signal is
+`VoiceRadioController` composes device capture, OpenAI recognition,
+interpretation and prepared pilot synthesis. Its instruction-ready signal is
 applied by Main through Radio. Provider output never mutates Game. The interpreter
 receives only the transcript and minimal contact context, not unit coordinates,
-notes, cards or a hidden correct answer. Schema output is validated again locally.
+notes, cards or a hidden correct answer. The actual public callsign and an
+allowlisted procedure phase are captured on PTT down and supplied to the
+interpreter. Schema output is validated again locally. Command evidence treats
+readback/read back/read-back and punctuation equivalently without rewriting raw
+ink or figures. A short 'correct over' is accepted only after a delivered readback.
+Negated, questioned or reported commands remain nonauthorising.
 
-Typed `error_occurred` signals feed Main's brief error notice. Routine voice
-`status_changed` updates remain in settings, and normal interaction success or
-tutorial prose does not enter the HUD. Incoming orders update on mission and
-objective events; the radio log follows its identified text events.
-The controller labels errors with their actual provider and step, using the
-captured recognition provider, active synthesis provider or OpenAI interpreter.
-Settings distinguish the active route from unsaved edits; network previews and
+Typed voice `error_occurred` signals remain visible in settings and print as
+voice-service notices on the wall log during play. Radio refusals also stay on
+that paper, without HUD popups or duplicate pilot lines. Non-radio equipment
+errors retain their brief HUD notice. Routine voice `status_changed` updates
+remain in settings, and normal interaction success or tutorial prose does not
+enter the HUD. Incoming orders update on mission and objective events; the radio
+log follows its identified text events.
+The controller labels errors with the OpenAI step that failed.
+Settings distinguish saved controls from unsaved edits; network previews and
 tests require applying those edits first.
+`transcript_ready` carries final speech to Main before LLM interpretation.
+`Radio.record_transcript` validates its issued, released transaction and prints
+the operator's words once without granting command authority. Submission uses
+that same transcript, preventing rewritten or duplicate operator ink. Cancelled,
+stale results cannot write another conversation.
 
-The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
-Cartesia uses manual streaming recognition/finalize plus Sonic speech. OpenAI
+Capture uses 24 kHz mono PCM16. OpenAI
 recognition uploads one in-memory PCM WAV to the file-transcription endpoint on
 PTT release, using `gpt-transcribe`; no OpenAI recognition token or WebSocket is
 created. The previous shipped streaming-model default migrates automatically.
@@ -187,17 +198,16 @@ with a unique nonce per save and a stable IndexedDB name across versioned URLs.
 Voice settings carry a binding-schema version. Loading unversioned legacy T
 PTT changes it once to E and persists the marker; other bindings are preserved.
 Normal settings saves mark the current version, so an explicit later T rebind
-survives reload. Desktop migration rewrites only the settings file, leaving the
-credential vault and encryption key untouched; browser migration saves through
-the existing encrypted device boundary.
+survives reload. Binding migration rewrites settings through the existing device
+boundary. Legacy alternate-provider settings and credentials are removed while
+preserving the OpenAI key and current controls.
 
 Desktop credentials use automatically generated local encryption in app-data,
 outside the repository. No unlock passphrase, shared API key or server is used.
 `persist_settings=false` is an explicit host option set before constructing test
 scenes; fixtures cannot load/save real user credentials or preferences.
 
-Comparison retains only the latest clip in memory and replays both routes without
-domain application. Reports contain configuration/transcripts/latencies/usage,
+Local evaluation reports contain configuration/transcripts/latencies/usage,
 never credentials or raw audio. Provider tests replace the transport/device seam;
 production has no test mode or hidden command facade.
 

@@ -40,20 +40,16 @@ belongs to that browser's site storage.
 
 ## Set up voice
 
-Open **VOICE SETTINGS** on the atlas or pause menu. Choose **CARTESIA + OPENAI**
-(Cartesia speech recognition and pilot voices, OpenAI interpretation), or
-**OPENAI ONLY**. Enter your own provider keys and save them on this device.
-OpenAI-only needs one key; the combined route needs both. Provider usage is billed
-by those services. No shared developer key is included.
-
-Choose **APPLY & SAVE** after changing the route or keys. **ACTIVE** shows the
-route currently used by the radio; an **UNSAVED** choice has not been applied.
-Errors name the provider and step. With Cartesia speech selected, command
-interpretation still uses OpenAI and its API quota.
+Open **VOICE SETTINGS** on the atlas or pause menu. Enter your own OpenAI API key
+and choose **APPLY & SAVE**. OpenAI handles speech recognition, command
+interpretation and pilot voices. API usage is billed to your account; no shared
+developer key is included. Settings distinguish saved controls from unsaved
+edits, and tests require applying changes first. Errors name the failing step in
+the wall radio log and Voice Settings.
 
 The game generates its local encryption key automatically. There is no password
 or unlock prompt. Browser credentials live encrypted in IndexedDB and survive
-commit-versioned game updates. **FORGET KEYS** or clearing the site's data removes
+commit-versioned game updates. **FORGET KEY** or clearing the site's data removes
 them. Desktop credentials live in the game's local app-data folder, outside the
 project. Encryption protects the saved copy; the running game can use/decrypt it.
 No key is sent to GitHub or included in downloads, diagnostics or evaluation data.
@@ -61,13 +57,12 @@ No key is sent to GitHub or included in downloads, diagnostics or evaluation dat
 Enable a microphone, check its input with the local three-second test, test the
 provider connection and preview a pilot voice. Pilot voices are AI generated.
 Only a held push-to-talk recording is sent for a game transmission. Settings
-also provide rebindable talk/A-B keys and a comparison report. Push-to-talk defaults
+also provide rebindable talk/A-B keys and a local evaluation report. Push-to-talk defaults
 to **E**. Existing saved default T bindings migrate once to E; other custom keys
 stay unchanged, and T remains available to select again in settings.
 
 OpenAI recognition sends one in-memory WAV recording when you release PTT,
-using `gpt-transcribe`. Cartesia recognition streams while you hold PTT and
-finalizes on release. Both routes act only on a final transcript. The earlier
+using `gpt-transcribe`. Only a final transcript can trigger an instruction. The earlier
 OpenAI streaming-model default updates automatically with your saved settings.
 
 ![Voice settings](docs/images/voice-settings.png)
@@ -95,6 +90,8 @@ post uses the short brief described in the book.
    “readback correct” if it matches, “say again” if unclear, or an explicit
    “correction, grid …” when wrong. You remain
    responsible for the plot and readback; AI does not know the correct target.
+   “Read back correct” and “read-back correct” work too, as does “Anvil, correct,
+   over” while Anvil is waiting for its readback acknowledgement.
 6. **Clear or abort.** On that aircraft's approach, transmit its callsign and
    “cleared hot” to authorise release. “Abort” cancels before release. Speak early
    enough for the instruction to be processed before the release deadline.
@@ -185,20 +182,22 @@ the TX lamp identifies your selected transmission. Squelch controls hiss. There
 are no target digit drums, heading wheels or confirm/clear/abort command buttons.
 Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
 
+Your final recognized words and the pilot's replies print on the wall radio log.
+Radio refusals and voice-service failures stay there too, without on-screen
+subtitles or red popups.
+
 The separate earpiece, transmitter microphone and **PUSH TO TALK** key are held
 talk targets. LOAD A/B is steady green only when that receiver holds the selected
 memory and station power is on. Unassigned lights stay dark, independent of radio
 signal or button presses. Normal instructions and lesson progress stay on the
-wall paper; screen popups report errors.
+wall paper; screen popups report non-radio equipment errors.
 
 The [gated transmit selector](docs/images/radio-levers.png), squelch paddles and
 main-power switch have separate cast housings, pivot bearings and physical stops.
 
-**Compare providers:** after a transmission, open voice settings and choose
-COMPARE LAST TRANSMISSION. The same clip is evaluated through both routes without
-applying another game action. Reports measure recognized commands/numbers,
-processing stages, failures and usage; export excludes keys and raw audio. The
-last clip is held in memory for comparison and discarded when replaced, keys are forgotten or the game exits.
+**Voice evaluation:** settings show recognition, interpretation and pilot-speech
+timings and failures. Export includes recognized words, interpreted fields,
+model configuration and available usage data, without keys or raw audio.
 
 Aircraft, distant bombs, wind, machinery, paper and controls have quiet original
 sounds. The HUD has **MUTE / UNMUTE**. Identified flybys and finite effects have

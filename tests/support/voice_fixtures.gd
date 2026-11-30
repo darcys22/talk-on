@@ -33,9 +33,8 @@ class Recognition extends VoiceRecognition:
 	var pending_pcm := PackedByteArray()
 	var auto_complete := true
 	var stopped := false
-	var provider_name := ""
 	var transcript := "Anvil, grid zero eight three two six seven, heading one eight zero."
-	func start(provider: String, _key: String, _model: String, _http: VoiceHttp) -> void: provider_name = provider
+	func start(_key: String, _model: String, _http: VoiceHttp) -> void: pass
 	func push_pcm(pcm: PackedByteArray) -> void: pending_pcm.append_array(pcm)
 	func finish() -> void:
 		if auto_complete: deliver.call_deferred()
@@ -55,11 +54,6 @@ class Http extends VoiceHttp:
 		calls.append({"url": url, "body": body.duplicate(true)})
 		await get_tree().process_frame
 		return {"ok": true, "status": 200, "json": {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": JSON.stringify(instruction)}]}], "usage": {"input_tokens": 100, "output_tokens": 25}}, "body": PackedByteArray()}
-
-class DelayedTokenHttp extends VoiceHttp:
-	signal respond(response: Dictionary)
-	func send_json(_url: String, _headers: PackedStringArray, _body: Dictionary, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
-		return await respond
 
 class TranscriptionHttp extends VoiceHttp:
 	var server_url := ""
@@ -151,7 +145,7 @@ class SpeechServer extends Node:
 
 class Synthesis extends VoiceSynthesis:
 	var stopped := false
-	func start(_text: String, _flight: String, _config: Dictionary, _key: String, _http: VoiceHttp) -> void: deliver.call_deferred()
+	func start(_text: String, _flight: String, _model: String, _key: String, _http: VoiceHttp) -> void: deliver.call_deferred()
 	func cancel() -> void:
 		if stopped: return
 		stopped = true

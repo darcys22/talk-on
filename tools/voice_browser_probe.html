@@ -116,8 +116,8 @@ body{margin:0;background:#14201e;color:#e5dfc9;font:15px/1.45 ui-monospace,monos
       const loaded=await event(api,'loaded');
       check(Object.keys(loaded.config||{}).length===0 && !Object.values(loaded.credentials||{}).some(Boolean), 'Fresh local vault contains no user data to overwrite');
       ownsVault=true;
-      const credentials={openai:'probe-openai-NOT-A-REAL-KEY',cartesia:'probe-cartesia-NOT-A-REAL-KEY'};
-      await api.save(JSON.stringify({provider:'cartesia_openai',ptt_key:'T'}),JSON.stringify(credentials));
+      const credentials={openai:'probe-openai-NOT-A-REAL-KEY'};
+      await api.save(JSON.stringify({ptt_key:'E'}),JSON.stringify(credentials));
       await event(api,'saved');
       const encrypted=await raw('credentials'), savedKey=await raw('device-key');
       check(encrypted.ciphertext instanceof ArrayBuffer && encrypted.iv.length===12 && savedKey.extractable===false, 'IndexedDB stores authenticated ciphertext and a non-exportable generated key');
@@ -126,7 +126,7 @@ body{margin:0;background:#14201e;color:#e5dfc9;font:15px/1.45 ui-monospace,monos
       api.key=null;
       await api.initialize();
       const reloaded=await event(api,'loaded');
-      check(reloaded.credentials.openai===credentials.openai && reloaded.credentials.cartesia===credentials.cartesia && reloaded.config.ptt_key==='T', 'Reinitialization decrypts the saved synthetic credentials without a passphrase');
+      check(reloaded.credentials.openai===credentials.openai && Object.keys(reloaded.credentials).length===1 && reloaded.config.ptt_key==='E', 'Reinitialization decrypts the saved synthetic credential without a passphrase');
       await api.forget(); await event(api,'forgotten');
       check((await raw('credentials'))===undefined && (await raw('settings'))===undefined, 'Forget removes saved credentials and settings');
       ownsVault=false;
