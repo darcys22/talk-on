@@ -60,7 +60,7 @@ func _run() -> void:
 	var reference_pose := reference.global_transform
 	var reference_local := surface.to_local(reference.global_position)
 	var snapshot := Game.printed_card.duplicate(true)
-	_aim_control("TiltLeft", Vector3(-3.5, Tower.FLOOR_Y, 0.8))
+	_aim_control("TiltLeft", table.to_global(Vector3(-2.75,0,2.20)))
 	await _frames()
 	var observer: Transform3D = _main.player.transform
 	var eye: Transform3D = _main.player.camera.transform
@@ -76,7 +76,7 @@ func _run() -> void:
 	_check(Game.recorded_entries == notes and Game.radio.drafts == spoken_drafts, "changing board angle preserves observations and spoken instructions and tuning")
 	await _drag("TiltLeft", Vector2(0, -200))
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MAX_TILT), "the upper physical angle stop limits a large upward pull")
-	_aim_control("TiltRight", Vector3(2.6, Tower.FLOOR_Y, 0.8))
+	_aim_control("TiltRight", table.to_global(Vector3(2.75,0,2.20)))
 	await _frames()
 	await _drag("TiltRight", Vector2(0, 400))
 	_check(is_equal_approx(workshop.tilt_degrees, WorkshopControls.MIN_TILT), "the other actual clamp lowers the same deck to its lower stop")

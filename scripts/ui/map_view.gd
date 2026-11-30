@@ -7,7 +7,8 @@ const E_MAX := 2000.0
 const N_MIN := -300.0
 const N_MAX := 2500.0
 const PANEL := Vector2(1240, 900)
-const MAP_AREA := Rect2(44, 82, 1152, 704)
+const PLOT_PANEL := Vector2(1760, 740)
+const PLOT_AREA := Rect2(150, 20, 1590, 700)
 const MAP_BOUNDS := Rect2(E_MIN, N_MIN, E_MAX - E_MIN, N_MAX - N_MIN)
 const REFERENCE_CARD_SIZE := Vector2(0.13, 0.09)
 const BEARING_INK := Color("3c5b72")
@@ -40,7 +41,6 @@ var selected_circle := -1
 var selected_point := -1
 var _next_id := 1
 var _hover := Vector2.ZERO
-var _message := "Drag a measuring line on the chart."
 var _drag_kind := ""
 var _drag_index := -1
 var _drag_created := false
@@ -70,30 +70,42 @@ func _load_chart_bounds() -> void:
 		var proposed := Rect2(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
 		if proposed.position.is_finite() and proposed.size.is_finite() and proposed.size.x > 0 and proposed.size.y > 0:
 			chart_bounds = proposed
+	if not reference_only:
+		chart_bounds = _plotting_bounds(chart_bounds)
 	queue_redraw()
 
 
+func _plotting_bounds(sector: Rect2) -> Rect2:
+	# Add geographic context to the wide sheet; one scale still measures both
+	# EN axes. Keep every native point and every displayed three-digit grid valid.
+	var aspect := PLOT_AREA.size.aspect()
+	var extent := Vector2(maxf(sector.size.x,sector.size.y*aspect),maxf(sector.size.y,sector.size.x/aspect))
+	extent = extent.min(Vector2.ONE * 9990.0)
+	var low := (sector.get_center() - extent*.5).clamp(Game.grid_origin,Game.grid_origin + Vector2.ONE*9990.0 - extent)
+	return Rect2(low,extent)
+
+
 func _build() -> void:
-	design_size = PANEL
+	design_size = PANEL if reference_only else PLOT_PANEL
 	if reference_only:
 		return
 	var group := ButtonGroup.new()
 	var captions := {"bearing": "BEARING", "distance": "CIRCLE", "mark": "POINT", "measure": "MEASURE"}
 	for index in captions.size():
 		var id: String = captions.keys()[index]
-		var button := _edge_button(captions[id], Rect2(44 + index * 178, 844, 170, 40), func() -> void: select_tool(id))
+		var button := _edge_button(captions[id], Rect2(14,24 + index * 60,122,50), func() -> void: select_tool(id))
 		button.name = id.capitalize() + "Pencil"
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = id == tool
 		tool_buttons[id] = button
-	plot_button = _edge_button("WRITE GRID", Rect2(756, 844, 202, 40), _commit)
+	plot_button = _edge_button("WRITE\nGRID", Rect2(14,282,122,74), _commit)
 	plot_button.name = "WriteGrid"
 
 func _edge_button(caption: String, rect: Rect2, action: Callable) -> Button:
 	var button := make_button(caption, rect, action)
 	button.add_theme_font_override("font", display_font())
-	button.add_theme_font_size_override("font_size", 28)
+	button.add_theme_font_size_override("font_size", 24)
 	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color(INK, 0.16 if state == "pressed" else (0.08 if state == "hover" else 0.025))
@@ -227,13 +239,11 @@ func _update_drag(point: Vector2) -> void:
 			var ray: Dictionary = bearing_rays[_drag_index]
 			var delta: Vector2 = cursor - ray.origin
 			if delta.length() >= 1: ray.bearing = fposmod(rad_to_deg(atan2(delta.x, delta.y)), 360.0)
-			_message = "BEARING %05.1f°" % float(ray.bearing)
 		"ray_move":
 			bearing_rays[_drag_index].origin = _clamp_en(_snap_point(_drag_snapshot.origin + shift))
 		"circle_size":
 			var circle: Dictionary = distance_circles[_drag_index]
 			circle.radius = maxf(cursor.distance_to(circle.origin), 1.0)
-			_message = "RANGE %d m" % int(round(circle.radius))
 		"circle_move":
 			distance_circles[_drag_index].origin = _clamp_en(_snap_point(_drag_snapshot.origin + shift))
 		"point_move":
@@ -276,7 +286,6 @@ func _finish_drag() -> void:
 	elif kind.begins_with("line") and not _drag_moved:
 		_record_selected()
 	else:
-		_message = _tool_instruction()
 		_paper_sound()
 
 
@@ -293,7 +302,6 @@ func cancel_drag() -> void:
 	_drag_index = -1
 	_drag_snapshot.clear()
 	_clear_selection()
-	_message = _tool_instruction()
 	queue_redraw()
 
 
@@ -310,16 +318,7 @@ func select_tool(next_tool: String) -> void:
 	tool = next_tool
 	_clear_selection()
 	(tool_buttons[tool] as Button).set_pressed_no_signal(true)
-	_message = _tool_instruction()
 	queue_redraw()
-
-
-func _tool_instruction() -> String:
-	match tool:
-		"bearing": return "Drag from an origin to sight a bearing. Pull a line to turn; square grip moves it."
-		"distance": return "Drag centre to edge to draw a range circle. Pull its rim to resize; square grip moves it."
-		"mark": return "Click a crossing to mark its grid. Drag a point to move it."
-	return "Drag between two points to measure. Pull either end to adjust, or the line to move."
 
 
 func _clear_selection() -> void:
@@ -344,7 +343,6 @@ func _record_selected() -> void:
 	if selected_line < 0 or selected_line >= lines.size(): return
 	var line: Dictionary = lines[selected_line]
 	Game.note_plot(line.start, line.end)
-	_message = "GRID %s written on the handboard." % Game.grid_of(line.end)
 	_paper_sound()
 
 
@@ -352,9 +350,7 @@ func _record_point() -> void:
 	if selected_point < 0 or selected_point >= marked_points.size(): return
 	var mark: Dictionary = marked_points[selected_point]
 	if not Game.note_plot(mark.origin, mark.point):
-		_message = "Place the fix away from its origin."
 		return
-	_message = "GRID %s written on the handboard." % Game.grid_of(mark.point)
 	_paper_sound()
 
 
@@ -366,9 +362,9 @@ func _commit() -> void:
 
 func _card_design_rect(serial: int = -1) -> Rect2:
 	var surface := get_viewport().get_parent() as WorldSurface
-	var physical := surface.physical_size if surface != null else Vector2(2.72, 2.72 * PANEL.y / PANEL.x)
-	var dimensions := REFERENCE_CARD_SIZE / physical * PANEL
-	return Rect2(Game.card_offset("map", serial) * PANEL - dimensions * 0.5, dimensions)
+	var physical := surface.physical_size if surface != null else Tower.MAP_PAPER_SIZE
+	var dimensions := REFERENCE_CARD_SIZE / physical * design_size
+	return Rect2(Game.card_offset("map", serial) * design_size - dimensions * 0.5, dimensions)
 
 
 func reference_card_rect(serial: int = -1) -> Rect2:
@@ -439,7 +435,7 @@ func _map_scale() -> float:
 
 
 func _map_area() -> Rect2:
-	return Rect2(80, 132, 1080, 680) if reference_only else MAP_AREA
+	return Rect2(80, 132, 1080, 680) if reference_only else PLOT_AREA
 
 
 func _map_origin() -> Vector2:
@@ -531,7 +527,6 @@ func _erase_at(point: Vector2) -> void:
 					return
 				lines.remove_at(hit)
 	_clear_selection()
-	_message = "Pencil mark erased. Recorded readings stay on the handboard."
 	_paper_sound()
 
 
@@ -620,21 +615,18 @@ func _chart_stroke(a: Vector2, b: Vector2, color: Color, width: float = 2.0) -> 
 func _draw() -> void:
 	if frame == null: return
 	begin_panel(false)
-	paper(Rect2(Vector2.ZERO, PANEL))
-	legend(str(Game.current_post.get("sector", "River Sector")).to_upper() + " / FIELD MAP", Vector2(44, 34), 28, INK)
+	paper(Rect2(Vector2.ZERO, design_size))
 	if reference_only:
+		legend(str(Game.current_post.get("sector", "River Sector")).to_upper() + " / FIELD MAP", Vector2(44, 34), 28, INK)
 		legend("100 METRE GRID", Vector2(80, 104), 24, INK)
 		_draw_map_grid()
 		_draw_landmarks()
 		return
-	legend("DRAW ON THE CHART / RIGHT-CLICK ERASES", Vector2(650, 32), 18, INK)
 	_draw_map_grid()
 	_draw_landmarks()
 	_draw_constructions()
 	_draw_lines()
 	_draw_marks()
-	legend(_selection_reading(), Vector2(44, 62), 23, RED)
-	legend(_message, Vector2(44, 834), 16, INK, 1152)
 
 
 func _draw_map_grid() -> void:
@@ -646,12 +638,16 @@ func _draw_map_grid() -> void:
 		var major := e % 500 == 0
 		draw_line(_to_map(Vector2(e, _north_min)), _to_map(Vector2(e, _north_max)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			centered("%03d" % int((e - Game.grid_origin.x) / 10), _to_map(Vector2(e, _north_min)) + Vector2(-34 if reference_only else -25, 37 if reference_only else 29), 68 if reference_only else 50, grid_font, INK)
+			var at := _to_map(Vector2(e,_north_min)) + Vector2(-34 if reference_only else -25,37 if reference_only else -9)
+			if not reference_only: at.x = clampf(at.x,chart.position.x+4,chart.end.x-54)
+			centered("%03d" % int((e - Game.grid_origin.x) / 10), at, 68 if reference_only else 50, grid_font, INK)
 	for n in range(int(ceil(_north_min / 100.0)) * 100, int(_north_max) + 1, 100):
 		var major := n % 500 == 0
 		draw_line(_to_map(Vector2(_east_min, n)), _to_map(Vector2(_east_max, n)), Color(0.23, 0.25, 0.18, 0.42 if major else 0.15), 1.8 if major else 0.9)
 		if major:
-			legend("%03d" % int((n - Game.grid_origin.y) / 10), _to_map(Vector2(_east_min, n)) + Vector2(7, -6), grid_font, INK)
+			var at := _to_map(Vector2(_east_min,n)) + Vector2(7,-6)
+			if not reference_only: at.y = maxf(at.y,chart.position.y+grid_font+3)
+			legend("%03d" % int((n - Game.grid_origin.y) / 10), at, grid_font, INK)
 	for index in 5:
 		var contour := PackedVector2Array()
 		var terrain: Dictionary = Game.valley.get("terrain", {})
@@ -682,7 +678,7 @@ func _draw_landmarks() -> void:
 	var tower := _to_map(Vector2.ZERO)
 	draw_circle(tower, 7, RED)
 	legend("TOWER " + str(Game.current_post.get("number", "09")), tower + Vector2(12, 32 if reference_only else 25), 32 if reference_only else 24, RED)
-	var north := Vector2(1120, 168) if reference_only else Vector2(1162, 125)
+	var north := Vector2(1120, 168) if reference_only else Vector2(_chart_rect().end.x - 44,_chart_rect().position.y + 64)
 	draw_circle(north, 29, Color(PAPER, 0.92))
 	draw_arc(north, 27, 0, TAU, 48, INK, 1.5, true)
 	legend("N", north + Vector2(-10, -36), 32, INK)
@@ -771,15 +767,3 @@ func _draw_measurement(start: Vector2, end: Vector2, selected: bool) -> void:
 	var offset := end - start
 	var degrees := fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0)
 	_construction_label("%05.1f° / %d m" % [degrees, int(round(offset.length()))], a.lerp(b, 0.5) + Vector2(12, -12), color)
-
-
-func _selection_reading() -> String:
-	if selected_point >= 0:
-		var mark: Dictionary = marked_points[selected_point]
-		return "GRID " + Game.grid_of(mark.point)
-	if selected_line >= 0:
-		var offset: Vector2 = lines[selected_line].end - lines[selected_line].start
-		return "%05.1f° / %d m / GRID %s" % [fposmod(rad_to_deg(atan2(offset.x, offset.y)), 360.0), int(round(offset.length())), Game.grid_of(lines[selected_line].end)]
-	if selected_ray >= 0: return "BEARING %05.1f°" % float(bearing_rays[selected_ray].bearing)
-	if selected_circle >= 0: return "RANGE %d m" % int(round(distance_circles[selected_circle].radius))
-	return "100 METRE GRID / DRAG TO DRAW"

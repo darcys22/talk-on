@@ -80,11 +80,17 @@ func _capture() -> void:
 		camera.position = Vector3(-.05,31.62,2.80)
 		camera.look_at(Vector3(1.76,31.38,2.80))
 		await _save("04_programming_side" + suffix)
+		var program_frequency := float(Game.radio.presets[Game.radio.program_memory].frequency)
+		Game.radio.set_frequency(float(Game.radio.air_nets[0].frequency))
+		await _save("04a_signal_without_assignment" + suffix)
+		Game.radio.set_frequency(program_frequency)
 		for slot: String in ["A","B"]:
+			Game.radio.assign_receiver("A","R1")
+			Game.radio.assign_receiver("B","R2")
 			if not _press_control(mechanical,camera,"Assign" + slot + "Button"):
 				await _finish(1)
 				return
-			await _save("04e_load_" + slot + "_success_pulse" + suffix,1)
+			await _save("04e_load_" + slot + "_button_held" + suffix,1)
 			_release_control(mechanical)
 			for frame in 45: await get_tree().process_frame
 			await _save("04f_load_" + slot + "_assigned" + suffix)

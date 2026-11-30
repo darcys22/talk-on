@@ -45,8 +45,6 @@ var _drag_control := ""
 var _drag_remainder := 0.0
 var _drag_distance := 0.0
 var _lamp_materials: Dictionary = {}
-var _load_pulse := {"A": 0.0, "B": 0.0}
-var _load_memory := {"A": "", "B": ""}
 
 
 func setup(authored_model: Node3D) -> void:
@@ -286,10 +284,7 @@ func _activate(id: String) -> void:
 		"SquelchLeverA", "SquelchLeverB": Game.radio.toggle_squelch(id.right(1))
 		"AssignAButton", "AssignBButton":
 			var slot := id.substr(6, 1)
-			if Game.radio.assign_receiver(slot, Game.radio.program_memory):
-				_load_pulse[slot] = .65
-				_load_memory[slot] = Game.radio.program_memory
-			else:
+			if not Game.radio.assign_receiver(slot, Game.radio.program_memory):
 				error_occurred.emit("Release push to talk before reloading receiver %s." % slot)
 	_sound("click")
 	_refresh_readouts()
@@ -303,7 +298,6 @@ func _sound(method: String) -> void:
 func _process(delta: float) -> void:
 	if model == null: return
 	for id: String in _pulse: _pulse[id] = maxf(float(_pulse[id]) - delta, 0)
-	for slot: String in _load_pulse: _load_pulse[slot] = maxf(float(_load_pulse[slot]) - delta, 0)
 	_refresh_readouts()
 	_update_poses(delta)
 
@@ -351,7 +345,7 @@ func _light(key: String, lit: bool, color: Color, strength: float = 1.5) -> void
 		material.emission_enabled = lit
 		material.emission = color
 		material.emission_energy_multiplier = strength if lit else 0.0
-		material.albedo_color = color if lit else color.darkened(0.72)
+		material.albedo_color = color if lit else (Color("151515") if key.begins_with("LOAD") else color.darkened(0.72))
 
 
 func is_programmed_memory_loaded(slot: String) -> bool:
@@ -378,7 +372,6 @@ func _refresh_readouts() -> void:
 		_text("volume" + slot, "%d%%" % roundi(float(receiver.volume) * 100))
 		_text("squelch" + slot, "CLOSED" if bool(receiver.squelch) else "OPEN")
 		_light(slot, radio.generator_on and bool(receiver.rx) and radio.transmitting_slot() != slot, Color("68a968"))
-		var pulse := float(_load_pulse[slot]) / .65 if str(_load_memory[slot]) == radio.program_memory else 0.0
-		_light("LOAD" + slot, is_programmed_memory_loaded(slot), Color("68a968").lerp(Color("42be55"), pulse), lerpf(1.1, 2.8, pulse))
+		_light("LOAD" + slot, radio.generator_on and is_programmed_memory_loaded(slot), Color("68a968"), 1.1)
 	_light("TX", radio.generator_on and radio.is_transmitting(), Color("da643b"))
 	_light("SIGNAL", radio.generator_on and radio.signal_strength_for_preset(radio.program_memory) >= Radio.MIN_SIGNAL, Color("68a968"))

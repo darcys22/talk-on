@@ -39,9 +39,13 @@ finished implementation for this scope, with duplicated and obsolete paths remov
 - N opens the authored radio manual. Its two facing pages turn on the book; it
   remains usable beside Tab notes and during held PTT. It must occlude controls
   behind it, preserve page position, and never move the observer.
-- M raises a read-only held map. Plot on the physical 4.2 m drafting deck: drag rays,
+- M raises a read-only held map. Plot on the lower 4.8 × 2.1 m drafting deck along
+  the front-left wall: drag rays,
   circles or measured lines, adjust them and mark intersections. Side clamps tilt
   the deck 15–55°; paper, marks and cards follow while the base stays upright.
+  The grid fills the plotting paper with equal east/north scale and the whole
+  sector visible. Tool choices stay on the left; no title, instruction banner or
+  snapshot readout covers the paper. Reference cards can sit anywhere on the grid.
 - Notes and free writing use the whole sheet and scroll together. Clicking a
   visible radio-log row copies that exact row. Right-click erases individual notes
   or cards; a right-drag across them still looks. Resting notes sit low on the right;
@@ -55,7 +59,8 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   lamps. Side: program R1–R5 type/mode/frequency and assign memories to A/B. One
   MAIN POWER action. Grid/heading drums and confirm/repeat/clear/abort buttons are
   removed: instructions are spoken. Pilot chatter/countdowns belong on the log.
-  LOAD A/B has green assignment indicators with immediate press feedback.
+  LOAD A/B is steady green only for the selected memory's exact receiver assignment
+  while powered; unassigned lenses stay dark, with no press or signal flash.
   Keep normal instructions on the orders/log paper; centre-screen notices are
   for actual errors, never routine tutorial or copied-note prose.
 - Five channel memories are distinct from two receivers. Programming selection

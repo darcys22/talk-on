@@ -159,9 +159,14 @@ tutorial prose does not enter the HUD. Incoming orders update on mission and
 objective events; the radio log follows its identified text events.
 
 The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
-Cartesia uses manual streaming recognition/finalize plus Sonic speech; OpenAI uses
-live transcription/commit and prepared Realtime speech. HTTP/WebSocket wrappers
-own deadlines, sanitized errors and cancellation. Token acquisition precedes socket
+Cartesia uses manual streaming recognition/finalize plus Sonic speech. OpenAI
+recognition uploads one in-memory PCM WAV to the file-transcription endpoint on
+PTT release, using `gpt-transcribe`; no OpenAI recognition token or WebSocket is
+created. The previous shipped streaming-model default migrates automatically.
+OpenAI pilot speech uses prepared Realtime audio. HTTP/WebSocket wrappers
+own deadlines, sanitized errors and cancellation. Known provider error codes and
+request-field names identify rejections without exposing arbitrary provider text.
+Token acquisition precedes socket
 processing and its connection deadline; late tokens after cancellation cannot
 open streams. Speech is buffered, bounded and
 checked before playback, with explicit stop deadlines on both platform backends.
@@ -193,6 +198,13 @@ never credentials or raw audio. Provider tests replace the transport/device seam
 production has no test mode or hidden command facade.
 
 ## Paper and interaction
+
+The wall-side drafting deck has a 4.4 × 1.85 m paper surface and a matching
+1760 × 740 plotting viewport. MapView fills the sheet with a grid at one east/north
+scale, padding the displayed bounds while retaining the full sector and valid
+radio grids. Tools occupy a narrow left strip; titles, instructions and snapshot
+readouts stay off the plotting paper. The held reference map keeps its original
+1240 × 900 layout. Paper, ink and mounted cards follow the authored hinge.
 
 RadioManualView renders `data/radio_manual.json` onto the authored book pages
 through the same WorldSurface boundary. Main owns the current spread; Player

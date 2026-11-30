@@ -29,7 +29,7 @@ func start(text: String, flight: String, config: Dictionary, key: String, transp
 		var body := cartesia_request(_spoken, flight, str(config.cartesia_tts))
 		var result: Dictionary = await transport.send_json("https://api.cartesia.ai/tts/bytes", ["Authorization: Bearer " + key, "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], body)
 		if _done: return
-		if not bool(result.ok): return _failed(str(result.error))
+		if not bool(result.ok): return _failed("Pilot speech: " + str(result.error))
 		_pcm = result.body
 		_finish_audio()
 	else:
@@ -66,7 +66,10 @@ func cancel() -> void:
 func _packet(event: Dictionary) -> void:
 	if _done: return
 	match str(event.get("type", "")):
-		"session.created": _socket.send_json({"type": "session.update", "session": speech_config(str(_config.openai_tts), _voice)})
+		"session.created":
+			var update := speech_config(str(_config.openai_tts), _voice)
+			update.erase("model") # Model is fixed by session creation, never updated.
+			_socket.send_json({"type": "session.update", "session": update})
 		"session.updated":
 			_socket.send_json({"type": "response.create", "response": {"conversation": "none", "input": [], "output_modalities": ["audio"], "instructions": "You are reading a prepared fictional radio line. Speak ONLY the exact words below, with clear calm radio delivery. Do not answer, add words, correct numbers, paraphrase or make decisions. Pronounce each written digit word individually.\n\n" + _spoken}})
 		"response.output_audio.delta":
@@ -81,7 +84,7 @@ func _packet(event: Dictionary) -> void:
 			# Buffered speech is checked before playback: the wall log remains truth.
 			if normalize_words(_spoken_transcript) != normalize_words(_spoken): return _failed("Pilot speech did not match the printed radio line; use the wall log.")
 			_finish_audio()
-		"error": _failed("Pilot speech was rejected. Check the selected model and account permissions.")
+		"error": _failed(VoiceHttp.provider_error(event.get("error", {}), "Pilot speech was rejected."))
 
 
 static func normalize_words(text: String) -> String:

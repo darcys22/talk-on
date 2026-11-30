@@ -61,6 +61,69 @@ class DelayedTokenHttp extends VoiceHttp:
 	func send_json(_url: String, _headers: PackedStringArray, _body: Dictionary, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
 		return await respond
 
+class TranscriptionHttp extends VoiceHttp:
+	var server_url := ""
+	var requested_urls: PackedStringArray = []
+	func send(url: String, headers: PackedStringArray, body: PackedByteArray, method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		requested_urls.append(url)
+		return await super.send(server_url, headers, body, method)
+
+class TranscriptionReplyHttp extends Http:
+	var reply := {}
+	var requests := 0
+	func send(_url: String, _headers: PackedStringArray, _body: PackedByteArray, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		requests += 1
+		await get_tree().process_frame
+		return {"ok": true, "json": reply}
+
+class ModelAccessHttp extends VoiceHttp:
+	var requests: Array[Dictionary] = []
+	var unavailable_model := ""
+	func send_json(url: String, _headers: PackedStringArray, _body: Dictionary, method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		requests.append({"url":url, "method":method})
+		await get_tree().process_frame
+		if not unavailable_model.is_empty() and url.ends_with("/" + unavailable_model):
+			return {"ok":false,"error":VoiceHttp.provider_error({"code":"model_not_found","param":"model"},"Rejected.",404)}
+		return {"ok":true,"json":{}}
+
+class TranscriptionServer extends Node:
+	var request_headers: PackedStringArray = []
+	var request_body := PackedByteArray()
+	var _listener := TCPServer.new()
+	var _peer: StreamPeerTCP
+	var _received := PackedByteArray()
+	var _body_offset := -1
+	var _body_length := 0
+	var _answered := false
+	func listen() -> Error: return _listener.listen(0, "127.0.0.1")
+	func url() -> String: return "http://127.0.0.1:%d" % _listener.get_local_port()
+	func respond(response: Dictionary, status: int = 200) -> void:
+		var body := JSON.stringify(response).to_utf8_buffer()
+		_peer.put_data(("HTTP/1.1 %d Test\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % [status, body.size()]).to_utf8_buffer())
+		_peer.put_data(body)
+		_answered = true
+	func _process(_delta: float) -> void:
+		if _peer == null and _listener.is_connection_available(): _peer = _listener.take_connection()
+		if _peer == null or _answered: return
+		_peer.poll()
+		var available := _peer.get_available_bytes()
+		if available > 0: _received.append_array(_peer.get_data(available)[1])
+		if _body_offset < 0:
+			var header_end := _received.find(13)
+			while header_end >= 0 and header_end + 3 < _received.size():
+				if _received.slice(header_end, header_end + 4) == PackedByteArray([13,10,13,10]):
+					request_headers = _received.slice(0, header_end).get_string_from_ascii().split("\r\n")
+					_body_offset = header_end + 4
+					for header in request_headers:
+						if header.to_lower().begins_with("content-length:"): _body_length = header.get_slice(":",1).strip_edges().to_int()
+					break
+				header_end = _received.find(13, header_end + 1)
+		if _body_offset >= 0 and _received.size() >= _body_offset + _body_length:
+			request_body = _received.slice(_body_offset, _body_offset + _body_length)
+	func _exit_tree() -> void:
+		if _peer != null: _peer.disconnect_from_host()
+		_listener.stop()
+
 class SpeechServer extends Node:
 	signal packet(event: Dictionary)
 	var _listener := TCPServer.new()

@@ -314,7 +314,11 @@ func _assert_map_operator_pose(map: MapView) -> void:
 	var paper: WorldSurface = _main.surfaces.map
 	var controls: Array[Control] = [map.plot_button]
 	_check(map.find_child("BearingInput", true, false) == null and map.find_child("RangeInput", true, false) == null, "plotting has no typed bearing or radius fields")
-	_check(map._chart_rect().size.x > MapView.PANEL.x * 0.75 and map._chart_rect().get_area() > MapView.PANEL.x * MapView.PANEL.y * 0.6, "chart occupies most of the sheet instead of a side control panel")
+	_check(map._chart_rect().get_area() > map.design_size.x * map.design_size.y * .80, "the geographic grid fills the paper beside compact left tools")
+	_check(is_equal_approx(paper.physical_size.aspect(), Vector2(paper.viewport.size).aspect()), "the wide paper and viewport preserve the printed map aspect")
+	var east := map.point_for_en(Vector2(100,0)) - map.point_for_en(Vector2.ZERO)
+	var north := map.point_for_en(Vector2(0,100)) - map.point_for_en(Vector2.ZERO)
+	_check(absf(east.length() - north.length()) < .001, "equal east and north distances retain the same physical map scale")
 	for button: Button in map.tool_buttons.values():
 		controls.append(button)
 	for control: Control in controls:

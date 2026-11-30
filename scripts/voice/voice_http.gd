@@ -7,8 +7,47 @@ class Job extends RefCounted:
 	var request: HTTPRequest
 	var active := true
 
+const ERROR_HINTS := {
+	"invalid_api_key": "Voice service rejected the API key. Check Voice Settings.",
+	"insufficient_permissions": "Voice service denied access to this operation. Check the API key's permissions.",
+	"permission_denied": "Voice service denied access to this operation. Check the API key's permissions.",
+	"model_not_found": "The selected voice model is unavailable to this account.",
+	"insufficient_quota": "Voice service quota is exhausted. Check the provider account.",
+	"rate_limit_exceeded": "Voice service rate limit reached. Wait before trying again.",
+	"unknown_parameter": "Voice service rejected an unsupported request field.",
+	"invalid_value": "Voice service rejected a request field's value.",
+	"missing_required_parameter": "Voice service requires a missing request field.",
+	"unsupported_value": "Voice service does not support a request field's value.",
+	"input_audio_buffer_commit_empty": "Voice service received too little audio. Hold transmit while speaking.",
+	"session_expired": "The voice session expired. Start a new transmission.",
+	"token_expired": "The voice connection token expired. Start a new transmission."
+}
+const ERROR_TYPES := ["invalid_request_error", "authentication_error", "permission_error", "rate_limit_error", "server_error"]
+const ERROR_FIELDS := ["model", "file", "language", "response_format", "stream", "audio", "input_audio_buffer",
+	"session", "session.type", "session.model", "session.audio", "session.audio.input", "session.audio.input.format",
+	"session.audio.input.transcription", "session.audio.input.transcription.model", "session.audio.input.turn_detection",
+	"session.audio.output", "session.audio.output.voice", "session.output_modalities", "response", "response.model",
+	"response.output_modalities", "response.instructions", "response.input", "expires_after", "text.format",
+	"text.format.schema", "reasoning.effort", "max_output_tokens", "input", "instructions"]
+
 var _next_id := 0
 var _jobs: Dictionary = {}
+
+
+static func provider_error(details: Variant, fallback: String, status: int = 0) -> String:
+	# Provider messages can echo request audio, transcripts, URLs or credentials.
+	# Only known protocol identifiers are suitable for the HUD and evaluation log.
+	var error: Dictionary = details if details is Dictionary else {}
+	var code := str(error.get("code", ""))
+	var kind := str(error.get("type", ""))
+	var field := str(error.get("param", ""))
+	var tags := PackedStringArray()
+	if ERROR_HINTS.has(code): tags.append(code)
+	elif kind in ERROR_TYPES: tags.append(kind)
+	if field in ERROR_FIELDS: tags.append(field)
+	if status > 0: tags.append("HTTP %d" % status)
+	var message := str(ERROR_HINTS.get(code, fallback))
+	return message if tags.is_empty() else message + " [" + "; ".join(tags) + "]"
 
 
 func send_json(url: String, headers: PackedStringArray, body: Dictionary, method: int = HTTPClient.METHOD_POST) -> Dictionary:
@@ -43,16 +82,18 @@ func _received(result: int, code: int, headers: PackedStringArray, body: PackedB
 		match code:
 			401, 403: error = "Voice service rejected this API key or its permissions. Check Voice Settings."
 			429: error = "Voice service quota or rate limit reached. Check the provider account."
-			400, 404: error = "Voice model or request was rejected. Check the model settings and account access."
+			400, 404: error = "Voice service rejected the request."
 			_: error = "Voice service is unavailable or timed out. Try again."
 	var is_json := false
 	for header in headers:
 		if header.to_lower().begins_with("content-type:") and header.to_lower().contains("json"): is_json = true
 	var parsed: Variant = null
-	if ok and is_json:
+	if is_json:
 		var parser := JSON.new()
 		if parser.parse(body.get_string_from_utf8()) == OK: parsed = parser.data
-	_finish(id, {"ok": ok, "status": code, "error": error, "json": parsed if parsed is Dictionary else {}, "body": body if ok else PackedByteArray()})
+	if not ok:
+		error = provider_error(parsed.get("error", {}) if parsed is Dictionary else {}, error, code)
+	_finish(id, {"ok": ok, "status": code, "error": error, "json": parsed if ok and parsed is Dictionary else {}, "body": body if ok else PackedByteArray()})
 
 
 func _finish(id: int, result: Dictionary) -> void:

@@ -11,8 +11,9 @@ const ROOF_OPENING := Rect2(-0.10, -3.95, 2.25, 1.55)
 const ROOF_BOUNDS := Rect2(-5.80, -4.30, 11.60, 8.60)
 const ROOF_UNDERSIDE_Y := FLOOR_Y + 3.40
 const MAX_WALK_STEP := 0.25
-const TABLE_FOOTPRINT := Rect2(-2.80, -1.32, 4.70, 3.00)
-const MAP_PAPER_SIZE := Vector2(3.80, 3.80 * 900.0 / 1240.0)
+const TABLE_POSITION := Vector3(-4.10, FLOOR_Y, -0.25)
+const TABLE_FOOTPRINT := Rect2(-5.42, -2.89, 2.17, 5.28)
+const MAP_PAPER_SIZE := Vector2(4.40, 1.85)
 
 
 static func stair_base() -> Vector2:
@@ -157,7 +158,7 @@ func _left_ink(label: Label3D) -> void:
 
 
 func _build_stations() -> void:
-	map_table_model = _place("map_table", Vector3(-0.45, FLOOR_Y, 0.45))
+	map_table_model = _place("map_table", TABLE_POSITION, PI * .5)
 	var table := map_table_model
 	var map_paper := table.find_child("MapPaperAnchor", true, false) as Node3D
 	assert(map_paper != null, "The drafting table needs its authored plotting-paper anchor.")

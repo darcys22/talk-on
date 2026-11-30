@@ -81,7 +81,7 @@ func _ready() -> void:
 	var controls := {"map": MapView.new()}
 	for definition: Dictionary in tower.get_control_surfaces():
 		var id := str(definition.id)
-		if id == "map": _add_surface(id, controls[id], definition.anchor, definition.size, Vector2i(1240, 900))
+		if id == "map": _add_surface(id, controls[id], definition.anchor, definition.size, Vector2i(MapView.PLOT_PANEL))
 	_add_surface("handboard", HandboardView.new(), player.handboard_surface_anchor, Vector2(0.216, 0.2904), Vector2i(900, 1210))
 	var reference_map := MapView.new()
 	reference_map.reference_only = true

@@ -72,20 +72,17 @@ func _check_authored_stairs() -> void:
 		_check(bounds.position.y <= Tower.FLOOR_Y + Tower.MAX_WALK_STEP and bounds.end.y >= Tower.ROOF_Y - 0.005, "authored stair meshes span the actual lower floor and roof")
 		var table: Node3D = _main.tower.map_table_model
 		var table_bounds := _face_bounds(_asset_faces(table))
-		# The foot-end wayfinding sign is outside both walking corridors. A
-		# combined AABB projects it across the table and the stair approach.
-		var beside_table := _face_bounds(stair_faces, 0, table_bounds.position.x, table_bounds.end.x)
 		var base_z := Tower.stair_base().y
 		var approach := _face_bounds(stair_faces, 2, base_z - 0.25, base_z + 0.25)
-		_check(table_bounds.position.z - beside_table.end.z >= 1.5 - 0.005, "authored table and stair rail leave at least1.5m of clear floor between them")
+		_check(bounds.position.x - table_bounds.end.x >= 2.5, "the wall-side table leaves a broad central aisle beside the stair rail")
 		_check(Tower.PLAY_BOUNDS.end.x - approach.end.x >= 1.1 - 0.005, "stair rail hardware does not consume the eastern approach")
 		var workshop: WorkshopControls = _main.workshop
 		var default_tilt := workshop.tilt_degrees
 		for tilt: float in [WorkshopControls.MIN_TILT, WorkshopControls.MAX_TILT]:
 			workshop.set_tilt(tilt)
 			var tilted_bounds := _face_bounds(_asset_faces(table))
-			var tilted_rail := _face_bounds(stair_faces, 0, tilted_bounds.position.x, tilted_bounds.end.x)
-			_check(tilted_bounds.position.z - tilted_rail.end.z >= 1.1 - 0.005, "the authored table leaves at least1.1m of aisle at its %.0f-degree stop" % tilt)
+			_check(bounds.position.x - tilted_bounds.end.x >= 2.5, "the central aisle stays clear at the %.0f-degree tilt stop" % tilt)
+			_check(tilted_bounds.position.x > -5.5 and tilted_bounds.end.y < Tower.FLOOR_Y + 2.55, "the actual tilted deck clears the west wall and leaves ceiling headroom at %.0f degrees" % tilt)
 		workshop.set_tilt(default_tilt)
 	var base := room.find_child("StairBaseAnchor", true, false) as Node3D
 	if base != null:

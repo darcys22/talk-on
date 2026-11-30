@@ -106,33 +106,47 @@ portable instrument's GLB byte-for-byte.
 Use `--refresh-room-and-tripod` to rebuild the cleared stair handrail and
 unlabelled support together, preserving every other exported prop.
 
-`map_table.glb` is a full-size drafting table with upright tapered legs, a
-front hinge, genuinely open quadrant slots and side clamp wheels. Its
-4.20×2.94m deck holds a 3.80×2.758065m plotting sheet at 38°. The wider
-mortised base, crossed tie rods, larger slotted quadrants, shaft and clamps
-are rebuilt furniture; leg heights, bolts, edges and slab thickness retain
-their real dimensions. Runtime paper attaches to `MapPaperAnchor`, whose
-default model-local position is approximately `(0, 1.702667, 0.000410)`,
-rotation X −52°. The anchor's +Y points toward the
-top of the sheet; +Z points above the paper toward the operator. The live
-paper sits 3mm above the authored sheet.
+`map_table.glb` is a rebuilt wall-side drafting table with upright mortised
+legs, crossed stays, a full-width hinge, genuine open quadrant slots and
+independent clamp wheels. The deck is 4.80×2.10m; the plotting sheet is
+4.40×1.85m. Shallower furniture, shortened braces/slots and a lower hinge
+replace the tall centre-room version. Fasteners, edge binding, paper clips,
+pencil tray and worn oak retain their real construction and dimensions.
 
-`DeckPivot` lies at the actual full-width hinge `(0, 0.748, 1.12)` and has a
-default X rotation of +38°. `HingedDraftingDeck` is its child, at local offset
-`(0, 0.052, -1.47)`. `MapPaperAnchor` is deck-local `(0, 0.011, 0)`, rotated
-−90° around X.
-Runtime tilt is 15–55° around that hinge. Fixed base quadrants retain the
-slots; the clamp followers, spindles and `SideClampWheelL` / `SideClampWheelR`
-travel with the pivot. Each wheel turns around local X and has a corresponding
-`SideClampWheelLHit` / `SideClampWheelRHit` marker facing outward along ±X.
-The wheels are pivot-local `(±2.20, 0, -1.95)` and their hit markers sit a
-further 0.12m outward. The room places the expanded table at `(-0.45, 0, 0.45)`
-relative to floor height, preserving an aisle beside the stairs even at its
-lowest angle. Its 55° deck top remains below the 3.4m ceiling.
-Exported geometry over the full 15–55° travel occupies local
-X±2.31/Y0.01–3.178459/Z−1.727363–1.183911. At that runtime placement its
-horizontal bounds are X−2.76–1.86/Z−1.277363–1.633911, leaving a conservative
-1.157638m gap beside the stair assembly and 0.221541m below the ceiling.
+The room places the table at post-local `(-4.10, FLOOR_Y, -0.25)` with +90°
+yaw: the long edge follows the west wall and the operator faces west from
+the central aisle. `Tower.TABLE_FOOTPRINT` conservatively encloses the full
+15–55° travel, including the side mechanisms. Actual imported geometry is
+checked clear of the wall, ceiling and stair aisle at both angle stops. The
+highest deck edge is approximately 2.44m above the floor, leaving about
+0.96m to the ceiling underside.
+
+`DeckPivot` is at `(0, 0.68, 0.75)` with default X rotation +38°.
+`HingedDraftingDeck` is its child at `(0, 0.052, -1.05)`.
+`MapPaperAnchor` is deck-local `(0, 0.011, 0)`, rotated −90° around X;
+its default model-local position is approximately `(0, 1.3761, -0.0386)`
+with rotation −52°. The live paper sits 3mm above the authored sheet.
+The sheet's +Y points to its top, +Z toward the operator. Its 1760×740
+viewport matches the physical paper aspect, keeping printed circles and
+bearings undistorted. The plotter grid fills over 80% of the paper beside a
+compact left tool strip; context is added within valid grid coordinates
+without cropping the native mission sector. The held map retains its
+original 1240×900 layout and native bounds.
+
+Fixed quadrants carry the open slots. Clamp followers and wheels move with
+the deck pivot; `SideClampWheelL` / `SideClampWheelR` sit pivot-local at
+`(±2.50, 0, -1.42)`. Their corresponding `<Name>Hit` markers are a further
+0.12m outward. The wheels turn independently around local X. Paper, ink,
+reference cards and hit targets follow the hinge while the base stays upright.
+
+[`map_table.blend`](map_table.blend) is a dedicated editable scene at the
+origin with packed materials. The same table also remains in the packed
+workshop gallery. Rebuild both source files and this GLB, preserving all
+other equipment exports:
+
+```sh
+uv run tools/build_assets.py --refresh-table
+```
 
 ## Raised wristwatch
 

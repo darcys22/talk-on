@@ -235,38 +235,72 @@ func _test_push_to_talk() -> void:
 
 
 func _test_load_feedback() -> void:
-	var tx := Game.radio.tx_slot
-	_check(_radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B"), "LOAD queries compare each receiver to the current programmed memory")
-	_check(not _radio.is_programmed_memory_loaded("Z"), "an invalid receiver has no assignment indicator")
-	var lamps: Dictionary = _radio.get("_lamp_materials")
-	for material: BaseMaterial3D in lamps.get("LOADA",[]): _check(material.emission_enabled and not Game.radio.generator_on,"assignment indicators remain visible independently of live station power")
-	Game.radio.toggle_generator()
-	Game.radio.tick(Radio.WARM_TIME+.1)
-	_radio.set_receive_activity("A",true)
-	await _click("AssignAButton")
-	_check(bool(Game.radio.receivers.A.rx), "reloading the same memory preserves the currently playing receiver indication")
-	_check(not (lamps.get("LOADA",[]) as Array).is_empty() and not (lamps.get("LOADB",[]) as Array).is_empty(), "both LOAD controls bind actual independent green lens materials")
-	for material: BaseMaterial3D in lamps.get("LOADA",[]):
-		_check(material.emission_enabled and material.emission_energy_multiplier > 2.0, "loading an already assigned memory gives an immediate bright green success pulse")
-	_radio._process(.8)
-	for material: BaseMaterial3D in lamps.get("LOADA",[]):
-		_check(material.emission_enabled and is_equal_approx(material.emission_energy_multiplier,1.1), "the success pulse settles to a steady assignment indicator")
-	await _click("AssignAButton")
-	for material: BaseMaterial3D in lamps.get("LOADA",[]):
-		_check(material.emission_energy_multiplier > 2.0, "reloading that same memory restarts the visible pulse")
-	Game.radio.select_memory("R3")
+	var radio: Radio = Game.radio
+	var tx := radio.tx_slot
+	radio.assign_receiver("A","R1")
+	radio.assign_receiver("B","R5")
+	radio.select_memory("R1")
 	await _frames()
-	_check(not _radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B"), "changing the programmed memory immediately updates both assignment queries")
+	_check(_radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B"), "assignment queries compare exact stored memory identities")
+	_check(not _radio.is_programmed_memory_loaded("Z"), "an invalid receiver has no assignment indicator")
+	_assert_load_lamps(false,false,"power-off assignment lenses stay neutral dark")
+	radio.toggle_generator()
+	await _frames()
+	_assert_load_lamps(true,false,"assignment does not depend on receiver warm-up")
+	var air: Dictionary = radio.air_nets[0]
+	for memory: String in ["R1","R2"]:
+		radio.set_type(str(air.set_id),memory)
+		radio.set_mode(str(air.mode),memory)
+		radio.set_frequency(float(air.frequency),memory)
+	radio.select_memory("R2")
+	radio.tick(Radio.WARM_TIME+.1)
+	await _frames()
+	_check(radio.signal_strength_for_preset("R2") >= Radio.MIN_SIGNAL,"the unassigned program memory has a real available RF signal")
+	_assert_load_lamps(false,false,"an identical frequency and strong signal cannot impersonate the loaded R1 memory")
 	_radio.set_receive_activity("B",true)
 	await _click("AssignBButton")
-	_check(_radio.is_programmed_memory_loaded("B") and Game.radio.tx_slot == tx and Game.radio.program_memory == "R3", "LOAD B assigns the viewed memory without changing transmit or programming selection")
-	_check(not bool(Game.radio.receivers.B.rx), "loading a different memory clears the old receiver's activity indication")
-	for material: BaseMaterial3D in lamps.get("LOADA",[]): _check(not material.emission_enabled,"the other memory's old success pulse cannot show a false assignment")
-	Game.radio.select_memory("R1")
+	_check(not bool(radio.receivers.B.rx),"loading a different memory clears the old receiver activity")
+	_assert_load_lamps(false,true,"LOAD B lights only the receiver actually assigned to R2")
+	_radio.set_receive_activity("B",true)
+	await _click("AssignBButton")
+	_check(bool(radio.receivers.B.rx),"reloading an identical memory preserves current reception")
+	_assert_load_lamps(false,true,"repeated LOAD presses never add a success flash")
+	_radio._process(.8)
+	_assert_load_lamps(false,true,"steady assignment brightness does not decay after a press")
+	radio.select_memory("R3")
 	await _frames()
-	_check(_radio.is_programmed_memory_loaded("A") and not _radio.is_programmed_memory_loaded("B") and Game.radio.tx_slot == tx, "returning to a saved memory reveals its receiver without selecting it for TX")
-	Game.radio.toggle_generator()
+	_assert_load_lamps(false,false,"selecting another program memory immediately removes both assignment lights")
+	radio.select_memory("R2")
+	radio.tune(1.0)
 	await _frames()
+	_assert_load_lamps(false,true,"retuning a stored preset keeps its exact memory assignment")
+	radio.set_type("HF","R2")
+	await _frames()
+	_check(radio.signal_strength_for_preset("R2") < Radio.MIN_SIGNAL,"the assigned HF preset has no matching VHF aircraft signal")
+	_assert_load_lamps(false,true,"loss of RF signal cannot remove a real stored memory assignment")
+	radio.set_type(str(air.set_id),"R2")
+	radio.set_mode(str(air.mode),"R2")
+	radio.set_frequency(float(air.frequency),"R2")
+	radio.select_memory("R1")
+	await _frames()
+	_assert_load_lamps(true,false,"same-frequency receiver aliases stay distinct when returning to R1")
+	_check(radio.tx_slot == tx,"assignment queries and lamps never change the transmit receiver")
+	TestSession.start(0)
+	await _frames()
+
+
+func _assert_load_lamps(a: bool,b: bool,description: String) -> void:
+	var lamps: Dictionary = _radio.get("_lamp_materials")
+	for slot: String in ["A","B"]:
+		var lit := a if slot == "A" else b
+		var materials: Array = lamps.get("LOAD"+slot,[])
+		_check(not materials.is_empty(),"receiver "+slot+" has an authored assignment lens")
+		for material: BaseMaterial3D in materials:
+			_check(material.emission_enabled == lit,description+": "+slot)
+			if lit:
+				_check(is_equal_approx(material.emission_energy_multiplier,1.1),"LOAD "+slot+" uses one steady assignment level")
+			else:
+				_check(is_zero_approx(material.emission_energy_multiplier) and is_equal_approx(material.albedo_color.r,material.albedo_color.g) and is_equal_approx(material.albedo_color.g,material.albedo_color.b),"unassigned LOAD "+slot+" has neutral unlit glass rather than a green success tint")
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -144,11 +144,17 @@ to a distant deployed instrument.
 
 ## Plotting, notebook and references
 
-The rebuilt drafting deck is 4.2×2.94 metres with a 3.8-metre-wide plotting sheet.
-Its base has proper joinery, shaft, quadrants and independent side clamp wheels.
+The lower drafting deck is 4.8×2.1 metres with a 4.4×1.85-metre plotting sheet,
+set back along the front-left wall to open the central walking aisle.
+The grid fills the wide paper, retaining equal east/north scale and the full
+sector. Tool choices sit in a narrow left strip, with no title, instruction
+banner or snapshot readout across the plotting surface. Reference cards can
+be placed freely over the grid. The deck's base has proper joinery, shaft,
+quadrants and independent side clamp wheels.
 Either clamp drags the deck through 15–55°. The paper, ink and mounted cards move
 with the hinge; the base and observer remain in place. Walking clearance and
-ceiling clearance are checked over the full angle range.
+ceiling clearance are checked over the full angle range. The held map keeps
+its original proportions.
 
 The chart is north-up and uses the assignment's actual geographic bounds,
 landmarks, river and roads. The same EN coordinates drive the landscape and
@@ -156,7 +162,7 @@ strike calculations. Each chart has an origin keeping its three-digit radio grid
 valid, including southern and western rotated sectors. Grid increments are 10 m.
 There is no automatic target marker revealing an enemy's exact location.
 
-Small near-edge pencil choices leave most of the sheet for work:
+Small pencil choices along the left edge leave the grid clear:
 
 | Tool | Gesture and result |
 | --- | --- |
@@ -223,8 +229,9 @@ has its own frequency/memory window, volume knob, binary squelch lever and recei
 a TX lamp and microphone modulation meter show the current transmission. The
 right face holds memory selection, type/mode, coarse/fine tuning, signal meter,
 assign-to-A and assign-to-B buttons and the single station MAIN POWER lever.
-LOAD A/B indicators show green when the side-selected memory is assigned to
-that receiver, with an immediate brighter pulse on a successful load. These
+LOAD A/B indicators show steady green only when the side-selected memory is
+assigned to that receiver and station power is on. Unassigned lenses stay dark;
+button presses and signal strength cannot make them flash green. These
 assignment indicators are independent of transmit selection and live RX activity.
 There are no grid digit drums, heading wheels or confirm/repeat/clear/abort
 buttons. Reference cards can still be freely placed on the cabinet.
@@ -278,6 +285,12 @@ It is not given enemy/friendly positions or hidden target answers, cannot pull
 numbers from the handboard/cards and cannot directly mutate game state.
 Incomplete, ambiguous, negated, stale or duplicated instructions do not execute.
 Only final transcripts enter the command path.
+
+OpenAI recognition uploads a bounded in-memory WAV after PTT release using
+`gpt-transcribe`. Cartesia streams during capture and finalizes on release.
+Neither route acts on partial recognition, writes microphone audio to disk or
+changes the recipient captured when PTT began. Known provider error codes and
+request fields identify rejections without printing raw provider messages.
 
 The player supplies provider keys. Save uses an automatically generated local
 encryption key with no passphrase or unlock prompt. Browser encryption uses a

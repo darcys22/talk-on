@@ -60,6 +60,11 @@ also provide rebindable talk/A-B keys and a comparison report. Push-to-talk defa
 to **E**. Existing saved default T bindings migrate once to E; other custom keys
 stay unchanged, and T remains available to select again in settings.
 
+OpenAI recognition sends one in-memory WAV recording when you release PTT,
+using `gpt-transcribe`. Cartesia recognition streams while you hold PTT and
+finalizes on release. Both routes act only on a final transcript. The earlier
+OpenAI streaming-model default updates automatically with your saved settings.
+
 ![Voice settings](docs/images/voice-settings.png)
 
 ## Work a strike
@@ -143,10 +148,12 @@ a broad optical aperture, etched circular reticle and a magnification indicator.
 
 [Matching exterior readout bank](docs/images/rangefinder-exterior.png)
 
-The 4.2-metre drafting deck holds a 3.8-metre map sheet. Drag either side clamp
+The lower 4.8 × 2.1-metre drafting deck sits along the front-left wall and holds
+a wide 4.4 × 1.85-metre map sheet. Drag either side clamp
 up/down to tilt it from 15° to 55°; the paper, marks and attached cards follow.
-The near-edge pencil choices stay small so most of the sheet is available for
-plotting. Right-click erases a plotted construction. The held map cannot plot.
+The grid fills the plotting paper, with compact tool choices down the left edge.
+Drag reference cards anywhere on it. Right-click erases a plotted construction.
+The held map cannot plot.
 
 Readings, clock snapshots and clicked radio-log rows flow through the full
 handboard page, alongside free writing. Scroll for more space. Right-click an
@@ -174,8 +181,9 @@ are no target digit drums, heading wheels or confirm/clear/abort command buttons
 Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
 
 The separate earpiece, transmitter microphone and **PUSH TO TALK** key are held
-talk targets. LOAD A/B glows green when that receiver holds the selected memory,
-and pulses when loaded. Normal instructions and lesson progress stay on the
+talk targets. LOAD A/B is steady green only when that receiver holds the selected
+memory and station power is on. Unassigned lights stay dark, independent of radio
+signal or button presses. Normal instructions and lesson progress stay on the
 wall paper; screen popups report errors.
 
 The [gated transmit selector](docs/images/radio-levers.png), squelch paddles and

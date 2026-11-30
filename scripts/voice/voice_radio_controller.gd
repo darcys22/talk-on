@@ -17,7 +17,7 @@ const CONFIG_PATH := "user://voice_settings.cfg"
 const BINDINGS_VERSION := 1
 const DEFAULTS := {
 	"provider": "openai", "microphone": "", "ptt_key": "E", "ab_key": "X", "bindings_version": BINDINGS_VERSION, "speech_gain": 0.8,
-	"interpreter_model": "gpt-6.2-sol", "openai_stt": "gpt-live-transcribe", "openai_tts": "gpt-realtime-2.1-mini",
+	"interpreter_model": "gpt-6.2-sol", "openai_stt": "gpt-transcribe", "openai_tts": "gpt-realtime-2.1-mini",
 	"cartesia_stt": "ink-2", "cartesia_tts": "sonic-3.6-2026-08-27"}
 
 ## Set before adding to the tree. Isolated tests never read a player's keys.
@@ -280,14 +280,19 @@ func test_connection() -> void:
 	if not problem.is_empty(): return _set_error(problem)
 	var generation := _generation
 	_set_status("Checking provider keys and model access; no microphone audio is sent.")
-	var result: Dictionary = await transport.send_json("https://api.openai.com/v1/models/" + str(_config.interpreter_model).uri_encode(), ["Authorization: Bearer " + str(_keys.openai)], {}, HTTPClient.METHOD_GET)
-	if generation != _generation: return
-	if not bool(result.ok): return _set_error(str(result.error))
+	var checks := [{"stage":"Radio interpretation", "model":str(_config.interpreter_model)}]
+	if str(_config.provider) == "openai":
+		checks.push_front({"stage":"Speech recognition", "model":str(_config.openai_stt)})
+		checks.append({"stage":"Pilot speech", "model":str(_config.openai_tts)})
+	for check: Dictionary in checks:
+		var result: Dictionary = await transport.send_json("https://api.openai.com/v1/models/" + str(check.model).uri_encode(), ["Authorization: Bearer " + str(_keys.openai)], {}, HTTPClient.METHOD_GET)
+		if generation != _generation: return
+		if not bool(result.ok): return _set_error(str(check.stage) + ": " + str(result.error))
 	if str(_config.provider) == "cartesia_openai":
 		var cartesia: Dictionary = await transport.send_json("https://api.cartesia.ai/access-token", ["Authorization: Bearer " + str(_keys.cartesia), "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], {"grants": {"stt": true, "tts": true}, "expires_in": 60})
 		if generation != _generation: return
 		if not bool(cartesia.ok): return _set_error(str(cartesia.error))
-	_set_status("Provider authentication passed. Use voice preview and a microphone transmission to test speech model access.")
+	_set_status("Provider model access passed. Use voice preview and a microphone transmission to check audio.")
 
 
 func preview_voice() -> void:
@@ -358,9 +363,11 @@ func _load_saved_config(values: Dictionary) -> bool:
 	var saved := values.duplicate(true)
 	var legacy := int(saved.get("bindings_version", 0)) < BINDINGS_VERSION
 	if legacy and str(saved.get("ptt_key", "")) == "T": saved.ptt_key = "E"
+	var live_model := str(saved.get("openai_stt", "")) == "gpt-live-transcribe"
+	if live_model: saved.openai_stt = DEFAULTS.openai_stt
 	saved.bindings_version = BINDINGS_VERSION
 	_apply_config(saved)
-	return legacy and not values.is_empty()
+	return (legacy or live_model) and not values.is_empty()
 
 
 func _save_native_config() -> void:

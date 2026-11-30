@@ -52,6 +52,17 @@ func _launch(post_id: String, mission_id: String, seed: int) -> bool:
 func _check_post_geometry() -> void:
 	var tower: Tower = _main.tower
 	var player: Player = _main.player
+	var values: Array = Game.valley.map_bounds
+	var native := Rect2(float(values[0]),float(values[1]),float(values[2]),float(values[3]))
+	var map: MapView = _main.views.map
+	var reference: MapView = _main.views.reference_map
+	_check(map.chart_bounds.encloses(native), "the wide plotting chart includes the entire native mission sector")
+	_check(reference.chart_bounds.is_equal_approx(native), "the handheld map keeps its native sector and aspect")
+	_check(map._chart_rect().get_area() / (map.design_size.x * map.design_size.y) > .80, "the wide geographic grid fills at least eighty percent of paper at every post")
+	_check(map.chart_bounds.position.x >= Game.grid_origin.x and map.chart_bounds.position.y >= Game.grid_origin.y and map.chart_bounds.end.x <= Game.grid_origin.x+9990 and map.chart_bounds.end.y <= Game.grid_origin.y+9990, "expanded chart context stays inside valid three-digit grids")
+	var east := map.point_for_en(Vector2(100,0)) - map.point_for_en(Vector2.ZERO)
+	var north := map.point_for_en(Vector2(0,100)) - map.point_for_en(Vector2.ZERO)
+	_check(absf(east.length()-north.length()) < .001, "wide chart context keeps uniform east and north scale")
 	var expected := Game.world_of(Strike.dir_from_bearing(Game.post_heading))
 	_check((-tower.global_basis.z).dot(expected) > 0.99999, "the authored room physically faces the selected post's global bearing")
 	_check(player.global_position.distance_to(tower.post_to_world(tower.spawn_local)) < 0.001, "assignment spawn rotates with its physical room")
@@ -137,9 +148,9 @@ func _check_navigation_and_tools() -> void:
 	player.global_position = tower.post_to_world(Vector3(centre.x, Tower.FLOOR_Y, centre.y + 0.9))
 	player.look_heading(tower.heading_degrees)
 	_check(not ranging.deploy(), "rotated furniture footprints still reject tripod placement through the plotting table")
-	player.global_position = tower.post_to_world(Vector3(-4.6, Tower.FLOOR_Y, 0.1))
+	player.global_position = tower.post_to_world(Vector3(-2.55, Tower.FLOOR_Y, 0.1))
 	player.look_heading(tower.heading_degrees)
-	_check(ranging.deploy(), "the rotated west aisle remains a usable clear equipment position")
+	_check(ranging.deploy(), "the rotated central working aisle remains a usable clear equipment position")
 	ranging.pick_up()
 
 

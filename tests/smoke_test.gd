@@ -329,7 +329,7 @@ func _run() -> void:
 
 	# --- Every mission starts cleanly ---
 	TestSession.start(0, main)
-	main.player.position = Vector3(-3.7, Tower.FLOOR_Y, -2.1)
+	main.player.position = Vector3(-2.55, Tower.FLOOR_Y, .1)
 	main.player.look_heading(0, -1.5)
 	ranging.toggle_rangefinder()
 	_check(ranging.deploy(), "rangefinder can be deployed away from the initial post")
@@ -381,7 +381,7 @@ func _key_press(main: Node, key: int) -> void:
 func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 	ranging.toggle_rangefinder()
 	for blocked: Dictionary in [
-		{"at": Vector2.ZERO, "heading": 0.0, "name": "drafting table"},
+		{"at": Vector2(Tower.TABLE_FOOTPRINT.end.x - .10,Tower.TABLE_FOOTPRINT.get_center().y), "heading": 270.0, "name": "drafting table"},
 		{"at": Vector2(3.2, 2.4), "heading": 180.0, "name": "power cabinet"},
 		{"at": Vector2(-4.65, 2.7), "heading": 180.0, "name": "card printer"},
 		{"at": Vector2(0, 3.1), "heading": 180.0, "name": "back-wall equipment"},
@@ -392,10 +392,10 @@ func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 		player.position = at - forward * 0.9
 		player.look_heading(float(blocked.heading), -1.5)
 		_check(not ranging.deploy() and not ranging.deployed and not ranging.optics_active, "tripod placement refuses the physical " + str(blocked.name))
-	player.position = Vector3(-4.6, Tower.FLOOR_Y, 0.1)
+	player.position = Vector3(4.6, Tower.FLOOR_Y, 0.1)
 	player.look_heading(0, -1.5)
-	_check(ranging.deploy() and not ranging.optics_active, "tripod places in the widened west aisle without forcing optical entry")
-	_check(absf(ranging.tripod.global_position.x + 4.6) < 0.01, "outer-aisle placement is not clamped to the former narrow room")
+	_check(ranging.deploy() and not ranging.optics_active, "tripod places in the widened east aisle without forcing optical entry")
+	_check(absf(ranging.tripod.global_position.x - 4.6) < 0.01, "outer-aisle placement is not clamped to the former narrow room")
 	_check(ranging.pick_up(), "outer-aisle tripod can be picked up from the observer view")
 	player.position = Vector3(Tower.STAIRS_RECT.get_center().x, Tower.FLOOR_Y, Tower.STAIRS_RECT.end.y + 0.2 + 0.9)
 	player.look_heading(0, -1.5)

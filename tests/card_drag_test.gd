@@ -197,6 +197,20 @@ func _coexisting_cards() -> void:
 	_check(Game.get_data_card(radio_serial).snapshot == radio_snapshot, "moving or deleting the field card never rewrites the radio reference")
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.65)), radio_serial)
 	_check(str(Game.get_data_card(radio_serial).mount) == "handboard", "the surviving radio reference remains draggable after individual deletion")
+	ReviewPose.at_station(_main,"map")
+	await _frames()
+	await _raise_board()
+	await _drag_card_to(_surface_point("map",Vector2(.55,.55)),radio_serial)
+	_check(str(Game.get_data_card(radio_serial).mount) == "map", "a reference drops freely onto the geographic grid")
+	var map: MapView = _main.views.map
+	var count := map.lines.size()
+	await _click(_main.player.camera.unproject_position(_main.card_drag.card_position(radio_serial)),MOUSE_BUTTON_LEFT)
+	_check(map.lines.size() == count and not map.is_dragging(), "the mounted card intercepts pencil input on the grid below it")
+	_main.workshop.set_tilt(55)
+	ReviewPose.at_station(_main,"map")
+	await _frames()
+	await _click(_main.player.camera.unproject_position(_main.card_drag.card_position(radio_serial)),MOUSE_BUTTON_RIGHT)
+	_check(not Game.has_data_card(radio_serial) and map.lines.size() == count, "right-click erases the indicated card on a tilted chart without erasing or drawing on its grid")
 
 
 func _authored_card_size(card: Node3D) -> Vector2:

@@ -6,6 +6,29 @@ const SAMPLE_RATE := 24000
 const MAX_SECONDS := 30.0
 
 
+static func wav_bytes(pcm: PackedByteArray) -> PackedByteArray:
+	# AudioStreamWAV can only save to a file. Build its fixed PCM header here
+	# so microphone recordings never leave memory except in the provider upload.
+	var wav := PackedByteArray()
+	wav.resize(44)
+	wav.fill(0)
+	wav.encode_u32(0, 0x46464952) # RIFF
+	wav.encode_u32(4, pcm.size() + 36)
+	wav.encode_u32(8, 0x45564157) # WAVE
+	wav.encode_u32(12, 0x20746d66) # fmt
+	wav.encode_u32(16, 16)
+	wav.encode_u16(20, 1) # Uncompressed PCM, mono, 16 bit.
+	wav.encode_u16(22, 1)
+	wav.encode_u32(24, SAMPLE_RATE)
+	wav.encode_u32(28, SAMPLE_RATE * 2)
+	wav.encode_u16(32, 2)
+	wav.encode_u16(34, 16)
+	wav.encode_u32(36, 0x61746164) # data
+	wav.encode_u32(40, pcm.size())
+	wav.append_array(pcm)
+	return wav
+
+
 static func pcm_metrics(pcm: PackedByteArray) -> Dictionary:
 	var frames := pcm.size() / 2
 	var peak := 0.0
