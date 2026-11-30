@@ -186,11 +186,16 @@ The watch and wall clock share a time-of-day clock, not a countdown.
 The five channel memories retain type/mode/frequency. Receiver A/B assignments,
 volume and squelch are separate from the memory being programmed. The front
 frequency windows identify A and B; receive lamps show actual pilot playback and
-the TX lamp identifies your selected transmission. Squelch controls hiss. There
+the TX lamp identifies your selected transmission. Volume changes the live voice
+and noise level; turning it to zero silences the speaker without disconnecting
+the channel. Squelch OPEN admits idle hiss; CLOSED quietens it between replies.
+Pilot speech has a narrowband radio tone while keeping spoken figures clear. There
 are no target digit drums, heading wheels or confirm/clear/abort command buttons.
 Say those instructions through PTT. Pilot text/countdowns stay off the cabinet.
 
 Your final recognized words and the pilot's replies print on the wall radio log.
+Pilot audio leads its paper entry by about 0.4 seconds. If speech is unavailable
+or the game is muted, the reply remains available as printed text.
 Radio refusals and voice-service failures stay there too, without on-screen
 subtitles or red popups.
 
@@ -231,8 +236,9 @@ bash tools/ci_check.sh /path/to/godot
 The checks cover campaign locks/persistence, seeded content and grids, rotated
 posts/stairs/roof/optics, native menu and paper input, simultaneous radio calls,
 physical mechanisms/cards, training progression, effect cleanup and actual audio
-mixer peaks, RMS and silent tails. Fixtures use isolated progress profiles and
-the same assignment entry point as the game.
+mixer levels and silent tails. Voice checks cover receiver volume/squelch,
+radio filtering, provider event handling and audio-before-paper timing. Fixtures
+use isolated progress profiles and the same assignment entry point as the game.
 
 Export presets are **Windows Desktop**, **Linux** and **Web**. Every push to main
 runs the checks, exports all three builds and deploys the Web build to GitHub

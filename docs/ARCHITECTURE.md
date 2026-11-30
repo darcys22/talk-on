@@ -136,13 +136,23 @@ validation path. No provider can create a plane or execute a method name chosen
 by a model. Grid syntax/state/contact checks belong to Radio, not a prompt.
 
 `Radio.traffic` carries identified operator/pilot messages including net, flight,
-call/pass, recipients and priority. Game bridges this once to printed ink and
-`radio_traffic`; Voice consumes only pilot traffic. Instructor teaching and lesson
+call/pass, recipients and priority. Game prints operator traffic and emits
+`radio_traffic` immediately; pilot ink waits in a bounded canonical queue.
+`speech_audible` schedules it 400 ms after actual playback at positive gain, never
+on synthesis completion. Failure/unavailable speech uses one explicit paper
+fallback; cancellation, retuning and expired call/session identities discard
+pending ink. Message IDs deduplicate aliases and callbacks. This wall-clock
+queue flushes even while the battlefield is paused, without extending a flight.
+Voice consumes only pilot traffic. Instructor teaching and lesson
 handoffs use incoming orders and never enter this conversation stream. Radio and
 strike notices use ordinary `say` and are not automatically spoken. Unmonitored pilot traffic does
 not magically appear on the printer. Both receivers independently filter the net;
 same-net monitoring deduplicates playback. Retuning/power loss cancels affected
 playback, and message validity rejects stale queued approach speech.
+`Radio.receiving_slots` owns physical RF connection. `monitoring_slots` also
+requires positive speaker volume. Playback validation uses physical connection,
+so turning a knob to zero does not permanently discard an active line. Audibility,
+paper timing and successful cue delivery remain separate from that connection.
 
 The approach cue has a bounded 8-second delivery allowance followed by a 30-second
 run. `speech_delivered` is successful on-air completion, never cancellation or a
@@ -190,6 +200,16 @@ Token acquisition precedes socket
 processing and its connection deadline; late tokens after cancellation cannot
 open streams. Speech is buffered, bounded and
 checked before playback, with explicit stop deadlines on both platform backends.
+Each job creates one response and validates response/message/content identities
+and event IDs. Final transcript snapshots are compared without silently changing
+figures, callsigns or negation. Missing audio/transcript and actual mismatches
+have distinct diagnostics.
+
+`VoiceAudio.radio_pcm` applies 330–3000 Hz Butterworth filtering, gentle saturation,
+finite 6 ms fades and a 0.65 peak cap before either platform's mixer. Silence remains
+silent and duration stays unchanged. Clean microphone preview bypasses this
+pilot-only filter. `Sound` gates the quiet idle hiss with receiver squelch and
+volume; its finite receiver cue starts with audible playback, never printed text.
 
 Browser `assets/voice/local_voice.js` supplies getUserMedia, Web Crypto/IndexedDB,
 resampling and Web Audio playback through JavaScriptBridge. This bypasses the

@@ -41,7 +41,7 @@ func _ready() -> void:
 	voice.persist_settings = voice_persistent
 	voice.message_validator = Game.radio.is_message_current
 	voice.routing_validator = func(message: Dictionary, slot: String) -> bool:
-		return slot in Game.radio.monitoring_slots(message.get("channel", {}))
+		return slot in Game.radio.receiving_slots(message.get("channel", {}))
 	add_child(voice)
 	voice.instruction_ready.connect(_on_voice_instruction)
 	voice.transcript_ready.connect(_on_voice_transcript)
@@ -59,6 +59,12 @@ func _ready() -> void:
 		Sound.set_radio_speaking(slot, false)
 	)
 	voice.speech_delivered.connect(Game.radio.speech_delivered)
+	voice.speech_audible.connect(func(id: String, slots: Array) -> void:
+		Game.radio_speech_started(id)
+		Sound.radio_voice_started(slots)
+	)
+	voice.speech_failed.connect(func(id: String, _slot: String) -> void: Game.radio_speech_failed(id))
+	voice.speech_cancelled.connect(Game.radio_speech_cancelled)
 	_build_environment()
 	valley = Valley.new()
 	add_child(valley)
@@ -156,13 +162,14 @@ func _process(delta: float) -> void:
 	# Explicit setup tests use a reference listening level, independent of the
 	# muted/turned-down in-world receivers. Gameplay still respects every control.
 	var setup_audio := mode == "voice_settings"
-	voice.set_mix(not setup_audio and (Sound.is_muted() or mode in ["pause", "debrief", "title"]), 0.75 if setup_audio else float(Game.radio.receivers.A.volume), 0.75 if setup_audio else float(Game.radio.receivers.B.volume))
 	for slot: String in ["A", "B"]:
 		var receiver: Dictionary = Game.radio.receivers[slot]
 		var preset: Dictionary = Game.radio.presets[str(receiver.preset)]
 		var route := {"type": preset.type, "mode": preset.mode, "frequency": preset.frequency, "ready": Game.radio.is_ready(slot)}
 		if _receiver_routes.has(slot) and _receiver_routes[slot] != route: voice.cancel_speech(slot)
 		_receiver_routes[slot] = route
+	# Disconnect old RF routes before a simultaneous volume increase can unmute them.
+	voice.set_mix(not setup_audio and (Sound.is_muted() or mode in ["pause", "debrief", "title"]), 0.75 if setup_audio else float(Game.radio.receivers.A.volume), 0.75 if setup_audio else float(Game.radio.receivers.B.volume))
 	if not _ptt_context.is_empty() and not _radio_within_reach(): _cancel_ptt()
 	hud.radio_available = mode == "walk" and _radio_within_reach()
 	hud.transmitting = not _ptt_context.is_empty()
@@ -781,7 +788,9 @@ func _on_radio_traffic(message: Dictionary) -> void:
 	if str(message.get("kind", "")) != "pilot": return
 	var slots: Array[String] = []
 	for slot in message.get("receivers", []): slots.append(str(slot))
-	if not slots.is_empty(): voice.speak(message, slots)
+	if slots.is_empty(): return
+	if Sound.is_muted() or voice.ready_problem() != "" or not voice.speak(message, slots):
+		Game.radio_speech_failed(str(message.id))
 
 
 func _on_voice_session_stopped() -> void:

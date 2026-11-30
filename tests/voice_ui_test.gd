@@ -2,20 +2,45 @@ extends Node
 ## Actual Main/menu/input integration with replaceable external device/provider edges.
 
 class Http extends VoiceFixtures.Http:
+	signal release_response
 	var failure := ""
+	var hold_response := false
 	func send_json(url: String, headers: PackedStringArray, body: Dictionary, method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		if hold_response: await release_response
 		if failure != "":
 			await get_tree().process_frame
 			return {"ok": false, "error": failure, "json": {}}
 		return await super.send_json(url,headers,body,method)
 
+class Device extends VoiceFixtures.Device:
+	var play_counts: Dictionary = {}
+	func play(id: String, pcm: PackedByteArray, gain: float) -> void:
+		play_counts[id] = int(play_counts.get(id,0)) + 1
+		super.play(id,pcm,gain)
+
+class Synthesis extends VoiceFixtures.Synthesis:
+	var auto_complete := true
+	var failure := ""
+	func start(_text: String, _flight: String, _model: String, _key: String, _http: VoiceHttp) -> void:
+		if auto_complete: deliver.call_deferred()
+	func deliver() -> void:
+		if stopped: return
+		if failure != "":
+			stopped = true
+			completed.emit({"ok":false,"error":failure})
+		else: super.deliver()
+
 var _failures: PackedStringArray = []
 var _main: Node
 var _voice: VoiceRadioController
-var _device: VoiceFixtures.Device
+var _device: Device
 var _http: Http
 var _recognition_jobs: Array[VoiceRecognition] = []
+var _synthesis_jobs: Array[Synthesis] = []
 var _auto_recognition := true
+var _auto_synthesis := true
+var _synthesis_failure := ""
+var _audible_events: Array[String] = []
 var _transcript := "Anvil, grid zero eight three two six seven, heading one eight zero."
 var _log_start := 0
 
@@ -92,17 +117,23 @@ func _new_assignment() -> void:
 
 func _run() -> void:
 	_voice = VoiceRadioController.new()
-	_device = VoiceFixtures.Device.new()
+	_device = Device.new()
 	_http = Http.new()
 	_voice.device = _device
 	_voice.transport = _http
+	_voice.speech_audible.connect(func(id: String, _slots: Array) -> void: _audible_events.append(id))
 	_voice.recognition_factory = func() -> VoiceRecognition:
 		var job := VoiceFixtures.Recognition.new()
 		job.auto_complete = _auto_recognition
 		job.transcript = _transcript
 		_recognition_jobs.append(job)
 		return job
-	_voice.synthesis_factory = func() -> VoiceSynthesis: return VoiceFixtures.Synthesis.new()
+	_voice.synthesis_factory = func() -> VoiceSynthesis:
+		var job := Synthesis.new()
+		job.auto_complete = _auto_synthesis
+		job.failure = _synthesis_failure
+		_synthesis_jobs.append(job)
+		return job
 	_main = load("res://scenes/main.tscn").instantiate()
 	_main.voice_persistent = false
 	_main.voice = _voice
@@ -112,6 +143,8 @@ func _run() -> void:
 	await _test_keyboard_transmission()
 	await _test_mouse_transmission()
 	await _test_wall_radio_messages()
+	await _test_pilot_timing_and_fallback()
+	await _test_live_receiver_volume()
 	_test_drill_fits()
 	await _test_cancel_and_focus()
 	await _test_late_completion()
@@ -279,6 +312,144 @@ func _transmit_clip() -> void:
 
 func _log_count(who: String, text: String = "") -> int:
 	return Game.radio_log.filter(func(row: Dictionary) -> bool: return int(row.id) > _log_start and str(row.who) == who and (text == "" or str(row.text).contains(text))).size()
+
+
+func _pilot_rows(id: String) -> Array:
+	return Game.radio_log.filter(func(row: Dictionary) -> bool: return str((row.get("traffic", {}) as Dictionary).get("id", "")) == id)
+
+
+func _wait(seconds: float) -> void:
+	Game.paused = true
+	await get_tree().create_timer(seconds).timeout
+	await _frames()
+
+
+func _test_pilot_timing_and_fallback() -> void:
+	Sound.set_muted(false,false)
+	Game.set_process(true)
+	await _new_assignment()
+	_auto_synthesis = false
+	_http.hold_response = true
+	await _transmit_clip()
+	_check(_log_count("YOU",_transcript) == 1 and not Game.radio.has_active_calls(), "the raw final transcript prints before a held interpreter response")
+	_http.hold_response = false
+	_http.release_response.emit()
+	await _frames(6)
+	Game.radio.tick(Radio.SEND_TIME+.01)
+	await _frames(6)
+	_check(_log_count("ANVIL") == 0 and _device.played.is_empty(), "real Main starts speech preparation without printing the canonical pilot line")
+	_synthesis_jobs.back().deliver()
+	await _frames()
+	_check(not _device.played.is_empty() and _log_count("ANVIL") == 0, "the actual playback-start event precedes the paper readback")
+	await _wait(.15)
+	_check(_log_count("ANVIL") == 0, "the wall log preserves a positive delay after audible playback starts")
+	await _wait(.32)
+	_check(_log_count("ANVIL","Confirm readback.") == 1 and _main.hud.error_message == "", "Main's first-audible callback prints exactly one canonical readback after400ms")
+	await _new_assignment()
+	TestSession.instruct(Game.radio,"status")
+	await _frames(6)
+	var stale_id := str(_voice._active.keys()[0])
+	Game.radio.set_frequency(float(Game.radio.presets.R1.frequency)+1.0,"R1")
+	await _frames()
+	_device.event.emit({"type":"playback_started","id":stale_id})
+	await _wait(.45)
+	_check(_log_count("ANVIL") == 0 and _device.played.is_empty(), "a late playback event cannot print or play after Main retunes the only receiver")
+	_auto_synthesis = true
+	await _new_assignment()
+	_synthesis_failure = "Fixture speech backend failed."
+	TestSession.instruct(Game.radio,"status")
+	await _frames(8)
+	_check(_log_count("ANVIL","Ready for your target grid") == 1 and _log_count("VOICE",_synthesis_failure) == 1 and _main.hud.error_message == "", "a failed speech backend falls back to one canonical paper reply plus its service error")
+	_synthesis_failure = ""
+	await _new_assignment()
+	Sound.set_muted(true,false)
+	var jobs_before := _synthesis_jobs.size()
+	TestSession.instruct(Game.radio,"status")
+	await _frames()
+	_check(_synthesis_jobs.size() == jobs_before and _log_count("ANVIL","Ready for your target grid") == 1, "global app mute prints the reply without making a useless provider request")
+	Sound.set_muted(false,false)
+	await _new_assignment()
+	_voice.forget_keys()
+	jobs_before = _synthesis_jobs.size()
+	TestSession.instruct(Game.radio,"status")
+	await _frames()
+	_check(_synthesis_jobs.size() == jobs_before and _log_count("ANVIL","Ready for your target grid") == 1, "missing credentials retain readable radio history without synthesizing speech")
+	_voice.save_settings({},"fixture-ui-openai-key")
+	Sound.set_muted(true,false)
+	Game.set_process(false)
+
+
+func _test_live_receiver_volume() -> void:
+	Sound.set_muted(false,false)
+	Game.set_process(true)
+	for slot: String in ["A","B"]:
+		await _new_assignment()
+		var jobs_before := _synthesis_jobs.size()
+		TestSession.instruct(Game.radio,"status",null,null,slot)
+		await _frames(8)
+		if _device.played.is_empty():
+			_check(false,"receiver "+slot+" begins a real fixture playback")
+			continue
+		var id := str(_device.played.keys()[0])
+		await _wait(.45)
+		Game.radio.set_volume(.9,slot)
+		await _frames()
+		var high := float(_device.played[id].gain)
+		Game.radio.set_volume(.25,slot)
+		await _frames()
+		_check(high > float(_device.played[id].gain) * 2.5, "receiver "+slot+" adjusts an already playing voice at the actual device gain")
+		Game.radio.set_volume(0.0,slot)
+		await _frames()
+		_check(_device.played.has(id) and _voice._active.has(id) and float(_device.played[id].gain) == 0.0, "turning "+slot+" to zero silences rather than destroys its active playback")
+		Game.radio.set_volume(.6,slot)
+		await _wait(.45)
+		_check(_device.played.has(id) and float(_device.played[id].gain) > 0 and int(_device.play_counts[id]) == 1 and _synthesis_jobs.size() == jobs_before + 1 and _pilot_rows(id).size() == 1, "raising "+slot+" resumes the same voice without synthesis, replay or duplicate ink")
+	await _new_assignment()
+	Game.radio.set_volume(0.0,"A")
+	await _frames()
+	TestSession.instruct(Game.radio,"status")
+	await _frames(8)
+	if not _device.played.is_empty():
+		var id := str(_device.played.keys()[0])
+		_check(float(_device.played[id].gain) == 0 and id not in _audible_events, "the old net is physically retained but has never been audible")
+		Game.radio.set_frequency(float(Game.radio.air_nets[1].frequency),"R1")
+		Game.radio.set_volume(.8,"A")
+		await _frames(1)
+		_check(id not in _audible_events and not _device.played.has(id), "same-frame retune and volume raise cannot announce or resume the old aircraft")
+		await _wait(.45)
+		_check(_pilot_rows(id).is_empty(), "same-frame retune and unmute cannot schedule orphan wall-log ink")
+	else: _check(false,"the muted old-net source exists before the retune race")
+	await _new_assignment()
+	TestSession.program_air(Game.radio,"B",0,"R2")
+	Game.radio.select_tx("A")
+	Game.radio.set_volume(0.0,"A")
+	Game.radio.set_volume(0.0,"B")
+	await _frames()
+	var jobs_before := _synthesis_jobs.size()
+	TestSession.instruct(Game.radio,"status")
+	await _frames(8)
+	if not _device.played.is_empty():
+		var id := str(_device.played.keys()[0])
+		await _wait(.45)
+		_check(float(_device.played[id].gain) == 0 and _pilot_rows(id).is_empty(), "a physically tuned zero-volume alias pair starts no audible cue or pilot ink")
+		Game.radio.set_volume(.8,"A")
+		await _frames()
+		var gain := float(_device.played[id].gain)
+		Game.radio.set_volume(.3,"B")
+		Game.radio.set_volume(0.0,"A")
+		await _frames()
+		_check(float(_device.played[id].gain) > 0 and float(_device.played[id].gain) < gain * .5, "a shared net follows the remaining receiver's volume when its first receiver is silenced")
+		await _wait(.45)
+		_check(_pilot_rows(id).size() == 1 and int(_device.play_counts[id]) == 1 and _synthesis_jobs.size() == jobs_before + 1, "two physical aliases retain one source and one delayed wall-log line")
+		Game.radio.set_frequency(float(Game.radio.presets.R1.frequency)+1.0,"R1")
+		await _frames()
+		_check(_device.played.has(id), "retuning one alias preserves playback through the other receiver")
+		Game.radio.set_frequency(float(Game.radio.presets.R2.frequency)+1.0,"R2")
+		await _frames()
+		_check(not _device.played.has(id) and not _voice._active.has(id), "retuning the final physical listener cancels the source instead of leaving stale playback")
+	else: _check(false,"zero-volume aliases retain their physical speech source")
+	Sound.set_muted(true,false)
+	Game.set_process(false)
 
 
 func _test_drill_fits() -> void:

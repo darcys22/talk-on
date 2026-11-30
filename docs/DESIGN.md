@@ -259,6 +259,10 @@ log retains operator/pilot conversation, radio notices and actual strike progres
 The wall log records the operator's final recognized words and pilot replies,
 including refusals and voice-service errors. Radio text never appears as a HUD
 subtitle or red popup. Brief screen notices remain for non-radio equipment errors.
+Pilot replies print about 400 ms after their voice first becomes audible, never
+while synthesis is merely preparing. Unavailable speech or global mute uses one
+canonical paper fallback. Cancellation or an obsolete receiver/call suppresses
+pending ink. Operator speech prints after final recognition as before.
 
 The procedure is:
 
@@ -319,6 +323,15 @@ not invented pilot acknowledgements. Fully buffered pilot audio is bounded and
 prepared from the same canonical text printed on the wall. Numbers are expanded
 explicitly for speech. OpenAI speech transcripts are checked against that prepared
 text before playback. Failed synthesis leaves the printed message available.
+One request owns one correlated response, message and audio part; duplicate
+session updates cannot launch or mix another pilot line. Harmless readback
+spacing and unambiguous contractions are equivalent, while different figures,
+callsigns, added words or missing negation remain failures.
+
+Pilot audio uses a 330–3000 Hz speech band, gentle amplifier colour and short
+boundary fades, with no added clip hiss or increased gain. Receiver squelch owns
+the background noise gate; volume changes both speech and hiss, including zero
+without losing the active transmission. Native and browser use the same PCM.
 
 Local evaluation reports include model configuration,
 transcripts, interpreted fields, stage latency, failures and available usage data.

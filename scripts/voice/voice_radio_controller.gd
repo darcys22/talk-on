@@ -13,6 +13,8 @@ signal speech_started(message_id: String, slot: String)
 signal speech_finished(message_id: String, slot: String)
 signal speech_delivered(message_id: String)
 signal speech_failed(message_id: String, slot: String)
+signal speech_audible(message_id: String, slots: Array)
+signal speech_cancelled(message_id: String)
 
 const CONFIG_PATH := "user://voice_settings.cfg"
 const BINDINGS_VERSION := 1
@@ -176,6 +178,10 @@ func end_ptt() -> void:
 
 func cancel() -> void:
 	_generation += 1
+	var cancelled := {}
+	for queue: Array in _queues.values():
+		for entry: Dictionary in queue: cancelled[str(entry.message.id)] = true
+	for id: String in _active: cancelled[id] = true
 	_cancel_capture("")
 	for id: String in _recognitions.keys():
 		if _recognitions.has(id): (_recognitions[id] as VoiceRecognition).cancel()
@@ -194,6 +200,7 @@ func cancel() -> void:
 	_test_recording = false
 	_test_after_permission = false
 	_utterance_times.clear()
+	for id: String in cancelled: speech_cancelled.emit(id)
 
 
 func set_mix(muted: bool, volume_a: float = 0.75, volume_b: float = 0.75) -> void:
@@ -210,6 +217,7 @@ func cancel_speech(slot: String) -> void:
 		for entry: Dictionary in _queues[owner]:
 			entry.slots.erase(slot)
 			if not entry.slots.is_empty(): waiting.append(entry)
+			else: speech_cancelled.emit(str(entry.message.id))
 	_queues = {"A": [], "B": []}
 	for entry in waiting: _queues[str(entry.slots[0])].append(entry)
 	for id: String in _active.keys():
@@ -222,16 +230,17 @@ func cancel_speech(slot: String) -> void:
 	_start_queues()
 
 
-func speak(message: Dictionary, slots: Array = []) -> void:
+func speak(message: Dictionary, slots: Array = []) -> bool:
 	if slots.is_empty(): slots = message.get("receivers", [])
-	if slots.is_empty() or ready_problem() != "": return
+	if slots.is_empty() or ready_problem() != "": return false
 	var id := str(message.get("id", ""))
-	if id.is_empty() or _seen.has(id): return
+	if id.is_empty(): return false
+	if _seen.has(id): return true
 	var listeners: Array[String] = []
 	for value in slots:
 		var slot := str(value)
 		if slot in ["A", "B"] and slot not in listeners and _message_current(message, slot): listeners.append(slot)
-	if listeners.is_empty(): return
+	if listeners.is_empty(): return false
 	_seen[id] = true
 	if _seen.size() > 256: _seen.erase(_seen.keys()[0])
 	var owner := listeners[0]
@@ -239,10 +248,11 @@ func speak(message: Dictionary, slots: Array = []) -> void:
 	if queue.size() >= 6:
 		var dropped: Dictionary = queue.pop_front()
 		for slot: String in dropped.slots: speech_failed.emit(str(dropped.message.id), slot)
-	var entry := {"message": message.duplicate(true), "slots": listeners, "queued": Time.get_ticks_msec(), "generation": _generation, "started": false}
+	var entry := {"message": message.duplicate(true), "slots": listeners, "queued": Time.get_ticks_msec(), "generation": _generation, "started": false, "audible_notified": false}
 	if int(message.get("priority", 0)) > 0: queue.push_front(entry)
 	else: queue.append(entry)
 	_start_queues()
+	return true
 
 
 func test_microphone() -> void:
@@ -373,12 +383,16 @@ func device_event(data: Dictionary) -> void:
 				_active[id].started = true
 				_update_speech_metric(id, {"first_audio_ms": Time.get_ticks_msec() - int(_active[id].queued)})
 				for slot: String in _active[id].slots: speech_started.emit(id, slot)
+				_notify_audible(id)
 		"playback_finished", "playback_error":
 			var id := str(data.get("id", ""))
 			var current := _active.has(id) or id == "local-microphone-test"
 			if _active.has(id):
 				_prune_listeners(id)
 				if _active.has(id):
+					if str(data.type) == "playback_error":
+						for slot: String in _active[id].slots: speech_failed.emit(id, slot)
+					elif not bool(_active[id].audible_notified): speech_cancelled.emit(id)
 					_update_speech_metric(id, {"completed": str(data.type) == "playback_finished", "audible": bool(_active[id].get("audible", false)), "total_ms": Time.get_ticks_msec() - int(_active[id].queued)})
 					if str(data.type) == "playback_finished" and bool(_active[id].get("audible", false)): speech_delivered.emit(id)
 					var entry: Dictionary = _active[id]
@@ -450,6 +464,7 @@ func _start_next(slot: String) -> void:
 	entry.slots = listeners
 	if int(entry.generation) != _generation or listeners.is_empty():
 		queue.pop_front()
+		speech_cancelled.emit(str(entry.message.id))
 		_start_next(slot)
 		return
 	for value in listeners:
@@ -498,6 +513,22 @@ func _update_playback_gains() -> void:
 		var gain := _gain_for(id)
 		if gain <= 0.001: _active[id].audible = false
 		device.set_gain(id, gain)
+		_notify_audible(id)
+
+
+func _notify_audible(id: String) -> void:
+	if not _active.has(id): return
+	var entry: Dictionary = _active[id]
+	if not bool(entry.started) or bool(entry.audible_notified) or _gain_for(id) <= 0.001: return
+	var listeners: Array[String] = []
+	var audible := false
+	for slot: String in entry.slots:
+		if not _message_current(entry.message, slot): continue
+		listeners.append(slot)
+		if float(_volumes.get(slot, 0.0)) > 0.01 and not (recording and str(_context.get("receiver", "")) == slot): audible = true
+	if not audible: return
+	entry.audible_notified = true
+	speech_audible.emit(id, listeners)
 
 
 func _occupied(slot: String) -> bool:
@@ -528,6 +559,7 @@ func _drop_active(id: String, failed: bool = false) -> void:
 	_active.erase(id)
 	_update_speech_metric(id, {"completed": false, "cancelled": not failed})
 	device.stop(id)
+	if not failed: speech_cancelled.emit(id)
 	if _synthesis.has(id): (_synthesis[id] as VoiceSynthesis).cancel()
 	for slot: String in entry.slots:
 		if failed: speech_failed.emit(id, slot)
@@ -595,7 +627,7 @@ func _process(_delta: float) -> void:
 		_recorded.clear()
 		if float(VoiceAudio.pcm_metrics(pcm).rms) < 0.001: _set_error("No microphone signal was captured. Check the selected input and OS permission.")
 		else:
-			device.play("local-microphone-test", VoiceAudio.radio_pcm(pcm), 0.25)
+			device.play("local-microphone-test", pcm, 0.25)
 			_set_status("Local microphone playback. This recording was not uploaded or saved.")
 	if recording and Time.get_ticks_msec() - _record_started >= 30000: _cancel_capture("Transmission stopped at 30 seconds. Use shorter radio turns.", true)
 

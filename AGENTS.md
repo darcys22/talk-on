@@ -69,6 +69,11 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   while powered; unassigned lenses stay dark, with no press or signal flash.
   Keep radio text on the wall log: the operator's final transcript, pilot replies,
   procedure refusals and voice-service failures. No radio subtitles or error popups.
+  Pilot speech must start audibly before its printed reply: ink follows by about
+  0.4 seconds. Provider preparation alone cannot print it. Voice unavailable/global mute
+  uses a canonical paper fallback; cancelled, retuned or stale speech adds no ink.
+  Receiver volume is speaker gain, never a disconnection; squelch gates idle hiss.
+  Incoming speech uses bounded narrowband radio filtering on both platforms.
   Settings retain their own provider diagnostics. Centre-screen notices are only
   for non-radio equipment errors, never routine tutorial or copied-note prose.
 - Five channel memories are distinct from two receivers. Programming selection

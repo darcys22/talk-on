@@ -96,6 +96,7 @@ func _run() -> void:
 	await _settle()
 	var restored_samples := await _read_mix(0.20)
 	_check(_metrics(restored_samples).rms > 0.00001, "unmute restores audible output without restarting the mission")
+	await _test_receiver_noise()
 	await _test_full_flight(camera)
 	await _test_finite_endpoints()
 	_check(FileAccess.file_exists(Sound.CONFIG_PATH) == existed and (not existed or FileAccess.get_file_as_bytes(Sound.CONFIG_PATH) == config_before), "all audio checks preserve the player's saved preference")
@@ -105,6 +106,127 @@ func _stop_voices() -> void:
 	for child in Sound.get_children():
 		if child is AudioStreamPlayer or child is AudioStreamPlayer3D:
 			child.call("stop")
+
+
+func _radio_noise() -> Dictionary:
+	await _settle()
+	# Drain queued mixer blocks from the previous gain before measuring silence
+	# or a new steady noise level, as the finite-tail checks below also do.
+	await get_tree().create_timer(.20).timeout
+	_capture.clear_buffer()
+	return _metrics(await _read_mix(.22))
+
+
+func _radio_cue() -> Dictionary:
+	(Sound.players.squelch as AudioStreamPlayer).stop()
+	await get_tree().create_timer(.25).timeout
+	_capture.clear_buffer()
+	Sound.radio_voice_started(["B"])
+	# Capture from before the trigger through the entire finite clip. Clearing
+	# after play() can throw away the whole cue when the main thread is delayed.
+	var duration := (Sound.streams.squelch as AudioStream).get_length()
+	return _metrics(await _read_mix(duration + .15))
+
+
+func _test_receiver_noise() -> void:
+	TestSession.start(0)
+	Game.set_process(false)
+	Game.paused = false
+	var radio: Radio = Game.radio
+	TestSession.program_air(radio,"A",0,"R1")
+	TestSession.program_air(radio,"B",1,"R2")
+	for slot: String in ["A","B"]:
+		radio.set_volume(0.0,slot)
+		if not bool(radio.receivers[slot].squelch): radio.toggle_squelch(slot)
+	Sound.start_session()
+	_stop_voices()
+	(Sound.players.static as AudioStreamPlayer).play()
+	Sound.set_process(true)
+	radio.set_volume(.85,"A")
+	var closed := await _radio_noise()
+	_check(closed.peak < .000001, "closed squelch has no idle carrier hiss on a tuned receiver")
+	radio.toggle_squelch("A")
+	var high_a := await _radio_noise()
+	radio.set_volume(.25,"A")
+	var low_a := await _radio_noise()
+	_check(high_a.rms > .00001 and high_a.rms > low_a.rms * 2.3, "receiver A's open squelch emits real mixer hiss controlled by its volume knob")
+	_check(high_a.peak < .18 and high_a.rms100 < .055, "open-squelch hiss remains within the quiet mixer budget")
+	radio.set_volume(0.0,"A")
+	var zero := await _radio_noise()
+	_check(zero.peak < .000001, "zero receiver volume silences the actual open-squelch noise")
+	radio.toggle_squelch("B")
+	radio.set_volume(.8,"B")
+	var high_b := await _radio_noise()
+	radio.set_volume(.2,"B")
+	var low_b := await _radio_noise()
+	_check(high_b.rms > .00001 and high_b.rms > low_b.rms * 2.3, "receiver B independently controls open-squelch noise when A is silent")
+	radio.set_volume(.8,"B")
+	radio.set_receiver_rx("B",true)
+	var carrier := await _radio_noise()
+	_check(high_b.rms > carrier.rms * 1.5, "a real receive-carrier state quietens the open noise bed")
+	radio.set_receiver_rx("B",false)
+	radio.select_tx("B")
+	var context := radio.begin_transmission("audio-noise-ptt")
+	var transmit := await _radio_noise()
+	_check(not context.is_empty() and transmit.peak < .000001, "keying one receiver suppresses its own hiss")
+	radio.finish_transmission(context)
+	radio.cancel_transmission(context)
+	radio.toggle_generator()
+	(Sound.players.printer as AudioStreamPlayer).stop()
+	var unpowered := await _radio_noise()
+	_check(unpowered.peak < .000001, "main power off silences receiver noise at the mixer")
+	radio.toggle_generator()
+	(Sound.players.printer as AudioStreamPlayer).stop()
+	radio.tick(Radio.WARM_TIME+.01)
+	var restored := await _radio_noise()
+	_check(restored.rms > .00001, "powering and warming the receiver restores its retained open-squelch setting")
+	radio.toggle_squelch("B")
+	closed = await _radio_noise()
+	_check(closed.peak < .000001, "closing squelch again quietens the idle radio")
+	(Sound.players.static as AudioStreamPlayer).stop()
+	var cue_high := await _radio_cue()
+	radio.set_volume(.2,"B")
+	var cue_low := await _radio_cue()
+	# Total cue energy tolerates varying trailing silence in the capture window,
+	# while preserving the actual volume ratio of the same complete sound.
+	_check(cue_high.rms > .00001 and cue_low.rms > .00001 and sqrt(cue_high.energy) > sqrt(cue_low.energy) * 2.3, "the finite audible-start cue follows the actual listening receiver's volume")
+	radio.set_volume(.8,"B")
+	Sound.radio_voice_started(["B"])
+	radio.set_volume(0.0,"B")
+	await _settle()
+	_check((Sound.players.squelch as AudioStreamPlayer).volume_db < -90.0, "the running cue adopts zero receiver gain immediately")
+	await get_tree().create_timer(.20).timeout
+	_capture.clear_buffer()
+	var cue_zero := _metrics(await _read_mix(.12))
+	_check(cue_zero.peak < .000001, "turning the receiver to zero also silences an already playing squelch cue")
+	radio.set_volume(.8,"A")
+	radio.set_volume(.2,"B")
+	Sound.set_radio_speaking("A",true)
+	Sound.set_radio_speaking("B",true)
+	Sound.radio_voice_started(["A","B"])
+	var cue: AudioStreamPlayer = Sound.players.squelch
+	var shared_gain := cue.volume_db
+	Sound.set_radio_speaking("A",false)
+	_check(cue.playing and cue.volume_db < shared_gain - 8.0, "removing the loud receiver immediately lowers a shared cue to its surviving quiet listener")
+	Sound.set_radio_speaking("B",false)
+	await _settle()
+	await get_tree().create_timer(.20).timeout
+	_capture.clear_buffer()
+	var cue_cancelled := _metrics(await _read_mix(.12))
+	_check(not cue.playing and cue_cancelled.peak < .000001, "removing the last active listener stops the real cue without a stale tail")
+	radio.set_volume(.8,"B")
+	Sound.radio_voice_started(["B"])
+	radio.toggle_generator()
+	(Sound.players.printer as AudioStreamPlayer).stop()
+	await _settle()
+	_check((Sound.players.squelch as AudioStreamPlayer).volume_db < -90.0, "power off immediately removes the cue's listening gain")
+	await get_tree().create_timer(.20).timeout
+	_capture.clear_buffer()
+	var cue_power := _metrics(await _read_mix(.12))
+	_check(cue_power.peak < .000001, "power off cuts an in-progress radio cue without a loud tail")
+	print("AUDIO RADIO closed=%.8f A=%.6f/%.6f B=%.6f/%.6f carrier=%.6f cue=%.6f/%.6f" % [closed.peak,high_a.rms,low_a.rms,high_b.rms,low_b.rms,carrier.rms,cue_high.rms,cue_low.rms])
+	Sound.set_process(false)
+	_stop_voices()
 
 
 func _test_full_flight(camera: Camera3D) -> void:
@@ -279,7 +401,7 @@ func _metrics(samples: PackedVector2Array) -> Dictionary:
 		if index > 0:
 			var difference := frame - samples[index - 1]
 			step = maxf(step, maxf(absf(difference.x), absf(difference.y)))
-	return {"rms": sqrt(energy / maxf(samples.size() * 2.0, 1.0)), "peak": peak, "rms100": sqrt(maximum_window / maxf(mini(window, samples.size()) * 2.0, 1.0)), "step": step, "left_energy": left_energy, "right_energy": right_energy}
+	return {"rms": sqrt(energy / maxf(samples.size() * 2.0, 1.0)), "energy": energy, "peak": peak, "rms100": sqrt(maximum_window / maxf(mini(window, samples.size()) * 2.0, 1.0)), "step": step, "left_energy": left_energy, "right_energy": right_energy}
 
 
 func _write_evidence() -> void:

@@ -54,23 +54,53 @@ static func resample(samples: PackedVector2Array, input_rate: float) -> PackedBy
 
 
 static func radio_pcm(pcm: PackedByteArray) -> PackedByteArray:
-	# Gentle radio bandwidth and a fixed peak cap, before either backend's mixer.
+	# A receiver's narrow speech band and gently driven amplifier. Noise belongs
+	# to Sound's squelch-controlled bed, never to a voice clip's silent sections.
+	# Both playback backends receive these same finite samples.
 	var output := PackedByteArray()
 	output.resize(pcm.size() - pcm.size() % 2)
-	var low := 0.0
-	var high_base := 0.0
+	var frames := output.size() / 2
+	if frames == 0: return output
+	var high := _radio_biquad(330.0, true)
+	var low := _radio_biquad(3000.0, false)
+	var high_z1 := 0.0
+	var high_z2 := 0.0
+	var low_z1 := 0.0
+	var low_z2 := 0.0
 	var filtered := PackedFloat32Array()
+	filtered.resize(frames)
 	var peak := 0.001
-	for i in output.size() / 2:
+	for i in frames:
 		var value := float(pcm.decode_s16(i * 2)) / 32768.0
-		low += 0.59 * (value - low)
-		high_base += 0.045 * (low - high_base)
-		var band := low - high_base
-		filtered.append(band)
-		peak = maxf(peak, absf(band))
+		var band := high[0] * value + high_z1
+		high_z1 = high[1] * value - high[3] * band + high_z2
+		high_z2 = high[2] * value - high[4] * band
+		# Soft saturation adds restrained transmitter colour. It never boosts
+		# low-level audio; the following low-pass removes its upper harmonics.
+		var driven := tanh(1.5 * band) / 1.5
+		var sample := low[0] * driven + low_z1
+		low_z1 = low[1] * driven - low[3] * sample + low_z2
+		low_z2 = low[2] * driven - low[4] * sample
+		filtered[i] = sample
+		peak = maxf(peak, absf(sample))
 	var attenuation := minf(1.0, 0.65 / peak)
-	for i in filtered.size(): output.encode_s16(i * 2, int(filtered[i] * attenuation * 32767.0))
+	var fade_frames := mini(144, maxi(1, frames / 2)) # At most 6ms at either end.
+	for i in frames:
+		var fade := minf(1.0, minf(float(i), float(frames - 1 - i)) / fade_frames)
+		output.encode_s16(i * 2, int(filtered[i] * attenuation * fade * 32767.0))
 	return output
+
+
+static func _radio_biquad(cutoff: float, high_pass: bool) -> PackedFloat64Array:
+	# Butterworth HP/LP, normalised a0; transposed direct form II above.
+	# https://www.w3.org/TR/audio-eq-cookbook/
+	var angle := TAU * cutoff / SAMPLE_RATE
+	var cosine := cos(angle)
+	var alpha := sin(angle) / sqrt(2.0)
+	var a0 := 1.0 + alpha
+	var b0 := (1.0 + cosine if high_pass else 1.0 - cosine) * .5
+	var b1 := -(1.0 + cosine) if high_pass else 1.0 - cosine
+	return PackedFloat64Array([b0/a0, b1/a0, b0/a0, -2.0*cosine/a0, (1.0-alpha)/a0])
 
 
 static func spoken_text(text: String) -> String:

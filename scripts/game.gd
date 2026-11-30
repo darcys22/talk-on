@@ -28,6 +28,10 @@ const END_DELAY := 5.0
 const TOWER_LOST := "Tower knocked out"
 const CARD_MOUNTS := ["printer", "map", "radio", "handboard"]
 const MAX_REFERENCE_CARDS := 16
+const PILOT_INK_DELAY_MS := 400
+const PILOT_INK_LIFETIME_MS := 30000
+const MAX_PENDING_PILOT_INK := 32
+const MAX_SEEN_PILOT_INK := 256
 const DEFAULT_CARD_OFFSETS := {
 	"printer": Vector2(0.5, 0.5), "map": Vector2(0.82, 0.75),
 	"radio": Vector2(0.5, 0.5), "handboard": Vector2(0.5, 0.82),
@@ -86,6 +90,8 @@ var _print_serial := 0
 var _card_order := 0
 var _next_note_id := 0
 var _next_radio_log_id := 0
+var _pending_pilot_ink: Dictionary = {}
+var _seen_pilot_ink: Dictionary = {}
 
 var _end_timer := -1.0
 var _end_reason := ""
@@ -103,10 +109,12 @@ func _ready() -> void:
 	landmarks = valley.get("landmarks", [])
 	radio = Radio.new(self)
 	radio.traffic.connect(_on_radio_traffic)
+	radio.changed.connect(_prune_pilot_ink)
 	_reset_reference_cards()
 
 
 func _process(delta: float) -> void:
+	_flush_pilot_ink()
 	if running and not paused:
 		tick(delta)
 
@@ -159,20 +167,85 @@ static func world_of(en: Vector2, y: float = 0.0) -> Vector3:
 # --- Mission flow ----------------------------------------------------------
 
 func say(who: String, text: String) -> void:
+	_append_log_line(who, text)
+
+
+func _append_log_line(who: String, text: String, traffic: Dictionary = {}) -> void:
 	_next_radio_log_id += 1
-	radio_log.append({"id": _next_radio_log_id, "who": who, "text": text})
+	var row := {"id": _next_radio_log_id, "who": who, "text": text}
+	if not traffic.is_empty(): row.traffic = traffic.duplicate(true)
+	radio_log.append(row)
 	if radio_log.size() > 60:
 		radio_log.pop_front()
 	log_line.emit(who, text)
 
 
 func _on_radio_traffic(message: Dictionary) -> void:
-	# Printed ink and speech share one identified transmission. Generic system
-	# notices keep using say() and cannot accidentally become a pilot's voice.
-	if str(message.get("kind", "")) == "pilot" and (message.get("receivers", []) as Array).is_empty(): return
-	say(str(message.get("speaker", "RADIO")), str(message.get("text", "")))
-	if not radio_log.is_empty(): radio_log.back().merge({"traffic": message.duplicate(true)})
+	# The operator's final words print immediately. Pilot ink waits for actual
+	# audible playback; provider generation alone is never evidence of hearing.
+	if str(message.get("kind", "")) == "pilot":
+		if (message.get("receivers", []) as Array).is_empty() or not radio.is_message_current(message): return
+		var id := str(message.get("id", ""))
+		if id == "" or _seen_pilot_ink.has(id): return
+		_prune_pilot_ink()
+		if _pending_pilot_ink.size() >= MAX_PENDING_PILOT_INK:
+			_pending_pilot_ink.erase(_pending_pilot_ink.keys()[0])
+		_seen_pilot_ink[id] = true
+		if _seen_pilot_ink.size() > MAX_SEEN_PILOT_INK:
+			_seen_pilot_ink.erase(_seen_pilot_ink.keys()[0])
+		_pending_pilot_ink[id] = {"message": message.duplicate(true), "print_at": -1,
+			"expires_at": Time.get_ticks_msec() + PILOT_INK_LIFETIME_MS}
+	else:
+		_print_radio_message(message)
 	radio_traffic.emit(message)
+
+
+func _print_radio_message(message: Dictionary) -> void:
+	_append_log_line(str(message.get("speaker", "RADIO")), str(message.get("text", "")), message)
+
+
+func _prune_pilot_ink() -> void:
+	var now := Time.get_ticks_msec()
+	for id: String in _pending_pilot_ink.keys():
+		var pending: Dictionary = _pending_pilot_ink[id]
+		if now >= int(pending.expires_at) or not radio.is_message_current(pending.message):
+			_pending_pilot_ink.erase(id)
+
+
+func _pilot_ink_audible(message: Dictionary) -> bool:
+	return not radio.monitoring_slots(message.get("channel", {})).is_empty()
+
+
+## Main calls this only for the first audible playback, never synthesis success.
+func radio_speech_started(message_id: String) -> void:
+	_prune_pilot_ink()
+	if not _pending_pilot_ink.has(message_id): return
+	var pending: Dictionary = _pending_pilot_ink[message_id]
+	if int(pending.print_at) < 0 and _pilot_ink_audible(pending.message):
+		pending.print_at = Time.get_ticks_msec() + PILOT_INK_DELAY_MS
+
+
+## Speech unavailable: retain the canonical reply on paper, without faking audio.
+func radio_speech_failed(message_id: String) -> void:
+	_prune_pilot_ink()
+	if not _pending_pilot_ink.has(message_id): return
+	var message: Dictionary = _pending_pilot_ink[message_id].message
+	_pending_pilot_ink.erase(message_id)
+	if _pilot_ink_audible(message): _print_radio_message(message)
+
+
+func radio_speech_cancelled(message_id: String) -> void:
+	_pending_pilot_ink.erase(message_id)
+
+
+func _flush_pilot_ink() -> void:
+	_prune_pilot_ink()
+	var now := Time.get_ticks_msec()
+	for id: String in _pending_pilot_ink.keys():
+		var pending: Dictionary = _pending_pilot_ink[id]
+		if int(pending.print_at) < 0 or now < int(pending.print_at): continue
+		_pending_pilot_ink.erase(id)
+		if _pilot_ink_audible(pending.message): _print_radio_message(pending.message)
 
 
 func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bool:
@@ -190,6 +263,7 @@ func start_assignment(post_id: String, mission_id: String, seed: int = -1) -> bo
 func leave_assignment() -> void:
 	running = false
 	paused = true
+	_pending_pilot_ink.clear()
 	session_stopped.emit()
 
 
@@ -205,6 +279,8 @@ func _install_post(profile: Dictionary, definition: Dictionary) -> void:
 
 
 func _begin_mission() -> void:
+	_pending_pilot_ink.clear()
+	_seen_pilot_ink.clear()
 	time_left = float(mission.get("time_limit", 480.0))
 	elapsed_time = 0.0
 	tutorial_stage = 0

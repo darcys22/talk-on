@@ -22,6 +22,8 @@ const IMPACT_DB := -20.0
 const WHISTLE_DB := -32.0
 const FLIGHT_TAIL := 4.0
 const MAX_FLIGHT_VOICES := 4
+const STATIC_DB := -29.0
+const SQUELCH_DB := -22.0
 
 ## Source clips and named room/UI channels. Spatial voices belong to their pools.
 var streams: Dictionary = {}
@@ -36,6 +38,7 @@ var _last_paper_ms := -1000
 var _last_printer_ms := -1000
 var _impact_voice := 0
 var _speech_receivers: Dictionary = {}
+var _radio_cue_slots: Array[String] = []
 var _impact_players: Array[AudioStreamPlayer3D] = []
 var _random := RandomNumberGenerator.new()
 var _flights: Dictionary = {}
@@ -56,7 +59,7 @@ func _ready() -> void:
 	_make_player("paper", EFFECTS_BUS, -20.0)
 	_make_player("teleprinter", EFFECTS_BUS, -21.0)
 	_make_player("printer", EFFECTS_BUS, -27.0)
-	_make_player("squelch", EFFECTS_BUS, -22.0)
+	_make_player("squelch", EFFECTS_BUS, SQUELCH_DB)
 	_add_flight_voice()
 	for i in 4:
 		var voice := _make_spatial("impact", IMPACT_DB, 4000.0)
@@ -130,6 +133,7 @@ func _expire_one_shots() -> void:
 
 func _stop_transients() -> void:
 	_speech_receivers.clear()
+	_radio_cue_slots.clear()
 	for call_id: String in _flights.keys(): _on_aircraft_run_cancelled(call_id)
 	for player: Node in _one_shot_deadlines:
 		player.call("stop")
@@ -215,9 +219,14 @@ func _process(delta: float) -> void:
 	var static_gain := 0.0
 	for slot: String in ["A", "B"]:
 		var receiver: Dictionary = Game.radio.receivers[slot]
-		if Game.radio.is_ready(slot) and Game.radio.transmitting_slot() != slot and (bool(receiver.rx) or not bool(receiver.squelch)):
-			static_gain = maxf(static_gain, (1.0 - Game.radio.signal_strength(slot) * 0.65) * float(receiver.volume))
-	(players.static as AudioStreamPlayer).volume_db = -32.0 + linear_to_db(maxf(static_gain * duck, 0.0001))
+		if not Game.radio.is_ready(slot) or Game.radio.transmitting_slot() == slot: continue
+		# A tuned frequency is not a continuously transmitting carrier. Open
+		# squelch admits idle hiss; an actual carrier quietens the noise bed.
+		var noise := 1.0 if not bool(receiver.squelch) else 0.0
+		if bool(receiver.rx): noise = 1.0 - Game.radio.signal_strength(slot) * 0.80
+		static_gain = maxf(static_gain, noise * float(receiver.volume))
+	(players.static as AudioStreamPlayer).volume_db = STATIC_DB + linear_to_db(maxf(static_gain * duck, 0.00001))
+	(players.squelch as AudioStreamPlayer).volume_db = SQUELCH_DB + linear_to_db(maxf(_radio_cue_volume(), 0.00001))
 	if Game.paused:
 		# Cancel finite effects instead of pausing a looping WebAudio sample,
 		# which can restart its source when resumed in Godot4.7.2.
@@ -340,8 +349,6 @@ func _on_impacts(points: Array, _radius: float) -> void:
 func _on_log_line(who: String, _message: String) -> void:
 	if not session_started:
 		return
-	if who == "YOU" or who in ["ANVIL", "MAGPIE", "HORNET", "DROVER"]:
-		_play_one_shot(players.squelch)
 	if who not in ["NOTEPAD", "STRIKE CARD"] and Time.get_ticks_msec() - _last_printer_ms > 240:
 		_last_printer_ms = Time.get_ticks_msec()
 		_play_one_shot(players.printer)
@@ -360,7 +367,36 @@ func _on_orders_changed() -> void:
 
 func set_radio_speaking(slot: String, speaking: bool) -> void:
 	if speaking: _speech_receivers[slot] = true
-	else: _speech_receivers.erase(slot)
+	else:
+		_speech_receivers.erase(slot)
+		_radio_cue_slots.erase(slot)
+		var volume := _radio_cue_volume()
+		if volume <= .01:
+			(players.squelch as AudioStreamPlayer).stop()
+			_one_shot_deadlines.erase(players.squelch)
+		else:
+			(players.squelch as AudioStreamPlayer).volume_db = SQUELCH_DB + linear_to_db(volume)
+
+
+## One cue per audible transmission, after synthesis and at receiver volume.
+func radio_voice_started(slots: Array) -> void:
+	_radio_cue_slots.clear()
+	for value in slots:
+		var slot := str(value)
+		if slot in ["A", "B"] and slot not in _radio_cue_slots: _radio_cue_slots.append(slot)
+	var volume := _radio_cue_volume()
+	if not session_started or _muted or volume <= .01: return
+	(players.squelch as AudioStreamPlayer).volume_db = SQUELCH_DB + linear_to_db(volume)
+	_play_one_shot(players.squelch)
+
+
+func _radio_cue_volume() -> float:
+	if Game.paused: return 0.0
+	var volume := 0.0
+	for slot in _radio_cue_slots:
+		if Game.radio.is_ready(slot) and Game.radio.transmitting_slot() != slot:
+			volume = maxf(volume, float(Game.radio.receivers[slot].volume))
+	return volume * 0.8
 
 
 func _ensure_bus(bus_name: String) -> void:

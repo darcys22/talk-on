@@ -16,6 +16,11 @@ class QuotaHttp extends VoiceFixtures.TranscriptionReplyHttp:
 class HeldSynthesis extends VoiceSynthesis:
 	func start(_text: String, _flight: String, _model: String, _key: String, _http: VoiceHttp) -> void: pass
 
+class SpeechSocket extends VoiceSocket:
+	var sent: Array[Dictionary] = []
+	func send_json(value: Dictionary) -> void: sent.append(value.duplicate(true))
+
+var _speech_sequence := 0
 var _failures: PackedStringArray = []
 var _received: Array[Dictionary] = []
 var _delivered: PackedStringArray = []
@@ -52,6 +57,7 @@ func _run() -> void:
 	await _test_interpreter_quota()
 	await _test_error_stages()
 	await _test_openai_speech()
+	_test_synthesis_guardrails()
 	var service := VoiceRadioController.new()
 	service.persist_settings = false
 	var device := VoiceFixtures.Device.new()
@@ -489,12 +495,24 @@ func _test_openai_speech() -> void:
 				_check(str(event.session.type) == "realtime" and event.session.output_modalities == ["audio"], "prepared OpenAI speech requests a GA realtime audio session")
 				_check(not event.session.has("model"), "a pilot speech session update cannot try to change its creation-time model")
 				server.send({"type": "session.updated"})
+				server.send({"type": "session.updated"})
 			"response.create":
 				requests.append(event)
 				_check(str(event.response.conversation) == "none" and str(event.response.instructions).contains("Anvil, running in."), "pilot speech reads only the prepared line outside a conversation")
-				server.send({"type": "response.output_audio.delta", "delta": Marshalls.raw_to_base64(pcm)})
-				server.send({"type": "response.output_audio_transcript.done", "transcript": "Anvil, running in."})
-				server.send({"type": "response.done", "response": {"status": "completed"}})
+				server.send(_speech_packet("response.created", {"response":{"id":"foreign-response","metadata":{"talk_on_speech":"not-this-job"}}}))
+				server.send(_speech_packet("response.created", {"response":{"id":"speech-response","metadata":event.response.metadata}}))
+				server.send(_speech_packet("response.output_item.added", {"item":{"id":"speech-item","type":"message","role":"assistant"}}))
+				server.send(_speech_packet("response.content_part.added", {"part":{"type":"audio"}}))
+				var audio := _speech_packet("response.output_audio.delta", {"delta":Marshalls.raw_to_base64(pcm)})
+				server.send(audio)
+				server.send(audio) # A repeated event cannot append the same samples twice.
+				server.send(_speech_packet("response.output_audio.delta", {"response_id":"foreign-response","delta":Marshalls.raw_to_base64(pcm)}))
+				server.send(_speech_packet("response.output_audio.delta", {"item_id":"foreign-item","delta":Marshalls.raw_to_base64(pcm)}))
+				server.send(_speech_packet("response.output_audio.delta", {"content_index":1,"delta":Marshalls.raw_to_base64(pcm)}))
+				server.send(_speech_packet("response.output_audio.done"))
+				server.send(_speech_packet("response.output_audio_transcript.done", {"transcript":"Anvil, running in."}))
+				server.send(_speech_packet("response.done", {"response":{"id":"foreign-response","status":"completed"}}))
+				server.send(_speech_packet("response.done", {"response":_speech_snapshot("Anvil, running in.")}))
 	)
 	for i in 4: await get_tree().process_frame
 	_check(results.is_empty(), "pilot synthesis can await a browser token without a false timeout")
@@ -507,6 +525,97 @@ func _test_openai_speech() -> void:
 	synthesis.queue_free()
 	server.queue_free()
 	await get_tree().process_frame
+
+
+func _speech_packet(type: String, fields: Dictionary = {}) -> Dictionary:
+	_speech_sequence += 1
+	var event := {"type":type,"event_id":"speech-event-%d" % _speech_sequence,"response_id":"speech-response","item_id":"speech-item","output_index":0,"content_index":0}
+	event.merge(fields,true)
+	return event
+
+
+func _speech_snapshot(transcript: String) -> Dictionary:
+	return {"id":"speech-response","status":"completed","output":[{"id":"speech-item","type":"message","role":"assistant","content":[{"type":"output_audio","transcript":transcript}]}]}
+
+
+func _prepared_speech(text: String) -> VoiceSynthesis:
+	var job := VoiceSynthesis.new()
+	add_child(job)
+	job._model = "fixture-model"
+	job._voice = "cedar"
+	job._spoken = VoiceAudio.spoken_text(text)
+	job._socket = SpeechSocket.new()
+	job.add_child(job._socket)
+	job._packet({"type":"session.created"})
+	job._packet({"type":"session.updated"})
+	job._packet(_speech_packet("response.created", {"response":{"id":"speech-response","metadata":{"talk_on_speech":job._request_tag}}}))
+	job._packet(_speech_packet("response.output_item.added", {"item":{"id":"speech-item","type":"message","role":"assistant"}}))
+	job._packet(_speech_packet("response.content_part.added", {"part":{"type":"audio"}}))
+	return job
+
+
+func _finish_speech(job: VoiceSynthesis, transcript: String, final_event: bool = true, snapshot: bool = true) -> void:
+	job._packet(_speech_packet("response.output_audio.delta", {"delta":Marshalls.raw_to_base64(VoiceFixtures.tone())}))
+	job._packet(_speech_packet("response.output_audio.done"))
+	if final_event: job._packet(_speech_packet("response.output_audio_transcript.done", {"transcript":transcript}))
+	job._packet(_speech_packet("response.done", {"response":_speech_snapshot(transcript) if snapshot else {"id":"speech-response","status":"completed"}}))
+
+
+func _test_synthesis_guardrails() -> void:
+	var job := _prepared_speech("Anvil, confirm readback. We're inbound on VHF.")
+	var results: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: results.append(result))
+	job._packet({"type":"session.created"})
+	job._packet({"type":"session.updated"})
+	job._packet({"type":"session.updated"})
+	var sent: Array[Dictionary] = (job._socket as SpeechSocket).sent
+	_check(sent.size() == 2 and str(sent[0].type) == "session.update" and str(sent[1].type) == "response.create", "duplicate session events cannot issue another pilot speech generation")
+	_finish_speech(job,"Anvil, confirm read back. We are inbound on V. H. F.")
+	_check(results.size() == 1 and bool(results[0].get("ok",false)), "harmless readback spacing, unambiguous contractions and radio acronym punctuation preserve the prepared words")
+	job.free()
+	var expected := "Anvil, grid 083-267, heading 180."
+	for actual: String in ["Anvil, grid 083-268, heading 180.", "Anvil, grid 083-267, heading 181.", "Anvil, grid 083267, heading 180.", "Magpie, grid 083-267, heading 180.", "An vil, grid 083-267, heading 180.", "Anvil, grid 083-267, heading 180. Goodbye."]:
+		job = _prepared_speech(expected)
+		var rejected: Array[Dictionary] = []
+		job.completed.connect(func(result: Dictionary) -> void: rejected.append(result))
+		_finish_speech(job,actual)
+		_check(rejected.size() == 1 and not bool(rejected[0].get("ok",true)) and not rejected[0].has("pcm") and str(rejected[0].get("error","")).contains("did not match"), "changed figures, missing grid breaks, different callsigns and added words cannot pass pilot speech validation")
+		job.free()
+	_check(VoiceSynthesis.normalize_words("Do not release.") != VoiceSynthesis.normalize_words("Do release.") and VoiceSynthesis.normalize_words("He's inbound.") != VoiceSynthesis.normalize_words("He is inbound."), "negations stay present and ambiguous contractions are not expanded")
+	job = _prepared_speech(expected)
+	var missing: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: missing.append(result))
+	job._packet(_speech_packet("response.output_audio_transcript.delta", {"delta":VoiceAudio.spoken_text(expected)}))
+	_finish_speech(job,"",false,false)
+	_check(missing.size() == 1 and str(missing[0].get("error","")).contains("no final transcript") and not missing[0].has("pcm"), "a missing final protocol transcript is distinguished from changed words, even when partial text matched")
+	job.free()
+	job = _prepared_speech(expected)
+	var snapshot: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: snapshot.append(result))
+	_finish_speech(job,expected,false,true)
+	_check(snapshot.size() == 1 and bool(snapshot[0].get("ok",false)), "the same response's final audio-item snapshot can provide its complete transcript")
+	job.free()
+	job = _prepared_speech(expected)
+	var conflict: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: conflict.append(result))
+	job._packet(_speech_packet("response.output_audio_transcript.done", {"transcript":expected}))
+	_finish_speech(job,"Anvil, grid 083-268, heading 180.",false,true)
+	_check(conflict.size() == 1 and str(conflict[0].get("error","")).contains("conflicting final transcripts") and not conflict[0].has("pcm"), "conflicting final protocol snapshots cannot replace the buffered transcript")
+	job.free()
+	job = _prepared_speech(expected)
+	var extra: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: extra.append(result))
+	job._packet(_speech_packet("response.output_item.added", {"output_index":1,"item":{"id":"another-item","type":"message","role":"assistant"}}))
+	_check(extra.size() == 1 and not bool(extra[0].get("ok",true)), "another message inside the owned response cannot be silently dropped")
+	job.free()
+	job = _prepared_speech(expected)
+	var cancelled: Array[Dictionary] = []
+	job.completed.connect(func(result: Dictionary) -> void: cancelled.append(result))
+	job.cancel()
+	_finish_speech(job,expected)
+	job._packet({"type":"session.updated"})
+	_check(cancelled.size() == 1 and bool(cancelled[0].get("cancelled",false)) and job._pcm.is_empty() and (job._socket as SpeechSocket).sent.size() == 3, "cancelled speech discards late stream packets and cannot launch another response")
+	job.free()
 
 
 func _test_vault() -> void:

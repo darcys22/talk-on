@@ -308,11 +308,19 @@ func memory_description(memory: String) -> Dictionary:
 	return description
 
 
-func monitoring_slots(net: Dictionary) -> Array[String]:
+## Receiver connection is independent of its loudspeaker volume.
+func receiving_slots(net: Dictionary) -> Array[String]:
 	var result: Array[String] = []
 	for slot: String in RECEIVER_IDS:
-		if is_ready(slot) and float(receivers[slot].volume) > 0.01 and _net_signal(net, slot) >= MIN_SIGNAL and transmitting_slot() != slot:
+		if is_ready(slot) and _net_signal(net, slot) >= MIN_SIGNAL and transmitting_slot() != slot:
 			result.append(slot)
+	return result
+
+
+func monitoring_slots(net: Dictionary) -> Array[String]:
+	var result: Array[String] = []
+	for slot: String in receiving_slots(net):
+		if float(receivers[slot].volume) > 0.01: result.append(slot)
 	return result
 
 
@@ -636,7 +644,7 @@ func _traffic(context: Dictionary, speaker: String, text: String, kind: String, 
 		"channel": net, "speaker": speaker, "text": text, "kind": kind, "priority": priority,
 		"phase": int(call.get("phase", -1)), "revision": int(call.get("voice_revision", 0)),
 		"sequence": int(context.get("sequence", 0)), "terminal": terminal, "expires_at": _clock + 15.0,
-		"receivers": monitoring_slots(net), "created_at": _clock})
+		"receivers": receiving_slots(net), "created_at": _clock})
 	return id
 
 
@@ -657,7 +665,7 @@ func _emit_pilot(call: Dictionary, text: String, priority: int = 0, terminal: bo
 func is_message_current(message: Dictionary) -> bool:
 	if int(message.get("session", -1)) != _generation or not game.running or _clock > float(message.get("expires_at", 0.0)): return false
 	var net: Dictionary = message.get("channel", {})
-	if monitoring_slots(net).is_empty(): return false
+	if receiving_slots(net).is_empty(): return false
 	if bool(message.get("terminal", false)): return true
 	var call := conversation_for_flight(str(message.get("flight", "")))
 	if str(message.get("call_id", "")) == "":
