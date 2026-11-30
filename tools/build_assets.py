@@ -1099,9 +1099,6 @@ def build_radio_manual():
     tube(root,"Flexible leather spine",[(0,-.146,-.009),(-.003,-.10,-.010),(0,.10,-.010),(0,.146,-.009)],.009,LEATHER)
     for y in (-.11,-.055,0,.055,.11):
         tube(root,"Raised sewn spine band",[(-.012,y,-.005),(0,y,.002),(.012,y,-.005)],.0016,CREAM)
-    # A cloth marker emerges from the binding and hangs below the lower edge.
-    ribbon=mesh(root,"Woven red cloth chapter marker",[(.025,-.08,.013),(.038,-.08,.013),(.041,-.174,.018),(.033,-.167,.018),(.027,-.176,.018)],[(0,1,2,3,4)],RED,0)
-    ribbon["dynamic_part"]=True
     # The supporting wrist, fingers and thumb are profiled edited meshes.
     def hand_profile(name,sections,palette,skin=False):
         vertices=[]
@@ -2855,20 +2852,21 @@ def save_table_source(table):
     table.location=position
 
 
-def refresh_equipment_art(builders):
+def refresh_equipment_art(builders, root_names=None):
     """Rebuild named gallery props; keep all other exported files intact."""
+    root_names=root_names or {}
     source=SOURCE/"talk_on_workshop.blend"
     bpy.ops.wm.open_mainfile(filepath=str(source))
     positions={}
     for name in builders:
-        previous=bpy.data.objects.get(name)
+        previous=bpy.data.objects.get(root_names.get(name,name))
         if previous is None: raise RuntimeError("Source gallery has no " + name)
         positions[name]=previous.location.copy()
         for obj in reversed(list(descendants(previous))): bpy.data.objects.remove(obj,do_unlink=True)
         bpy.data.objects.remove(previous,do_unlink=True)
     make_materials()
     for name,builder in builders.items():
-        export_model(name,builder)
+        export_model(name,builder,root_names.get(name))
         ROOTS[-1].location=positions[name]
     for image in bpy.data.images:
         if image.filepath and image.source=="FILE": image.pack()
@@ -2919,6 +2917,8 @@ def main():
 if __name__ == "__main__":
     if "--refresh-radio" in sys.argv:
         refresh_equipment_art({"radio":build_radio})
+    elif "--refresh-manual" in sys.argv:
+        refresh_equipment_art({"radio_manual":build_radio_manual},{"radio_manual":"RadioManual"})
     elif "--refresh-table" in sys.argv:
         refresh_equipment_art({"map_table":build_table})
     elif "--refresh-radio-and-rangefinder" in sys.argv:

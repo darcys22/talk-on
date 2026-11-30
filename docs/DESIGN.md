@@ -185,8 +185,9 @@ exactly its ink, including a continuation row, with a stable source identity.
 This is a note, not a parser that writes the heading, grid or frequency controls.
 New traffic cannot alter an already copied observation.
 
-The printer is its own small table beside the orders typewriter. Its physical
-FIELD/RADIOS selector chooses between two kinds of reference:
+The printer is its own small table beside the orders typewriter, facing the
+central aisle in line with the plotter. Its physical FIELD/RADIOS selector
+chooses between two kinds of reference:
 
 - **FIELD:** recorded bearing, range, grid and any noted AIR frequency, with large
   distinct figures rather than a dense paragraph.
@@ -280,6 +281,10 @@ and countdowns remain on the wall printer, never the cabinet's main readouts.
 The atlas and pause menu expose VOICE SETTINGS. The two routes are **Cartesia +
 OpenAI** (Cartesia recognition/synthesis, OpenAI interpretation) and **OpenAI only**.
 They share one instruction schema and the same deterministic aircraft rules.
+Settings show the active route and unsaved changes separately. APPLY & SAVE
+applies the chosen route; previews and provider tests cannot silently use a
+different saved route while edits are pending. Errors identify the provider and
+step, including OpenAI command interpretation after successful Cartesia recognition.
 The AI extracts an action, recipient, grid/heading and need for clarification.
 It is not given enemy/friendly positions or hidden target answers, cannot pull
 numbers from the handboard/cards and cannot directly mutate game state.

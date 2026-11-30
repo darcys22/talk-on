@@ -10,6 +10,8 @@ var _switch: OptionButton
 var _openai: LineEdit
 var _cartesia: LineEdit
 var _saved: Label
+var _active_route: Label
+var _route_detail: Label
 var _status: Label
 var _meter: ProgressBar
 var _summary: RichTextLabel
@@ -19,19 +21,22 @@ const BINDINGS := ["E", "X", "T", "G", "H", "J", "K", "L", "Y", "Z", "F", "Space
 
 func _build() -> void:
 	design_size = Vector2(1120, 780)
+	_active_route = make_text("", Rect2(52, 86, 1013, 23), 14, AMBER)
+	_active_route.name = "ActiveVoiceRoute"
 	_provider = _choice("VOICE ROUTE", Rect2(52, 150, 454, 40), ["CARTESIA + OPENAI", "OPENAI ONLY"])
 	_provider.name = "VoiceProviderChoice"
-	_openai = _secret("OPENAI KEY", Rect2(52, 236, 454, 42))
+	_route_detail = make_text("", Rect2(52, 196, 454, 21), 12, PAPER)
+	_openai = _secret("OPENAI KEY", Rect2(52, 250, 454, 42))
 	_openai.name = "OpenAIKeyInput"
-	_cartesia = _secret("CARTESIA KEY / ALSO USED FOR COMPARISON", Rect2(52, 324, 454, 42))
+	_cartesia = _secret("CARTESIA KEY / ALSO USED FOR COMPARISON", Rect2(52, 338, 454, 42))
 	_cartesia.name = "CartesiaKeyInput"
-	_saved = make_text("", Rect2(52, 378, 454, 44), 13, AMBER)
+	_saved = make_text("", Rect2(52, 392, 454, 30), 13, AMBER)
 	_saved.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var save := make_button("SAVE ON THIS DEVICE", Rect2(52, 438, 276, 44), _save, Color("526447"))
+	var save := make_button("APPLY & SAVE", Rect2(52, 438, 276, 44), _save, Color("526447"))
 	save.name = "SaveVoiceSettingsButton"
 	var forget := make_button("FORGET KEYS", Rect2(340, 438, 166, 44), _forget, Color("633e32"))
 	forget.name = "ForgetVoiceKeysButton"
-	var preview_voice := make_button("PREVIEW PILOT VOICE", Rect2(52, 504, 454, 40), func() -> void: service.preview_voice(), STEEL, true)
+	var preview_voice := make_button("PREVIEW PILOT VOICE", Rect2(52, 504, 454, 40), _preview_voice, STEEL, true)
 	preview_voice.name = "PreviewPilotVoiceButton"
 	_microphone = _choice("MICROPHONE", Rect2(566, 150, 499, 40), ["System default"])
 	_microphone.name = "MicrophoneChoice"
@@ -68,6 +73,9 @@ func _build() -> void:
 	back.name = "VoiceSettingsBackButton"
 	var disclosure := make_text("Pilot voices are AI generated. Held PTT audio is sent to the selected services.\nComparison sends the last clip to both routes; it never repeats a game action.", Rect2(330, 707, 735, 43), 12, PAPER)
 	disclosure.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for choice in [_provider, _microphone, _ptt, _switch]: choice.item_selected.connect(_draft_changed)
+	_openai.text_changed.connect(_draft_changed)
+	_cartesia.text_changed.connect(_draft_changed)
 
 
 func bind(controller: Node) -> void:
@@ -112,6 +120,7 @@ func _load() -> void:
 	_saved.text = "OPENAI: %s    CARTESIA: %s" % ["SAVED" if bool(config.get("openai_configured", false)) else "NOT SET", "SAVED" if bool(config.get("cartesia_configured", false)) else "NOT SET"]
 	_refresh_microphones(str(config.get("microphone", "")))
 	_summary.text = str(service.evaluation_summary())
+	_update_route()
 
 
 func _refresh_microphones(selected: String = "") -> void:
@@ -130,7 +139,7 @@ func _save() -> void:
 	if _ptt.selected == _switch.selected:
 		_on_status("Choose different keys for push-to-talk and A/B switching.")
 		return
-	service.save_settings({"provider": "cartesia_openai" if _provider.selected == 0 else "openai", "microphone": str(_microphone.get_selected_metadata()), "ptt_key": BINDINGS[_ptt.selected], "ab_key": BINDINGS[_switch.selected]}, _openai.text.strip_edges(), _cartesia.text.strip_edges())
+	service.save_settings(_draft_config(), _openai.text.strip_edges(), _cartesia.text.strip_edges())
 	_openai.clear()
 	_cartesia.clear()
 
@@ -147,18 +156,62 @@ func _enable_microphone() -> void:
 
 
 func _test_microphone() -> void:
+	if not _require_applied(): return
 	service.test_microphone()
 
 
 func _test_connection() -> void:
-	if _openai.text != "" or _cartesia.text != "":
-		_on_status("Save the keys before testing the connection.")
-		return
+	if not _require_applied(): return
 	service.test_connection()
 
 
+func _preview_voice() -> void:
+	if not _require_applied(): return
+	service.preview_voice()
+
+
 func _compare() -> void:
+	if not _require_applied(): return
 	service.compare_last()
+
+
+func _draft_config() -> Dictionary:
+	return {"provider": "cartesia_openai" if _provider.selected == 0 else "openai", "microphone": str(_microphone.get_selected_metadata()), "ptt_key": BINDINGS[_ptt.selected], "ab_key": BINDINGS[_switch.selected]}
+
+
+func _has_unsaved_changes() -> bool:
+	if service == null: return false
+	if not _openai.text.strip_edges().is_empty() or not _cartesia.text.strip_edges().is_empty(): return true
+	var saved: Dictionary = service.settings()
+	var draft := _draft_config()
+	for field: String in draft:
+		if str(draft[field]) != str(saved.get(field, "")): return true
+	return false
+
+
+func _draft_changed(_value: Variant) -> void:
+	_update_route()
+
+
+func _update_route() -> void:
+	if service == null: return
+	var active := str(service.settings().get("provider", "openai"))
+	var selected := "cartesia_openai" if _provider.selected == 0 else "openai"
+	_active_route.text = "ACTIVE: " + _route_name(active)
+	if _has_unsaved_changes():
+		_active_route.text += "   |   UNSAVED: %s — APPLY & SAVE" % _route_name(selected) if selected != active else "   |   UNSAVED CHANGES — APPLY & SAVE"
+	_route_detail.text = "Cartesia speech in/out; OpenAI interprets commands." if selected == "cartesia_openai" else "OpenAI handles speech and command interpretation."
+
+
+static func _route_name(provider: String) -> String:
+	return "CARTESIA + OPENAI" if provider == "cartesia_openai" else "OPENAI ONLY"
+
+
+func _require_applied() -> bool:
+	if not _has_unsaved_changes(): return true
+	_on_status("Apply & Save changes before testing or comparing this route.")
+	_update_route()
+	return false
 
 
 func _export() -> void:

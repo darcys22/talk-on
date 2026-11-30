@@ -163,7 +163,7 @@ func _capture() -> void:
 		await _save("18_binoculars_direct_view")
 		_main._open_tool("lower_binoculars")
 		await _save("19_binoculars_stowed_room")
-		_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+		ReviewPose.at_station(_main,"printer")
 		Game.print_reference_card()
 		var field_serial := Game.active_card_serial
 		await _save("20_card_printing_table")

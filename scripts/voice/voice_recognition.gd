@@ -80,7 +80,7 @@ func _upload_openai() -> void:
 	_key = ""
 	var result: Dictionary = await _transport.send("https://api.openai.com/v1/audio/transcriptions", headers, body)
 	if _done: return
-	if not bool(result.ok): return _failed("Speech recognition: " + str(result.error))
+	if not bool(result.ok): return _failed(str(result.error))
 	var transcript: Variant = result.json.get("text")
 	if not transcript is String: return _failed("Speech recognition returned no final transcript. Please say again.")
 	_transcript = transcript
@@ -108,7 +108,7 @@ func _flush() -> void:
 func _packet(event: Dictionary) -> void:
 	if _done: return
 	var type := str(event.get("type", ""))
-	if type == "error": return _failed(VoiceHttp.provider_error(event.get("error", {}), "Speech recognition rejected the request."))
+	if type == "error": return _failed(VoiceHttp.provider_error(event, "Speech recognition rejected the request."))
 	if type == "transcript" and bool(event.get("is_final", false)):
 		_transcript += str(event.get("text", ""))
 	elif type in ["flush_done", "done"] and _released:

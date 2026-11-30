@@ -247,7 +247,7 @@ func deploy() -> bool:
 		var furniture: Array[Rect2] = [
 			Tower.TABLE_FOOTPRINT.grow(TRIPOD_CLEARANCE),
 			Rect2(1.75, 1.6, 3.15, 2.15).grow(TRIPOD_CLEARANCE),
-			Rect2(-5.2, 2.05, 1.1, 1.35).grow(TRIPOD_CLEARANCE),
+			Tower.CARD_PRINTER_FOOTPRINT.grow(TRIPOD_CLEARANCE),
 			Rect2(-5.5, 2.75, 11.0, 1.25),
 		]
 		for footprint in furniture:

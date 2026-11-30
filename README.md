@@ -46,6 +46,11 @@ Open **VOICE SETTINGS** on the atlas or pause menu. Choose **CARTESIA + OPENAI**
 OpenAI-only needs one key; the combined route needs both. Provider usage is billed
 by those services. No shared developer key is included.
 
+Choose **APPLY & SAVE** after changing the route or keys. **ACTIVE** shows the
+route currently used by the radio; an **UNSAVED** choice has not been applied.
+Errors name the provider and step. With Cartesia speech selected, command
+interpretation still uses OpenAI and its API quota.
+
 The game generates its local encryption key automatically. There is no password
 or unlock prompt. Browser credentials live encrypted in IndexedDB and survive
 commit-versioned game updates. **FORGET KEYS** or clearing the site's data removes

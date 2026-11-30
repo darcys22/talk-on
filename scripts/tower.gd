@@ -14,6 +14,8 @@ const MAX_WALK_STEP := 0.25
 const TABLE_POSITION := Vector3(-4.10, FLOOR_Y, -0.25)
 const TABLE_FOOTPRINT := Rect2(-5.42, -2.89, 2.17, 5.28)
 const MAP_PAPER_SIZE := Vector2(4.40, 1.85)
+const CARD_PRINTER_POSITION := Vector3(-4.65, FLOOR_Y, 3.00)
+const CARD_PRINTER_FOOTPRINT := Rect2(-5.02, 2.42, 1.10, 1.16)
 
 
 static func stair_base() -> Vector2:
@@ -184,7 +186,7 @@ func _build_stations() -> void:
 		air_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		air_label.hide()
 		_air_labels.append(air_label)
-	card_printer_model = _place("card_printer", Vector3(-4.65, FLOOR_Y, 3.00), PI)
+	card_printer_model = _place("card_printer", CARD_PRINTER_POSITION, PI * .5)
 	var print_button := card_printer_model.find_child("PrintButtonAnchor", true, false) as Node3D
 	card_output_anchor = card_printer_model.find_child("OutputTrayAnchor", true, false) as Node3D
 	_add_station("card_print", print_button.global_position, 0.16, "PRINT DATA CARD")

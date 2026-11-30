@@ -256,8 +256,8 @@ uv run tools/build_assets.py --refresh-radio
 `radio_manual.glb` has a `RadioManual` root. It is a real open book in local
 XY, printed faces toward +Z. Two rounded leather cover boards, canvas lining,
 individual paper signatures, curved gutters, impressed fore-edges, saddle
-stitching, raised sewn spine bands, folded brass corner guards and a woven
-chapter marker remain visible around the printed pages. A profiled supporting
+stitching, raised sewn spine bands and folded brass corner guards remain visible
+around the printed pages. A profiled supporting
 left hand, curved fingers/thumb and folded coat cuff carry the lower corner.
 The cover spans approximately X±0.2095/Y±0.148; the holding cuff extends to
 Y−0.272. The book uses the established authored material family.
@@ -270,6 +270,13 @@ Each live print rectangle is 0.178×0.232m. `ManualLeftPaper` and
 with readable page SubViewports; the actual book remains imported geometry.
 `ManualGripAnchor` is `(-0.177, -0.157, -0.012)`. Book pages never capture
 plotting or camera movement, and the other hand can retain the notes board.
+
+Regenerate the manual without exporting any other prop, retaining its
+`RadioManual` root and position in the packed editable gallery:
+
+```sh
+uv run tools/build_assets.py --refresh-manual
+```
 
 
 ## Small reference card
@@ -285,6 +292,13 @@ owns the physical printed card. `ReferenceCardMount` lies on the cabinet's
 front plane at `(-0.96, 0.50, 1.004)`. Its broad usable rectangle in mount-local
 XY is `Rect2(-0.27, -0.32, 2.46, 2.14)`, allowing free placement across the
 front. Raised controls require the positioned card to clear their geometry.
+The dedicated card printer stays at post-local `(-4.65, FLOOR_Y, 3.00)` and is
+rotated +90° around Y (`PI * .5`), matching the wall-side plotter. Its front faces
+post-local east into the central aisle; orders and radio-log typewriters retain
+their wall orientations. `Tower.CARD_PRINTER_FOOTPRINT` encloses the rotated table, housing
+and delivery tray for tripod exclusion. The print button, selector and tray
+anchors inherit the same root transform.
+
 The printer's `CardKindWheel` is a front-facing, two-position FIELD/RADIOS
 selector beside the red print button, with `CardKindWheelHit` and a separate
 `CardKindReadout` anchor. Its delivery tray's `OutputTrayAnchor` is

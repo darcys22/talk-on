@@ -13,8 +13,9 @@ func _ready() -> void:
 	_accumulated = Input.use_accumulated_input
 	Input.use_accumulated_input = false
 	Sound.set_muted(true, false)
-	get_window().size = Vector2i(1440, 900)
-	get_window().content_scale_size = Vector2i(1440, 900)
+	var display := Vector2i(960,600) if "--small" in OS.get_cmdline_user_args() else Vector2i(1440,900)
+	get_window().size = display
+	get_window().content_scale_size = display
 	await _run()
 	Sound.set_muted(_muted, false)
 	Input.use_accumulated_input = _accumulated
@@ -62,7 +63,7 @@ func _run() -> void:
 			break
 	if not _check(not print_station.is_empty(), "dedicated printer has its actual print control"):
 		return
-	_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+	ReviewPose.at_station(_main,"printer")
 	await _frames()
 	await _click(_main.player.camera.unproject_position(print_station.pos))
 	if not _check(Game.has_data_card() and Game.card_mount == "printer", "clicking the physical print control produces the reference card"):
@@ -161,7 +162,7 @@ func _run() -> void:
 func _coexisting_cards() -> void:
 	var field_serial := Game.active_card_serial
 	var field_snapshot := Game.printed_card.duplicate(true)
-	_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
+	ReviewPose.at_station(_main,"printer")
 	await _frames()
 	await _raise_board()
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.23)), field_serial)

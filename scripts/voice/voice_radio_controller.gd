@@ -279,19 +279,20 @@ func test_connection() -> void:
 	var problem := ready_problem()
 	if not problem.is_empty(): return _set_error(problem)
 	var generation := _generation
+	var provider := str(_config.provider)
 	_set_status("Checking provider keys and model access; no microphone audio is sent.")
-	var checks := [{"stage":"Radio interpretation", "model":str(_config.interpreter_model)}]
-	if str(_config.provider) == "openai":
-		checks.push_front({"stage":"Speech recognition", "model":str(_config.openai_stt)})
-		checks.append({"stage":"Pilot speech", "model":str(_config.openai_tts)})
+	var checks := [{"stage":"command interpretation", "model":str(_config.interpreter_model)}]
+	if provider == "openai":
+		checks.push_front({"stage":"speech recognition", "model":str(_config.openai_stt)})
+		checks.append({"stage":"pilot speech", "model":str(_config.openai_tts)})
 	for check: Dictionary in checks:
 		var result: Dictionary = await transport.send_json("https://api.openai.com/v1/models/" + str(check.model).uri_encode(), ["Authorization: Bearer " + str(_keys.openai)], {}, HTTPClient.METHOD_GET)
 		if generation != _generation: return
-		if not bool(result.ok): return _set_error(str(check.stage) + ": " + str(result.error))
-	if str(_config.provider) == "cartesia_openai":
+		if not bool(result.ok): return _set_error(_stage_error("openai", str(check.stage), str(result.error)))
+	if provider == "cartesia_openai":
 		var cartesia: Dictionary = await transport.send_json("https://api.cartesia.ai/access-token", ["Authorization: Bearer " + str(_keys.cartesia), "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], {"grants": {"stt": true, "tts": true}, "expires_in": 60})
 		if generation != _generation: return
-		if not bool(cartesia.ok): return _set_error(str(cartesia.error))
+		if not bool(cartesia.ok): return _set_error(_stage_error(provider, "authentication", str(cartesia.error)))
 	_set_status("Provider model access passed. Use voice preview and a microphone transmission to check audio.")
 
 
@@ -320,7 +321,7 @@ func compare_last() -> void:
 	_comparisons.erase(job_id)
 	job.queue_free()
 	if generation != _generation: return
-	if not bool(result.ok): return _set_error(str(result.get("error", "Comparison failed.")))
+	if not bool(result.ok): return _set_error(_stage_error(provider, "speech recognition", str(result.get("error", "Comparison failed."))))
 	await _interpret(str(result.transcript), context, generation, provider, true, int(result.get("elapsed_ms", 0)), float(result.get("audio_seconds", 0.0)))
 
 
@@ -450,11 +451,12 @@ func _recognized(result: Dictionary, id: String, context: Dictionary, generation
 		_recognitions.erase(id)
 	if generation != _generation or bool(result.get("cancelled", false)): return
 	if not bool(result.ok):
-		_add_metric({"kind": "transmission", "provider": provider, "ok": false, "error": str(result.get("error", "Speech recognition failed.")), "dry_run": false})
-		if recording and str(_context.get("utterance_id", "")) == id: _cancel_capture(str(result.get("error", "Speech recognition failed.")), true)
+		var message := _stage_error(provider, "speech recognition", str(result.get("error", "Speech recognition failed.")))
+		_add_metric({"kind": "transmission", "provider": provider, "ok": false, "error": message, "dry_run": false})
+		if recording and str(_context.get("utterance_id", "")) == id: _cancel_capture(message, true)
 		else:
 			capture_cancelled.emit(context)
-			_set_error(str(result.get("error", "Speech recognition failed.")))
+			_set_error(message)
 		return
 	var stt_ms := maxi(0, Time.get_ticks_msec() - int(timing.get("released", Time.get_ticks_msec())))
 	await _interpret(str(result.transcript), context, generation, provider, false, stt_ms, float(result.get("audio_seconds", 0.0)))
@@ -473,9 +475,9 @@ func _interpret(transcript: String, context: Dictionary, generation: int, provid
 		_set_status("Comparison complete. Export evaluation to compare the two transcripts and commands." if dry_run else "Transmission interpreted. Check the wall radio log for the response.")
 		if not dry_run: instruction_ready.emit(context, interpreted.instruction)
 	else:
-		row.error = str(interpreted.error)
+		row.error = _stage_error("openai", "command interpretation", str(interpreted.error))
 		if not dry_run: capture_cancelled.emit(context)
-		_set_error(str(interpreted.error))
+		_set_error(str(row.error))
 	_add_metric(row)
 
 
@@ -514,8 +516,9 @@ func _synthesized(result: Dictionary, _owner: String, id: String, generation: in
 	_prune_listeners(id)
 	if not _active.has(id): return
 	if not bool(result.ok):
-		_add_metric({"kind": "speech", "provider": str(_active[id].provider), "message_id": id, "ok": false, "error": str(result.get("error", "Pilot speech failed.")), "first_audio_ms": -1})
-		_set_error(str(result.get("error", "Pilot voice unavailable; read the wall log.")))
+		var message := _stage_error(str(_active[id].provider), "pilot speech", str(result.get("error", "Pilot voice unavailable; read the wall log.")))
+		_add_metric({"kind": "speech", "provider": str(_active[id].provider), "message_id": id, "ok": false, "error": message, "first_audio_ms": -1})
+		_set_error(message)
 		_drop_active(id, true)
 		return
 	_active[id].duration = float((result.pcm as PackedByteArray).size()) / 48000.0
@@ -616,6 +619,10 @@ func _update_speech_metric(id: String, fields: Dictionary) -> void:
 func _set_status(message: String) -> void:
 	status = message
 	status_changed.emit(message)
+
+
+static func _stage_error(provider: String, step: String, message: String) -> String:
+	return "%s %s: %s" % ["Cartesia" if provider == "cartesia_openai" else "OpenAI", step, message]
 
 
 func _set_error(message: String) -> void:

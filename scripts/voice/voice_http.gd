@@ -13,7 +13,20 @@ const ERROR_HINTS := {
 	"permission_denied": "Voice service denied access to this operation. Check the API key's permissions.",
 	"model_not_found": "The selected voice model is unavailable to this account.",
 	"insufficient_quota": "Voice service quota is exhausted. Check the provider account.",
+	"credit_balance_exhausted": "API credits are exhausted. Check the provider account's credit balance.",
+	"organization_spend_limit_exceeded": "The organization API spend limit has been reached. Check the provider account's limits.",
+	"project_spend_limit_exceeded": "The project API spend limit has been reached. Check the provider account's limits.",
+	"organization_usage_limit_exceeded": "The organization API usage limit has been reached. Check the provider account's limits.",
 	"rate_limit_exceeded": "Voice service rate limit reached. Wait before trying again.",
+	"slow_down": "Requests are arriving too quickly. Wait before trying again.",
+	"quota_exceeded": "Voice service quota is exhausted. Check the provider account.",
+	"concurrency_limited": "Too many concurrent voice requests. Wait for current transmissions to finish.",
+	"voice_model_mismatch": "The selected voice does not support this speech model.",
+	"voice_not_found": "The selected pilot voice is unavailable.",
+	"language_not_supported": "The selected speech language is unsupported.",
+	"file_too_large": "The recording exceeds the provider's upload limit.",
+	"unsupported_audio_format": "The provider rejected the recording's audio format.",
+	"plan_upgrade_required": "This voice feature is unavailable on the provider account's plan.",
 	"unknown_parameter": "Voice service rejected an unsupported request field.",
 	"invalid_value": "Voice service rejected a request field's value.",
 	"missing_required_parameter": "Voice service requires a missing request field.",
@@ -22,7 +35,7 @@ const ERROR_HINTS := {
 	"session_expired": "The voice session expired. Start a new transmission.",
 	"token_expired": "The voice connection token expired. Start a new transmission."
 }
-const ERROR_TYPES := ["invalid_request_error", "authentication_error", "permission_error", "rate_limit_error", "server_error"]
+const ERROR_TYPES := ["invalid_request_error", "authentication_error", "permission_error", "rate_limit_error", "server_error", "insufficient_quota"]
 const ERROR_FIELDS := ["model", "file", "language", "response_format", "stream", "audio", "input_audio_buffer",
 	"session", "session.type", "session.model", "session.audio", "session.audio.input", "session.audio.input.format",
 	"session.audio.input.transcription", "session.audio.input.transcription.model", "session.audio.input.turn_detection",
@@ -38,15 +51,21 @@ static func provider_error(details: Variant, fallback: String, status: int = 0) 
 	# Provider messages can echo request audio, transcripts, URLs or credentials.
 	# Only known protocol identifiers are suitable for the HUD and evaluation log.
 	var error: Dictionary = details if details is Dictionary else {}
-	var code := str(error.get("code", ""))
+	if error.get("error") is Dictionary: error = error.error
+	var code := str(error.get("code", error.get("error_code", "")))
 	var kind := str(error.get("type", ""))
 	var field := str(error.get("param", ""))
 	var tags := PackedStringArray()
-	if ERROR_HINTS.has(code): tags.append(code)
-	elif kind in ERROR_TYPES: tags.append(kind)
+	var classification := code if ERROR_HINTS.has(code) else kind
+	# Cartesia errors are top-level objects; OpenAI uses an error envelope.
+	# Quota can also be identified by type when there is no recognized code.
+	if status == 0 and (error.get("status_code") is int or error.get("status_code") is float):
+		var reported := int(error.status_code)
+		if reported >= 100 and reported <= 599: status = reported
+	if ERROR_HINTS.has(classification) or classification in ERROR_TYPES: tags.append(classification)
 	if field in ERROR_FIELDS: tags.append(field)
 	if status > 0: tags.append("HTTP %d" % status)
-	var message := str(ERROR_HINTS.get(code, fallback))
+	var message := str(ERROR_HINTS.get(classification, fallback))
 	return message if tags.is_empty() else message + " [" + "; ".join(tags) + "]"
 
 
@@ -92,7 +111,7 @@ func _received(result: int, code: int, headers: PackedStringArray, body: PackedB
 		var parser := JSON.new()
 		if parser.parse(body.get_string_from_utf8()) == OK: parsed = parser.data
 	if not ok:
-		error = provider_error(parsed.get("error", {}) if parsed is Dictionary else {}, error, code)
+		error = provider_error(parsed, error, code)
 	_finish(id, {"ok": ok, "status": code, "error": error, "json": parsed if ok and parsed is Dictionary else {}, "body": body if ok else PackedByteArray()})
 
 

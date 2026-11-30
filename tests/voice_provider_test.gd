@@ -7,6 +7,18 @@ class StoredDevice extends VoiceFixtures.Device:
 		saved_config = config.duplicate(true)
 		saved_keys = credentials.duplicate(true)
 
+class Cartesia429Http extends VoiceHttp:
+	signal token_reply(response: Dictionary)
+	var requests: Array[Dictionary] = []
+	func send_json(url: String, _headers: PackedStringArray, body: Dictionary, _method: int = HTTPClient.METHOD_POST) -> Dictionary:
+		requests.append({"url":url,"body":body.duplicate(true)})
+		if url.ends_with("/access-token"): return await token_reply
+		await get_tree().process_frame
+		return {"ok":false,"status":429,"json":{},"error":VoiceHttp.provider_error({"error":{"type":"insufficient_quota","code":"credit_balance_exhausted","message":"fixture-hidden-provider-data"}},"Rejected.",429)}
+
+class HeldSynthesis extends VoiceSynthesis:
+	func start(_text: String, _flight: String, _config: Dictionary, _key: String, _http: VoiceHttp) -> void: pass
+
 var _failures: PackedStringArray = []
 var _received: Array[Dictionary] = []
 var _delivered: PackedStringArray = []
@@ -40,6 +52,8 @@ func _run() -> void:
 	await _test_upload_validation()
 	await _test_recorded_comparison()
 	await _test_model_access()
+	await _test_cartesia_interpreter_quota()
+	await _test_immutable_error_stages()
 	await _test_openai_speech()
 	await _test_final_transcript()
 	var service := VoiceRadioController.new()
@@ -176,6 +190,15 @@ func _test_http_errors() -> void:
 		{"status":401,"details":{"code":"invalid_api_key","param":null},"tag":"invalid_api_key"},
 		{"status":404,"details":{"code":"model_not_found","param":"model"},"tag":"model_not_found; model"},
 		{"status":429,"details":{"code":"rate_limit_exceeded","type":"rate_limit_error"},"tag":"rate_limit_exceeded"},
+		{"status":429,"details":{"code":"credit_balance_exhausted","type":"insufficient_quota"},"tag":"credit_balance_exhausted"},
+		{"status":429,"details":{"code":"organization_spend_limit_exceeded"},"tag":"organization_spend_limit_exceeded"},
+		{"status":429,"details":{"code":"project_spend_limit_exceeded"},"tag":"project_spend_limit_exceeded"},
+		{"status":429,"details":{"code":"organization_usage_limit_exceeded"},"tag":"organization_usage_limit_exceeded"},
+		{"status":429,"details":{"code":"slow_down","type":"insufficient_quota"},"tag":"slow_down"},
+		{"status":429,"details":{"code":"fixture-secret-raw","type":"insufficient_quota"},"tag":"insufficient_quota"},
+		{"status":429,"details":{"error_code":"quota_exceeded"},"tag":"quota_exceeded","top_level":true},
+		{"status":429,"details":{"error_code":"concurrency_limited"},"tag":"concurrency_limited","top_level":true},
+		{"status":429,"details":{"error_code":"fixture-secret-raw","title":"fixture-secret-raw","request_id":"fixture-secret-raw","doc_url":"https://fixture-secret-raw"},"tag":"HTTP 429","top_level":true},
 		{"status":400,"details":{"code":"unknown_parameter","param":"session.audio.input.transcription.model"},"tag":"unknown_parameter; session.audio.input.transcription.model"},
 		{"status":400,"details":{"code":"fixture-secret-raw","type":"fixture-secret-raw","param":"https://fixture-secret-raw"},"tag":"HTTP 400"}
 	]
@@ -188,9 +211,14 @@ func _test_http_errors() -> void:
 		http._jobs[index] = job
 		var responses: Array[Dictionary] = []
 		job.completed.connect(func(response: Dictionary) -> void: responses.append(response))
-		http._received(HTTPRequest.RESULT_SUCCESS, int(fixture.status), ["Content-Type: application/json"], JSON.stringify({"error":fixture.details}).to_utf8_buffer(), index)
+		var payload: Dictionary = fixture.details if bool(fixture.get("top_level",false)) else {"error":fixture.details}
+		http._received(HTTPRequest.RESULT_SUCCESS, int(fixture.status), ["Content-Type: application/json"], JSON.stringify(payload).to_utf8_buffer(), index)
 		_check(responses.size() == 1 and not bool(responses[0].ok) and str(responses[0].error).contains(str(fixture.tag)), "HTTP rejection retains only the known actionable error identifiers")
 		_check(responses.size() == 1 and not JSON.stringify(responses[0]).contains("fixture-secret-raw") and (responses[0].json as Dictionary).is_empty() and (responses[0].body as PackedByteArray).is_empty(), "raw provider errors cannot escape through messages, JSON or body fields")
+	var specific := VoiceHttp.provider_error({"code":"slow_down","type":"insufficient_quota"},"Rejected.",429)
+	_check(specific.contains("slow_down") and not specific.contains("quota"), "a known specific error code takes precedence over a broader quota type")
+	var quota := VoiceHttp.provider_error({"type":"insufficient_quota"},"Rejected.",429)
+	_check(quota.contains("quota is exhausted") and not quota.contains("Wait"), "a quota type without a recognized code cannot be presented as a transient rate limit")
 	http.queue_free()
 	await get_tree().process_frame
 
@@ -393,12 +421,77 @@ func _test_model_access() -> void:
 	http.requests.clear()
 	http.unavailable_model = "gpt-transcribe"
 	await service.test_connection()
-	_check(http.requests.size() == 1 and errors.size() == 1 and errors[0].begins_with("Speech recognition:") and errors[0].contains("model_not_found"), "a missing recognition model fails its own stage before claiming connection success")
+	_check(http.requests.size() == 1 and errors.size() == 1 and errors[0].begins_with("OpenAI speech recognition:") and errors[0].contains("model_not_found"), "a missing recognition model fails its own stage before claiming connection success")
 	http.requests.clear()
 	http.unavailable_model = ""
 	service.save_settings({"provider":"cartesia_openai"})
 	await service.test_connection()
 	_check(http.requests.size() == 2 and str(http.requests[0].url).ends_with("/gpt-6.2-sol") and int(http.requests[0].method) == HTTPClient.METHOD_GET and str(http.requests[1].url).ends_with("/access-token") and int(http.requests[1].method) == HTTPClient.METHOD_POST, "Cartesia route checks its own authentication and only its OpenAI interpreter model")
+	service.queue_free()
+	await get_tree().process_frame
+
+
+func _test_cartesia_interpreter_quota() -> void:
+	var service := VoiceRadioController.new()
+	service.persist_settings = false
+	var device := VoiceFixtures.Device.new()
+	var http := Cartesia429Http.new()
+	service.device = device
+	service.transport = http
+	var errors: PackedStringArray = []
+	var applied: Array[Dictionary] = []
+	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
+	service.instruction_ready.connect(func(_context: Dictionary, instruction: Dictionary) -> void: applied.append(instruction))
+	add_child(service)
+	service.save_settings({"provider":"cartesia_openai"}, "fixture-cartesia-route-openai-key", "fixture-cartesia-route-key")
+	_check(service.begin_ptt({"utterance_id":"cartesia-quota","receiver":"A","flight":"dive_bomber"}), "Cartesia recognition begins through the production controller and provider")
+	device.pcm_chunk.emit(VoiceFixtures.tone())
+	service.end_ptt()
+	var job: VoiceRecognition = service._recognitions["cartesia-quota"]
+	job._packet({"type":"transcript","is_final":false,"text":"uncommitted partial"})
+	job._packet({"type":"transcript","is_final":true,"text":"Anvil, grid 083-267, heading 180."})
+	_check(http.requests.size() == 1 and applied.is_empty(), "Cartesia final chunks still wait for provider flush before reaching OpenAI commands")
+	job._packet({"type":"flush_done"})
+	for i in 5: await get_tree().process_frame
+	_check(http.requests.size() == 2 and str(http.requests[1].url) == "https://api.openai.com/v1/responses" and str(http.requests[1].body.input).contains("Anvil, grid 083-267, heading 180."), "the actual assembled Cartesia transcript reaches the OpenAI command interpreter")
+	_check(errors.size() == 1 and errors[0].begins_with("OpenAI command interpretation:") and errors[0].contains("credit_balance_exhausted") and errors[0].count("OpenAI command interpretation:") == 1, "a Cartesia-route interpreter quota error identifies OpenAI and the exact failing step once")
+	_check(applied.is_empty() and device.played.is_empty() and service._active.is_empty(), "an interpreter quota rejection applies no command or pilot speech")
+	_check(service.settings().provider == "cartesia_openai" and bool(service.settings().openai_configured) and bool(service.settings().cartesia_configured), "a rejected OpenAI command does not alter the saved Cartesia route or credentials")
+	_check(not service.evaluation_export().contains("fixture-cartesia-route") and not service.evaluation_export().contains("fixture-hidden-provider-data"), "provider attribution does not leak credentials or echoed provider text into evaluation")
+	http.token_reply.emit({"ok":true,"json":{"token":"fixture-retired-token"}})
+	service.queue_free()
+	await get_tree().process_frame
+
+
+func _test_immutable_error_stages() -> void:
+	var service := VoiceRadioController.new()
+	service.persist_settings = false
+	var device := VoiceFixtures.Device.new()
+	var http := Cartesia429Http.new()
+	service.device = device
+	service.transport = http
+	var errors: PackedStringArray = []
+	service.error_occurred.connect(func(message: String) -> void: errors.append(message))
+	add_child(service)
+	service.save_settings({"provider":"cartesia_openai"}, "fixture-key", "fixture-key")
+	service.begin_ptt({"utterance_id":"cartesia-stt-error","receiver":"A"})
+	device.pcm_chunk.emit(VoiceFixtures.tone())
+	service.end_ptt()
+	var recognition: VoiceRecognition = service._recognitions["cartesia-stt-error"]
+	service._config.provider = "openai" # Mutate selection without changing this issued job.
+	recognition._packet({"type":"error","status_code":429,"error_code":"concurrency_limited","title":"fixture-hidden-title","message":"fixture-hidden-provider-data"})
+	_check(errors.size() == 1 and errors[0].begins_with("Cartesia speech recognition:") and errors[0].contains("concurrency_limited") and errors[0].contains("HTTP 429"), "late Cartesia recognition errors retain the issued provider and parse its top-level WebSocket schema")
+	var held: Array[HeldSynthesis] = []
+	service.synthesis_factory = func() -> VoiceSynthesis:
+		var job := HeldSynthesis.new()
+		held.append(job)
+		return job
+	service._config.provider = "cartesia_openai"
+	service.speak({"id":"immutable-cartesia-speech","flight":"dive_bomber","text":"Anvil, ready."},["A"])
+	service._config.provider = "openai"
+	held[0].completed.emit({"ok":false,"error":VoiceHttp.provider_error({"error_code":"quota_exceeded"},"Rejected.",429)})
+	_check(errors.size() == 2 and errors[1].begins_with("Cartesia pilot speech:") and errors[1].contains("quota_exceeded") and errors[1].count("Cartesia pilot speech:") == 1, "synthesis errors use the active job's provider rather than the current selector")
+	_check(not JSON.stringify(errors).contains("fixture-hidden"), "WebSocket error titles and arbitrary text stay private")
 	service.queue_free()
 	await get_tree().process_frame
 

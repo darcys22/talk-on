@@ -29,7 +29,7 @@ func start(text: String, flight: String, config: Dictionary, key: String, transp
 		var body := cartesia_request(_spoken, flight, str(config.cartesia_tts))
 		var result: Dictionary = await transport.send_json("https://api.cartesia.ai/tts/bytes", ["Authorization: Bearer " + key, "Cartesia-Version: " + VoiceRecognition.CARTESIA_VERSION], body)
 		if _done: return
-		if not bool(result.ok): return _failed("Pilot speech: " + str(result.error))
+		if not bool(result.ok): return _failed(str(result.error))
 		_pcm = result.body
 		_finish_audio()
 	else:
@@ -84,7 +84,7 @@ func _packet(event: Dictionary) -> void:
 			# Buffered speech is checked before playback: the wall log remains truth.
 			if normalize_words(_spoken_transcript) != normalize_words(_spoken): return _failed("Pilot speech did not match the printed radio line; use the wall log.")
 			_finish_audio()
-		"error": _failed(VoiceHttp.provider_error(event.get("error", {}), "Pilot speech was rejected."))
+		"error": _failed(VoiceHttp.provider_error(event, "Pilot speech was rejected."))
 
 
 static func normalize_words(text: String) -> String:

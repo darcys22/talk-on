@@ -22,8 +22,9 @@ func _ready() -> void:
 	var muted := Sound.is_muted()
 	Input.use_accumulated_input = false
 	Sound.set_muted(true, false)
-	get_window().size = Vector2i(1440, 900)
-	get_window().content_scale_size = Vector2i(1440, 900)
+	var display := Vector2i(960,600) if "--small" in OS.get_cmdline_user_args() else Vector2i(1440,900)
+	get_window().size = display
+	get_window().content_scale_size = display
 	await _run()
 	Input.use_accumulated_input = accumulated
 	Sound.set_muted(muted, false)
@@ -88,7 +89,7 @@ func _run() -> void:
 	await _frames()
 	_check(not workshop.is_dragging() and _main._drag_mechanism == null and not _main.player.map_raised, "releasing over a toolbar ends the clamp drag without activating the toolbar")
 	workshop.set_tilt(38.0)
-	_aim_control("CardKind", Vector3(-4.65, Tower.FLOOR_Y, 1.35))
+	ReviewPose.at_station(_main,"printer")
 	await _frames()
 	var printer: Node3D = workshop.controls.CardKind.pivot
 	var printer_pose := printer.transform

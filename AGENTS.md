@@ -38,7 +38,8 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   Clicking instrument readings records snapshots on the handboard.
 - N opens the authored radio manual. Its two facing pages turn on the book; it
   remains usable beside Tab notes and during held PTT. It must occlude controls
-  behind it, preserve page position, and never move the observer.
+  behind it, preserve page position, and never move the observer. Keep the book
+  free of the red ribbon bookmark.
 - M raises a read-only held map. Plot on the lower 4.8 × 2.1 m drafting deck along
   the front-left wall: drag rays,
   circles or measured lines, adjust them and mark intersections. Side clamps tilt
@@ -53,6 +54,7 @@ finished implementation for this scope, with duplicated and obsolete paths remov
 - Reference cards are small, movable, optional snapshots. FIELD/RADIOS is a real
   printer selector. Several cards coexist and can be moved/discarded independently.
   They never fill or gate the spoken target order. Do not add a card-required step.
+  The card printer faces the central aisle, aligned with the wall-side plotter.
 - The radio is one authored dual-watch cabinet. Front: separate early-style
   earpiece and transmitter microphone, a held PUSH TO TALK key, A/B
   two-position transmit lever, separate receiver volume/squelch toggles, frequency windows and RX/TX

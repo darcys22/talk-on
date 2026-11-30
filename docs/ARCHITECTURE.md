@@ -157,6 +157,10 @@ Typed `error_occurred` signals feed Main's brief error notice. Routine voice
 `status_changed` updates remain in settings, and normal interaction success or
 tutorial prose does not enter the HUD. Incoming orders update on mission and
 objective events; the radio log follows its identified text events.
+The controller labels errors with their actual provider and step, using the
+captured recognition provider, active synthesis provider or OpenAI interpreter.
+Settings distinguish the active route from unsaved edits; network previews and
+tests require applying those edits first.
 
 The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
 Cartesia uses manual streaming recognition/finalize plus Sonic speech. OpenAI

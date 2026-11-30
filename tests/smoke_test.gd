@@ -383,7 +383,7 @@ func _test_rangefinder_placement(ranging: RangingTool, player: Player) -> void:
 	for blocked: Dictionary in [
 		{"at": Vector2(Tower.TABLE_FOOTPRINT.end.x - .10,Tower.TABLE_FOOTPRINT.get_center().y), "heading": 270.0, "name": "drafting table"},
 		{"at": Vector2(3.2, 2.4), "heading": 180.0, "name": "power cabinet"},
-		{"at": Vector2(-4.65, 2.7), "heading": 180.0, "name": "card printer"},
+		{"at": Tower.CARD_PRINTER_FOOTPRINT.get_center(), "heading": 270.0, "name": "card printer"},
 		{"at": Vector2(0, 3.1), "heading": 180.0, "name": "back-wall equipment"},
 		{"at": Tower.STAIRS_RECT.get_center(), "heading": 0.0, "name": "stair ramp"},
 	]:
