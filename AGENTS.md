@@ -86,6 +86,8 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   The elevated windsock points downwind and clears its mast/hood when hanging.
 - The home screen is a country atlas: posts, mission lists, saved unlocks and a
   generated-assignment section. Complete the three-lesson untimed tutorial first.
+  Keep the startup brief to six short workflow steps and a small control footer;
+  detailed guidance belongs on the typewriter, wall drill and held radio manual.
   Fixed and generated posts must change the actual environment and orientation,
   with a matching map and valid grids. Restart repeats the current seed.
 - Keep sound quiet, spatial and finite. Multiple runs share a fixed gain budget.

@@ -16,8 +16,9 @@ part of the job; aircraft act only on the instructions you give them.
 Select **Post 09 / River Sector**, choose **First light**, then **START TRAINING**.
 This untimed introduction teaches three target groups without resetting your
 notes or equipment between lessons. Finish it to open the other posts and
-procedural assignments. The **OPERATOR'S GUIDE** on the atlas explains the
-controls; the drill sheet above the radio explains that machine's operating order.
+procedural assignments. The **OPERATOR'S GUIDE** on the atlas gives a short
+workflow. Follow the typewriter for next steps and use the manual for radio
+phrases; the drill sheet above the radio covers that machine's operating order.
 
 The atlas has three posts, each with three assignments:
 

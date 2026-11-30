@@ -72,8 +72,8 @@ func _wrapped_label(rect: Rect2, pixels: int, color: Color) -> Label:
 func _build_guide() -> void:
 	_guide = Panel.new()
 	_guide.name = "OperatorGuide"
-	_guide.position = Vector2(145, 122)
-	_guide.size = Vector2(990, 570)
+	_guide.position = Vector2(240, 175)
+	_guide.size = Vector2(800, 450)
 	_guide.mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("253128")
@@ -85,16 +85,16 @@ func _build_guide() -> void:
 	_guide.add_theme_stylebox_override("panel", style)
 	frame.add_child(_guide)
 	var text := RichTextLabel.new()
-	text.position = Vector2(38, 30)
-	text.size = Vector2(914, 450)
+	text.position = Vector2(38, 24)
+	text.size = Vector2(724, 330)
 	text.add_theme_font_override("normal_font", mono_font())
 	text.add_theme_font_size_override("normal_font_size", 20)
 	text.add_theme_color_override("default_color", PAPER)
-	text.text = "OPERATOR'S BRIEF\n\nFirst light is an untimed, three-lesson introduction. Finish it to open the other posts.\n\n1. Read the orders. Click AIR frequencies and the clock to note them.\n2. Walk upstairs. B observes; C raises a sighting compass.\n3. R carries the rangefinder; P places it. Click its eyepiece to look.\n   Wheel zooms; RNG measures the surface under the crosshair.\n   R leaves it; click AZT / RNG / ELE readings to note them.\n4. At the large table, drag bearing lines and range circles. Mark the fix.\n5. Power the radio. Program R1-R5 and assign flight channels to A/B.\n6. Near the radio, hold T. Say callsign, grid and heading; release to send.\n7. Listen and check the wall log. Say READBACK CORRECT, SAY AGAIN or CORRECTION.\n8. X switches transmit A/B. Say CLEARED HOT on approach; ABORT cancels.\n   Both receivers listen. Separate flights can run together.\n\nWASD walk / RIGHT-DRAG look / TAB notes / M map / Q watch\nN opens the radio manual beside TAB notes. Turn pages on the book.\nOperate controls on the objects. Click log lines to copy their text."
+	text.text = "OPERATOR'S BRIEF\n\nFirst light is untimed. Finish it to open the other posts.\n\n1. Read the orders.\n2. Set up the radio.\n3. Observe.\n4. Plot.\n5. Talk on the radio.\n6. Listen and check the wall log.\n\nFollow the typewriter. Use N for radio phrases.\n\nWASD walk / right-drag look / Tab notes / N manual"
 	_guide.add_child(text)
 	var close := Button.new()
 	close.text = "BACK TO THE ATLAS"
-	close.position = Vector2(628, 501)
+	close.position = Vector2(439, 386)
 	close.size = Vector2(323, 42)
 	close.add_theme_font_override("font", display_font())
 	close.add_theme_font_size_override("font_size", 17)
