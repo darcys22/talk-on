@@ -13,7 +13,7 @@ part of the job; aircraft act only on the instructions you give them.
 
 ## Start at Post 09
 
-Select **Post 09 / River Sector**, choose **First light**, then **START TRAINING**.
+Select **Post 09 / River Sector**, then click **First light** to enter the tutorial.
 This untimed introduction teaches three target groups without resetting your
 notes or equipment between lessons. Finish it to open the other posts and
 procedural assignments. The **OPERATOR'S GUIDE** on the atlas gives a short
@@ -56,7 +56,9 @@ No key is sent to GitHub or included in downloads, diagnostics or evaluation dat
 Enable a microphone, check its input with the local three-second test, test the
 provider connection and preview a pilot voice. Pilot voices are AI generated.
 Only a held push-to-talk recording is sent for a game transmission. Settings
-also provide rebindable talk/A-B keys and a comparison report.
+also provide rebindable talk/A-B keys and a comparison report. Push-to-talk defaults
+to **E**. Existing saved default T bindings migrate once to E; other custom keys
+stay unchanged, and T remains available to select again in settings.
 
 ![Voice settings](docs/images/voice-settings.png)
 
@@ -76,7 +78,7 @@ post uses the short brief described in the book.
    select R1–R5, set type/mode and tune coarse/fine. Load that memory into **A** or
    **B**. Both receivers monitor their assigned channels independently.
 4. **Speak the order.** Stand near the radio. Select transmit A/B with **X** or
-   the front selector. Hold **T** or **PUSH TO TALK**, say the callsign, target grid
+   the front selector. Hold **E** or **PUSH TO TALK**, say the callsign, target grid
    and attack heading, then release. Keep numbers explicit: “Anvil, target grid
    zero eight three, two six seven, attack heading one eight zero.”
 5. **Check the readback.** Listen and read the wall log. Hold PTT and say
@@ -121,7 +123,7 @@ with controls directly on the 3D objects. No station shortcut moves your body.
 | M | Raise a read-only handheld reference map |
 | Q | Raise/lower your worn watch; click its face to record a time snapshot |
 | N | Open/stow the radio manual; turn its pages while the handboard stays visible |
-| T / X | Hold push-to-talk / switch transmit receiver A–B near the radio; rebind in settings |
+| E / X | Hold push-to-talk / switch transmit receiver A–B near the radio; rebind in settings |
 | Escape | Pause; return, retry the same assignment or leave for the atlas |
 
 The rangefinder works optically only when placed. Walk within arm's reach to
@@ -156,7 +158,9 @@ physical **FIELD / RADIOS** selector. FIELD prints recorded bearing/range/grid;
 RADIOS prints the saved presets you noted by clicking R1–R5. Multiple small cards
 coexist. Drag each freely around the handboard, chart or radio face; right-click
 only that card to discard it. Printed snapshots never change when notes or tuning
-change, and never fill or gate the spoken target order.
+change, and never fill or gate the spoken target order. Cards mounted on the radio
+are twice as wide and tall for reading; the same card stays small on the
+handboard, chart and printer.
 
 The roof wind bank has direction/velocity dials and a stitched windsock above it.
 The sock points downwind and droops in calm air. Click the dials to record them.

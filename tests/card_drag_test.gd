@@ -104,10 +104,19 @@ func _run() -> void:
 	if not _check(Game.card_mount == "radio", "clipboard reference can be dragged freely onto the actual radio face"):
 		return
 	_check(Game.card_offset("radio").distance_to(Vector2(0.72, 0.18)) < 0.035, "radio stores an arbitrary face position rather than forcing a socket")
+	var radio_size := _authored_card_size(card)
+	_check(radio_size.distance_to(size * 2.0) < 0.006, "moving to the radio doubles the authored card's height and width")
+	var outer_edge := card.to_global(Vector3(0.055, 0.03, 0.001))
+	var edge_hit: Dictionary = _main.card_drag.hit_test(_main.player.camera, _main.player.camera.unproject_position(outer_edge))
+	_check(int(edge_hit.get("serial", -1)) == Game.active_card_serial, "the enlarged radio card remains clickable beyond the old card's edges")
 	await _drag_card_to(_radio_point(Vector2(0.62, 0.6)))
 	_check(Game.card_mount == "radio" and Game.card_offset("radio").distance_to(Vector2(0.62, 0.6)) < 0.035, "radio reference can be repositioned across the instrument face")
+	await _drag_card_to(_radio_point(Vector2(0.001, 0.001)), -1, Vector2(0.055, 0.03))
+	var half_radio := radio_size / CardDrag.RADIO_RECT.size * 0.5
+	_check(Game.card_mount == "radio" and Game.card_offset("radio").distance_to(half_radio) < 0.006, "dragging the enlarged edge keeps the whole card within the radio face")
 	await _drag_card_to(_surface_point("handboard", Vector2(0.5, 0.75)))
 	_check(Game.card_mount == "handboard", "radio reference can be dragged back to the clipboard")
+	_check(_authored_card_size(card).distance_to(size) < 0.006, "returning to the clipboard restores the small card without changing its snapshot")
 	var before_invalid := Game.card_offset("handboard")
 	await _drag_card_to(Vector2(30, 90))
 	_check(Game.card_mount == "handboard" and Game.card_offset("handboard").is_equal_approx(before_invalid), "release away from an accepting surface restores the previous card position")
@@ -231,9 +240,10 @@ func _radio_point(uv: Vector2) -> Vector2:
 	return _main.player.camera.unproject_position(model.to_global(position))
 
 
-func _drag_card_to(target: Vector2, serial: int = -1) -> void:
+func _drag_card_to(target: Vector2, serial: int = -1, grab: Vector2 = Vector2.ZERO) -> void:
 	serial = Game.active_card_serial if serial < 0 else serial
-	var from: Vector2 = _main.player.camera.unproject_position(_main.card_drag.card_position(serial))
+	var source: Node3D = _main.card_drag.cards[serial]
+	var from: Vector2 = _main.player.camera.unproject_position(source.to_global(Vector3(grab.x, grab.y, 0.001)))
 	_check(get_viewport().get_visible_rect().has_point(from) and get_viewport().get_visible_rect().has_point(target), "card and drop target are both visible to the operator")
 	var original: Vector3 = _main.card_drag.card_position(serial)
 	_move(from)

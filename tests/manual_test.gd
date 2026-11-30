@@ -152,10 +152,10 @@ func _test_page_ink_and_turning() -> void:
 
 
 func _test_transmit_while_reading() -> void:
-	await _key(KEY_T, true)
+	await _key(KEY_E, true)
 	_check(_voice.recording and _main.player.manual_raised and _main.player.handboard_raised, "PTT starts while both the manual and notes remain readable")
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
-	await _key(KEY_T, false)
+	await _key(KEY_E, false)
 	await _frames(6)
 	var call := Game.radio.current_conversation("A")
 	_check(not call.is_empty() and call.pending.grid == "083-267", "a spoken example reaches the real radio while the book remains open")

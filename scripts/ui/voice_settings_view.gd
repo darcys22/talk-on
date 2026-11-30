@@ -14,7 +14,7 @@ var _status: Label
 var _meter: ProgressBar
 var _summary: RichTextLabel
 var _microphone_test: Button
-const BINDINGS := ["T", "X", "G", "H", "J", "K", "L", "Y", "Z", "F", "Space"]
+const BINDINGS := ["E", "X", "T", "G", "H", "J", "K", "L", "Y", "Z", "F", "Space"]
 
 
 func _build() -> void:
@@ -107,7 +107,7 @@ func _load() -> void:
 	if service == null or _provider == null: return
 	var config: Dictionary = service.settings()
 	_provider.select(0 if str(config.get("provider", "cartesia_openai")) == "cartesia_openai" else 1)
-	_ptt.select(maxi(BINDINGS.find(str(config.get("ptt_key", "T"))), 0))
+	_ptt.select(maxi(BINDINGS.find(str(config.get("ptt_key", "E"))), 0))
 	_switch.select(maxi(BINDINGS.find(str(config.get("ab_key", "X"))), 0))
 	_saved.text = "OPENAI: %s    CARTESIA: %s" % ["SAVED" if bool(config.get("openai_configured", false)) else "NOT SET", "SAVED" if bool(config.get("cartesia_configured", false)) else "NOT SET"]
 	_refresh_microphones(str(config.get("microphone", "")))

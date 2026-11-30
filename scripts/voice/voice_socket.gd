@@ -7,18 +7,28 @@ signal packet(data: Dictionary)
 signal failed(message: String)
 
 var _socket := WebSocketPeer.new()
+var _started := false
 var _connected := false
 var _closed := false
 var _deadline := 0
 
 
+func _init() -> void:
+	# Token requests can yield for many frames after this node enters the tree.
+	# There is no connection or deadline to poll until start is called.
+	set_process(false)
+
+
 func start(url: String, headers: PackedStringArray = [], protocols: PackedStringArray = [], seconds: float = 45.0) -> void:
+	if _started or _closed: return
+	_started = true
 	_socket.handshake_headers = headers
 	_socket.supported_protocols = protocols
 	_socket.inbound_buffer_size = 4 * 1024 * 1024
 	_socket.outbound_buffer_size = 4 * 1024 * 1024
 	_deadline = Time.get_ticks_msec() + int(seconds * 1000)
 	var error := _socket.connect_to_url(url)
+	set_process(true)
 	if error != OK: _fail.call_deferred("Could not start the speech stream.")
 
 
@@ -39,7 +49,7 @@ func close() -> void:
 
 
 func _process(_delta: float) -> void:
-	if _closed: return
+	if not _started or _closed: return
 	_socket.poll()
 	var state := _socket.get_ready_state()
 	if Time.get_ticks_msec() > _deadline:

@@ -211,7 +211,7 @@ func _build_stations() -> void:
 	instructions.name = "RadioDrillInstructions"
 	_left_ink(instructions)
 	instructions.position.y = -0.10
-	instructions.text = "1  MAIN POWER ON — wait for READY\n2  SIDE: select R1–R5, type and frequency\n3  LOAD A or B — green confirms this memory\n4  FRONT: choose transmit A/B [X]\n5  Hold PUSH TO TALK [T]; release to send\n6  Say callsign, grid and attack heading\n7  Check readback: 'READBACK CORRECT'\n8  'CORRECTION…' or 'SAY AGAIN' if needed\n9  On approach: 'CLEARED HOT' / 'ABORT'"
+	instructions.text = "1  MAIN POWER ON — wait for READY\n2  SIDE: select R1–R5, type and frequency\n3  LOAD A or B — green confirms this memory\n4  FRONT: choose transmit A/B [X]\n5  Hold PUSH TO TALK [E]; release to send\n6  Say callsign, grid and attack heading\n7  Check readback: 'READBACK CORRECT'\n8  'CORRECTION…' or 'SAY AGAIN' if needed\n9  On approach: 'CLEARED HOT' / 'ABORT'"
 	var clock := _place("mission_clock", Vector3(0, FLOOR_Y + 2.88, 3.82), PI)
 	_clock_hour_hand = clock.find_child("HourHand", true, false) as Node3D
 	_clock_minute_hand = clock.find_child("MinuteHand", true, false) as Node3D

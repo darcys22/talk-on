@@ -120,6 +120,7 @@ func _test_settings() -> void:
 	await _click(home.find_child("VoiceSettingsButton", true, false))
 	_check(_main.mode == "voice_settings" and _main.views.voice_settings.visible and not home.visible, "real atlas settings button opens voice setup without deploying")
 	var view := _main.views.voice_settings as VoiceSettingsView
+	_check(VoiceSettingsView.BINDINGS[view._ptt.selected] == "E" and "T" in VoiceSettingsView.BINDINGS, "voice settings default to E while retaining T as a rebindable option")
 	_check(view._openai.secret and view._cartesia.secret, "both provider inputs mask their text")
 	view._provider.select(1)
 	view._openai.text = "fixture-ui-openai-key"
@@ -143,26 +144,26 @@ func _test_keyboard_transmission() -> void:
 	await _new_assignment()
 	var body: Transform3D = _main.player.global_transform
 	var camera: Transform3D = _main.player.camera.global_transform
-	await _key(KEY_T, true)
+	await _key(KEY_E, true)
 	_check(_voice.recording and Game.radio.is_transmitting() and _main.mechanical_radio.ptt_active, "keyboard down starts actual controller capture and cabinet TX indication")
 	await _key(KEY_X, true)
 	await _key(KEY_X, false)
 	_check(Game.radio.tx_slot == "A", "A/B hotkey cannot redirect a held transmission")
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
 	_check(not Game.radio.has_active_calls(), "captured speech cannot execute before release")
-	# Move typing focus while T is held; Main must still receive its key-up.
+	# Move typing focus while E is held; Main must still receive its key-up.
 	var notes := _main.views.handboard as HandboardView
 	_main._keyboard_surface = _main.surfaces.handboard
 	notes._notes.grab_focus()
-	await _key(KEY_T, false)
+	await _key(KEY_E, false)
 	await _frames(6)
 	_check(not _voice.recording and not Game.radio.is_transmitting() and not _main.mechanical_radio.ptt_active, "PTT key-up completes even after paper takes keyboard focus")
 	var call := Game.radio.conversation_for_flight("dive_bomber")
 	_check(not call.is_empty() and call.pending.grid == "083-267" and int(call.pending.heading) == 180, "released microphone travels through recognition/interpreter/Main into the spoken order")
 	_check(_main.player.global_transform.is_equal_approx(body) and _main.player.camera.global_transform.is_equal_approx(camera), "talking and switching controls never move the player or camera")
-	await _key(KEY_T, true)
-	_check(not _voice.recording, "typing T in notes does not key the radio")
-	await _key(KEY_T, false)
+	await _key(KEY_E, true)
+	_check(not _voice.recording, "typing E in notes does not key the radio")
+	await _key(KEY_E, false)
 	_main._release_text_focus()
 	await _key(KEY_X, true)
 	await _key(KEY_X, false)
@@ -207,9 +208,9 @@ func _test_error_only_hud() -> void:
 	await _frames()
 	_check(_main.hud.error_message == "" and not _main.hud._error_label.visible and Game.notepad.has("time"), "microphone readiness and successful copied observations stay off the HUD")
 	_http.failure = "OpenAI request failed: fixture authentication rejection."
-	await _key(KEY_T,true)
+	await _key(KEY_E,true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
-	await _key(KEY_T,false)
+	await _key(KEY_E,false)
 	await _frames(7)
 	_check(_main.hud._error_label.visible and _main.hud.error_message == _http.failure and not Game.radio.has_active_calls(), "a real provider failure becomes a brief error notice without applying a command")
 	_http.failure = ""
@@ -223,9 +224,9 @@ func _test_error_only_hud() -> void:
 	await _key(KEY_P,false)
 	_check(_main.hud.error_message != "" and _main.hud._error_label.visible, "an actual invalid tripod placement still reports its error")
 	await _new_assignment()
-	await _key(KEY_T,true)
+	await _key(KEY_E,true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
-	await _key(KEY_T,false)
+	await _key(KEY_E,false)
 	await _frames(7)
 	_check(Game.radio.has_active_calls() and _main.hud.error_message == "", "successful capture, recognition and interpretation produce wall traffic without routine HUD stages")
 
@@ -249,39 +250,39 @@ func _test_drill_fits() -> void:
 
 func _test_cancel_and_focus() -> void:
 	await _new_assignment()
-	await _key(KEY_T, true)
+	await _key(KEY_E, true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
 	_main.set_mode("pause")
 	await _frames()
 	_check(not _voice.recording and not Game.radio.is_transmitting() and not Game.radio.has_active_calls(), "pause discards an unfinished microphone transmission")
-	await _key(KEY_T, false)
+	await _key(KEY_E, false)
 	_main.set_mode("walk")
-	await _key(KEY_T, true)
+	await _key(KEY_E, true)
 	_device.event.emit({"type": "microphone_lost", "message": "Fixture microphone disconnected."})
 	await _frames()
 	_check(not _voice.recording and not Game.radio.is_transmitting() and not _main.mechanical_radio.ptt_active, "device loss releases Main/domain/cabinet transmit state together")
-	await _key(KEY_T, false)
-	await _key(KEY_T, true)
+	await _key(KEY_E, false)
+	await _key(KEY_E, true)
 	_main.get_window().focus_exited.emit()
 	await _frames()
 	_check(not _voice.recording and not Game.radio.is_transmitting(), "window focus loss cannot leave a stuck PTT key")
-	await _key(KEY_T, false)
-	await _key(KEY_T, true)
+	await _key(KEY_E, false)
+	await _key(KEY_E, true)
 	_main.player.global_position = Vector3.ZERO
 	await _frames()
 	_check(not _voice.recording and not Game.radio.is_transmitting(), "leaving radio range cancels capture without teleporting back")
-	await _key(KEY_T, false)
-	await _key(KEY_T, true)
+	await _key(KEY_E, false)
+	await _key(KEY_E, true)
 	_check(not _voice.recording and not Game.radio.is_transmitting() and _main.player.global_position.is_equal_approx(Vector3.ZERO), "a distant hotkey cannot use or move the operator to the radio")
-	await _key(KEY_T, false)
+	await _key(KEY_E, false)
 
 
 func _test_late_completion() -> void:
 	await _new_assignment()
 	_auto_recognition = false
-	await _key(KEY_T, true)
+	await _key(KEY_E, true)
 	_device.pcm_chunk.emit(VoiceFixtures.tone())
-	await _key(KEY_T, false)
+	await _key(KEY_E, false)
 	_check(not _voice.recording and not Game.radio.has_active_calls(), "a released recording can wait for a slow provider without executing an order")
 	var job: VoiceRecognition = _recognition_jobs.back()
 	_main.set_mode("pause")

@@ -35,6 +35,8 @@ The main design pillars are:
 
 The home screen is a country atlas with selectable tower pins and an assignment
 dossier. Selecting a post shows its three missions, completion marks and locks.
+Clicking an unlocked mission enters it directly; locked rows only preview their
+details. There is no separate start button.
 It previews a destination; it does not move the operator. Deployment begins the
 selected assignment through the campaign's single session entry point.
 
@@ -186,7 +188,9 @@ FIELD/RADIOS selector chooses between two kinds of reference:
   noted by clicking an R-number. It can print without a completed target plot.
 
 Cards are authored 13×9 cm objects with readable condensed typography. Up to 16
-can coexist, each retaining an immutable snapshot and independent placement.
+can coexist, each retaining an immutable snapshot and independent placement. A
+radio-mounted card doubles in width and height; its actual click, clamping and
+collision bounds grow with the visible card. Other mounts retain the original size.
 Drag a card freely around the clipboard, chart or radio front. Right-click that
 card to discard it; a right-drag still looks around. Printing another card does
 not replace the previous one. Notes changing do not update old printed ink.
@@ -230,7 +234,9 @@ contacts use distinct randomised VHF AM channels on 25 kHz steps. Other types
 remain configurable machinery. Main power has an eight-second warm-up; channel
 memories do not each contain a separate power supply or warm-up timer.
 
-**T** is held push-to-talk and **X** switches A/B, both rebindable in settings.
+**E** is held push-to-talk and **X** switches A/B, both rebindable in settings.
+A one-time saved-settings migration changes the old default T to E while keeping
+other custom keys. Choosing T again after migration remains supported.
 PTT also works by holding the physical talk key, microphone or earpiece. Use requires being near
 the cabinet on its floor; it does not teleport or change the observer's camera.
 Press starts capture and freezes the recipient/net context. Release commits the

@@ -14,13 +14,15 @@ signal speech_delivered(message_id: String)
 signal speech_failed(message_id: String, slot: String)
 
 const CONFIG_PATH := "user://voice_settings.cfg"
+const BINDINGS_VERSION := 1
 const DEFAULTS := {
-	"provider": "openai", "microphone": "", "ptt_key": "T", "ab_key": "X", "speech_gain": 0.8,
+	"provider": "openai", "microphone": "", "ptt_key": "E", "ab_key": "X", "bindings_version": BINDINGS_VERSION, "speech_gain": 0.8,
 	"interpreter_model": "gpt-6.2-sol", "openai_stt": "gpt-live-transcribe", "openai_tts": "gpt-realtime-2.1-mini",
 	"cartesia_stt": "ink-2", "cartesia_tts": "sonic-3.6-2026-08-27"}
 
 ## Set before adding to the tree. Isolated tests never read a player's keys.
 var persist_settings := true
+var config_path := CONFIG_PATH
 var transport: VoiceHttp
 var device: VoiceDevice
 var recognition_factory: Callable
@@ -67,10 +69,11 @@ func _ready() -> void:
 	if not OS.has_feature("web"):
 		if persist_settings:
 			var file := ConfigFile.new()
-			if file.load(CONFIG_PATH) == OK:
+			if file.load(config_path) == OK:
+				var saved := {}
 				for key: String in DEFAULTS:
-					_config[key] = file.get_value("voice", key, DEFAULTS[key])
-			_apply_config(_config)
+					if file.has_section_key("voice", key): saved[key] = file.get_value("voice", key)
+				if _load_saved_config(saved): _save_native_config()
 			_keys.merge(_vault.load_credentials(), true)
 		_loaded = true
 		if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
@@ -89,15 +92,14 @@ func settings() -> Dictionary:
 func save_settings(config: Dictionary, openai_key: String = "", cartesia_key: String = "") -> void:
 	cancel()
 	_apply_config(config)
+	_config.bindings_version = BINDINGS_VERSION
 	if not openai_key.strip_edges().is_empty(): _keys.openai = openai_key.strip_edges()
 	if not cartesia_key.strip_edges().is_empty(): _keys.cartesia = cartesia_key.strip_edges()
 	if persist_settings:
 		if OS.has_feature("web"):
 			if _loaded: device.save_browser(_config, _keys)
 		else:
-			var saved := ConfigFile.new()
-			for key: String in DEFAULTS: saved.set_value("voice", key, _config[key])
-			saved.save(CONFIG_PATH)
+			_save_native_config()
 			_vault.save_credentials(_keys)
 	if not _vault.last_error.is_empty(): _set_error(_vault.last_error)
 	else: _set_status("Voice settings saved locally. No keys are included in the game or repository.")
@@ -352,10 +354,26 @@ func download_evaluation() -> void:
 	device.download("talk-on-voice-evaluation.json", evaluation_export())
 
 
+func _load_saved_config(values: Dictionary) -> bool:
+	var saved := values.duplicate(true)
+	var legacy := int(saved.get("bindings_version", 0)) < BINDINGS_VERSION
+	if legacy and str(saved.get("ptt_key", "")) == "T": saved.ptt_key = "E"
+	saved.bindings_version = BINDINGS_VERSION
+	_apply_config(saved)
+	return legacy and not values.is_empty()
+
+
+func _save_native_config() -> void:
+	var saved := ConfigFile.new()
+	for key: String in DEFAULTS: saved.set_value("voice", key, _config[key])
+	saved.save(config_path)
+
+
 func _apply_config(values: Dictionary) -> void:
 	for key: String in DEFAULTS:
 		if not values.has(key): continue
-		if key == "speech_gain": _config[key] = clampf(float(values[key]), 0.0, 1.0)
+		if key == "bindings_version": _config[key] = int(values[key])
+		elif key == "speech_gain": _config[key] = clampf(float(values[key]), 0.0, 1.0)
 		else: _config[key] = str(values[key]).strip_edges().substr(0, 128)
 	if str(_config.provider) not in ["openai", "cartesia_openai"]: _config.provider = "openai"
 	for key in ["interpreter_model", "openai_stt", "openai_tts", "cartesia_stt", "cartesia_tts"]:
@@ -367,10 +385,11 @@ func _apply_config(values: Dictionary) -> void:
 func device_event(data: Dictionary) -> void:
 	match str(data.get("type", "")):
 		"loaded":
-			_apply_config(data.get("config", {}))
+			var migrated := _load_saved_config(data.get("config", {}))
 			var credentials: Dictionary = data.get("credentials", {})
 			_keys = {"openai": str(credentials.get("openai", "")), "cartesia": str(credentials.get("cartesia", ""))}
 			_loaded = true
+			if migrated and persist_settings: device.save_browser(_config, _keys)
 			_set_status("Voice settings ready. Saved keys load automatically on this device.")
 			settings_changed.emit()
 		"storage_error":

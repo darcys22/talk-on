@@ -1,5 +1,12 @@
 extends Node
 
+class StoredDevice extends VoiceFixtures.Device:
+	var saved_config := {}
+	var saved_keys := {}
+	func save_browser(config: Dictionary, credentials: Dictionary) -> void:
+		saved_config = config.duplicate(true)
+		saved_keys = credentials.duplicate(true)
+
 var _failures: PackedStringArray = []
 var _received: Array[Dictionary] = []
 var _delivered: PackedStringArray = []
@@ -22,9 +29,14 @@ func _check(condition: bool, message: String) -> void:
 
 
 func _run() -> void:
+	await _test_binding_migration()
 	_test_vault()
 	_test_protocols()
 	await _test_binary_http()
+	await _test_delayed_speech_token()
+	await _test_socket_timeout()
+	await _test_openai_stream()
+	await _test_openai_speech()
 	await _test_final_transcript()
 	var service := VoiceRadioController.new()
 	service.persist_settings = false
@@ -121,6 +133,155 @@ func _test_binary_http() -> void:
 	await get_tree().process_frame
 
 
+func _test_delayed_speech_token() -> void:
+	var http := VoiceFixtures.DelayedTokenHttp.new()
+	add_child(http)
+	var recognition := VoiceRecognition.new()
+	add_child(recognition)
+	var results: Array[Dictionary] = []
+	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
+	# This production token path yields just like OpenAI's browser client-secret
+	# request. The socket exists in the tree before any connection is started.
+	recognition.start("cartesia_openai", "fixture-key", "ink-2", http)
+	recognition.push_pcm(VoiceFixtures.tone())
+	recognition.finish()
+	for i in 4: await get_tree().process_frame
+	_check(results.is_empty(), "waiting for a speech token cannot time out an unstarted socket")
+	http.respond.emit({"ok": false, "error": "Fixture token permission denied."})
+	_check(results.size() == 1 and str(results[0].get("error", "")) == "Fixture token permission denied.", "a delayed token failure retains its actual error instead of a premature stream timeout")
+	recognition.queue_free()
+	recognition = VoiceRecognition.new()
+	add_child(recognition)
+	var cancelled_results: Array[Dictionary] = []
+	recognition.completed.connect(func(result: Dictionary) -> void: cancelled_results.append(result))
+	recognition.start("cartesia_openai", "fixture-key", "ink-2", http)
+	await get_tree().process_frame
+	recognition.cancel()
+	http.respond.emit({"ok": true, "json": {"token": "fixture-token-never-connect"}})
+	for i in 4: await get_tree().process_frame
+	_check(cancelled_results.size() == 1 and bool(cancelled_results[0].get("cancelled", false)) and not recognition._socket._started, "a late token cannot connect a cancelled capture")
+	recognition.queue_free()
+	http.queue_free()
+	await get_tree().process_frame
+
+
+func _test_socket_timeout() -> void:
+	var server := VoiceFixtures.SpeechServer.new()
+	add_child(server)
+	var error := server.listen()
+	_check(error == OK, "local timeout server starts")
+	if error != OK:
+		server.queue_free()
+		return
+	var socket := VoiceSocket.new()
+	add_child(socket)
+	var errors: PackedStringArray = []
+	socket.failed.connect(func(message: String) -> void: errors.append(message))
+	socket.start(server.url(), [], [], 0.001)
+	for i in 8: await get_tree().process_frame
+	_check(errors == PackedStringArray(["Speech stream timed out."]) and not socket.is_processing(), "a genuinely expired started socket fails once and stops processing")
+	socket.start(server.url())
+	for i in 4: await get_tree().process_frame
+	_check(errors.size() == 1 and not socket.is_processing(), "a retired socket cannot reconnect or emit another failure")
+	socket.queue_free()
+	server.queue_free()
+	await get_tree().process_frame
+
+
+func _test_openai_stream() -> void:
+	var server := VoiceFixtures.SpeechServer.new()
+	add_child(server)
+	var error := server.listen()
+	_check(error == OK, "local speech server starts for the real WebSocket regression")
+	if error != OK:
+		server.queue_free()
+		return
+	var recognition := VoiceRecognition.new()
+	add_child(recognition)
+	recognition._provider = "openai"
+	recognition._model = "gpt-live-transcribe"
+	recognition._socket = VoiceSocket.new()
+	recognition.add_child(recognition._socket)
+	recognition._socket.packet.connect(recognition._packet)
+	recognition._socket.failed.connect(recognition._failed)
+	var results: Array[Dictionary] = []
+	var received_pcm := PackedByteArray()
+	var commits: Array[Dictionary] = []
+	recognition.completed.connect(func(result: Dictionary) -> void: results.append(result))
+	server.packet.connect(func(event: Dictionary) -> void:
+		match str(event.get("type", "")):
+			"session.update":
+				_check(str(event.session.type) == "transcription" and event.session.audio.input.turn_detection == null, "OpenAI transcription starts in explicit commit mode")
+				server.send({"type": "session.updated"})
+			"input_audio_buffer.append": received_pcm.append_array(Marshalls.base64_to_raw(str(event.audio)))
+			"input_audio_buffer.commit":
+				commits.append(event)
+				server.send({"type": "conversation.item.input_audio_transcription.completed", "transcript": "Anvil, grid zero eight three two six seven."})
+	)
+	var pcm := VoiceFixtures.tone()
+	recognition.push_pcm(pcm)
+	recognition.finish()
+	for i in 4: await get_tree().process_frame
+	_check(results.is_empty(), "audio and release can wait through token latency before the OpenAI socket starts")
+	recognition._socket.start(server.url(), [], [], 2.0)
+	for i in 200:
+		if not results.is_empty(): break
+		await get_tree().process_frame
+	_check(results.size() == 1 and bool(results[0].get("ok", false)), "an idle socket subsequently connects and completes a real OpenAI-shaped WebSocket turn")
+	_check(received_pcm == pcm and commits.size() == 1, "queued capture reaches the socket verbatim and commits once after session readiness")
+	for i in 4: await get_tree().process_frame
+	_check(results.size() == 1, "a completed stream cannot emit a late disconnect or timeout")
+	recognition.queue_free()
+	server.queue_free()
+	await get_tree().process_frame
+
+
+func _test_openai_speech() -> void:
+	var server := VoiceFixtures.SpeechServer.new()
+	add_child(server)
+	var error := server.listen()
+	_check(error == OK, "local pilot speech server starts")
+	if error != OK:
+		server.queue_free()
+		return
+	var synthesis := VoiceSynthesis.new()
+	add_child(synthesis)
+	synthesis._config = {"openai_tts": "gpt-realtime-2.1-mini"}
+	synthesis._voice = "cedar"
+	synthesis._spoken = "Anvil, running in."
+	synthesis._socket = VoiceSocket.new()
+	synthesis.add_child(synthesis._socket)
+	synthesis._socket.packet.connect(synthesis._packet)
+	synthesis._socket.failed.connect(synthesis._failed)
+	var results: Array[Dictionary] = []
+	var requests: Array[Dictionary] = []
+	synthesis.completed.connect(func(result: Dictionary) -> void: results.append(result))
+	var pcm := VoiceFixtures.tone()
+	server.packet.connect(func(event: Dictionary) -> void:
+		match str(event.get("type", "")):
+			"session.update":
+				_check(str(event.session.type) == "realtime" and event.session.output_modalities == ["audio"], "prepared OpenAI speech requests a GA realtime audio session")
+				server.send({"type": "session.updated"})
+			"response.create":
+				requests.append(event)
+				_check(str(event.response.conversation) == "none" and str(event.response.instructions).contains("Anvil, running in."), "pilot speech reads only the prepared line outside a conversation")
+				server.send({"type": "response.output_audio.delta", "delta": Marshalls.raw_to_base64(pcm)})
+				server.send({"type": "response.output_audio_transcript.done", "transcript": "Anvil, running in."})
+				server.send({"type": "response.done", "response": {"status": "completed"}})
+	)
+	for i in 4: await get_tree().process_frame
+	_check(results.is_empty(), "pilot synthesis can await a browser token without a false timeout")
+	synthesis._socket.start(server.url(), [], [], 2.0)
+	for i in 200:
+		if not results.is_empty(): break
+		await get_tree().process_frame
+	_check(results.size() == 1 and bool(results[0].get("ok", false)) and requests.size() == 1, "prepared pilot speech completes after a delayed socket start")
+	_check(results.size() == 1 and results[0].get("pcm", PackedByteArray()) == VoiceAudio.radio_pcm(pcm), "real speech packets remain buffered and checked before playback")
+	synthesis.queue_free()
+	server.queue_free()
+	await get_tree().process_frame
+
+
 func _test_final_transcript() -> void:
 	var recognition := VoiceRecognition.new()
 	add_child(recognition)
@@ -171,3 +332,55 @@ func _test_protocols() -> void:
 	maximum.resize(24000)
 	for i in 12000: maximum.encode_s16(i * 2, 32767 if i % 2 == 0 else -32768)
 	_check(float(VoiceAudio.pcm_metrics(VoiceAudio.radio_pcm(maximum)).peak) <= 0.651, "both playback backends receive finite peak-capped speech")
+
+
+func _test_binding_migration() -> void:
+	var prefix := "/tmp/talk-on-bindings-%d" % OS.get_process_id()
+	var settings_path := prefix + ".cfg"
+	var saved := ConfigFile.new()
+	saved.set_value("voice","ptt_key","T")
+	saved.set_value("voice","ab_key","H")
+	saved.set_value("voice","microphone","fixture-custom-mic")
+	saved.set_value("voice","speech_gain",.42)
+	saved.save(settings_path)
+	var vault := VoiceVault.new(prefix)
+	vault.save_credentials({"openai":"fixture-migration-key","cartesia":"fixture-migration-cartesia"})
+	var encrypted := FileAccess.get_file_as_bytes(prefix+".credentials")
+	var device_key := FileAccess.get_file_as_bytes(prefix+".device")
+	var service := VoiceRadioController.new()
+	service.config_path = settings_path
+	service._vault = vault
+	service.device = VoiceFixtures.Device.new()
+	add_child(service)
+	_check(service.settings().ptt_key == "E" and service.settings().ab_key == "H" and service.settings().microphone == "fixture-custom-mic" and is_equal_approx(float(service.settings().speech_gain),.42), "legacy desktop default T migrates to E while custom controls, microphone and gain survive")
+	_check(bool(service.settings().openai_configured) and FileAccess.get_file_as_bytes(prefix+".credentials") == encrypted and FileAccess.get_file_as_bytes(prefix+".device") == device_key,"desktop binding migration leaves encrypted credentials and the device key untouched")
+	saved.load(settings_path)
+	_check(int(saved.get_value("voice","bindings_version",0)) == VoiceRadioController.BINDINGS_VERSION and saved.get_value("voice","ptt_key") == "E","desktop migration persists its completion marker")
+	service.save_settings({"ptt_key":"T"})
+	service.queue_free()
+	await get_tree().process_frame
+	var reloaded := VoiceRadioController.new()
+	reloaded.config_path = settings_path
+	reloaded._vault = VoiceVault.new(prefix)
+	reloaded.device = VoiceFixtures.Device.new()
+	add_child(reloaded)
+	_check(reloaded.settings().ptt_key == "T" and reloaded.settings().ab_key == "H","an explicit later T rebind survives desktop reload after the migration")
+	reloaded.queue_free()
+	await get_tree().process_frame
+	var browser := VoiceRadioController.new()
+	browser.persist_settings = false
+	var device := StoredDevice.new()
+	browser.device = device
+	add_child(browser)
+	browser.persist_settings = true # Ready already ran with isolated persistence disabled.
+	browser.device_event({"type":"loaded","config":{"ptt_key":"T","ab_key":"G"},"credentials":{"openai":"fixture-browser-key","cartesia":"fixture-browser-cartesia"}})
+	_check(browser.settings().ptt_key == "E" and device.saved_config.ptt_key == "E" and device.saved_config.ab_key == "G" and device.saved_keys.openai == "fixture-browser-key","browser loaded settings migrate once through the real save boundary while preserving keys and custom A/B")
+	device.saved_config.ptt_key = "T"
+	browser.device_event({"type":"loaded","config":device.saved_config,"credentials":device.saved_keys})
+	_check(browser.settings().ptt_key == "T","versioned browser settings preserve an explicit T rebind")
+	browser.device_event({"type":"loaded","config":{"ptt_key":"G","ab_key":"H"},"credentials":device.saved_keys})
+	_check(browser.settings().ptt_key == "G" and browser.settings().ab_key == "H","nondefault legacy PTT bindings remain customized")
+	browser.persist_settings = false
+	browser.queue_free()
+	await get_tree().process_frame
+	for suffix: String in [".cfg",".credentials",".device"]: DirAccess.remove_absolute(prefix+suffix)

@@ -3,6 +3,7 @@ extends Node3D
 ## Individually authored reference cards, dragged onto real working surfaces.
 
 const CARD_SIZE := Vector2(0.13, 0.09)
+const RADIO_CARD_SCALE := 2.0
 const RADIO_RECT := Rect2(-1.23, 0.18, 2.46, 2.14)
 const FACE_GAP := 0.003
 
@@ -162,11 +163,13 @@ func _update_card_pose(serial: int, model: Node3D, rank: int) -> void:
 	var physical := Game.get_data_card(serial)
 	var camera: Camera3D = _main.player.camera
 	if _dragging and serial == _drag_serial:
+		var card_scale := _mount_scale(_source_mount)
 		var direction := camera.project_ray_normal(_pointer)
 		var distance := 0.42 / maxf(direction.dot(-camera.global_basis.z), 0.2)
 		var position := camera.project_ray_origin(_pointer) + direction * distance
-		position -= camera.global_basis.x * _grab.x + camera.global_basis.y * _grab.y
-		model.global_transform = Transform3D(camera.global_basis.orthonormalized(), position)
+		position -= (camera.global_basis.x * _grab.x + camera.global_basis.y * _grab.y) * card_scale
+		var basis := camera.global_basis.orthonormalized() * Basis.from_scale(Vector3(card_scale, card_scale, 1))
+		model.global_transform = Transform3D(basis, position)
 		_set_layers(model, 2)
 		return
 	var lift := FACE_GAP + rank * 0.0015
@@ -181,7 +184,8 @@ func _update_card_pose(serial: int, model: Node3D, rank: int) -> void:
 			var radio: Node3D = _tower.radio_model
 			var uv := Game.card_offset("radio", serial)
 			var xy := Vector2(RADIO_RECT.position.x + uv.x * RADIO_RECT.size.x, RADIO_RECT.end.y - uv.y * RADIO_RECT.size.y)
-			model.global_transform = Transform3D(radio.global_basis.orthonormalized(), radio.to_global(Vector3(xy.x, xy.y, _radio_face_depth(xy) + rank * 0.0015)))
+			var basis := radio.global_basis.orthonormalized() * Basis.from_scale(Vector3(RADIO_CARD_SCALE, RADIO_CARD_SCALE, 1))
+			model.global_transform = Transform3D(basis, radio.to_global(Vector3(xy.x, xy.y, _radio_face_depth(xy) + rank * 0.0015)))
 			_set_layers(model, 4)
 		"printer":
 			var tray: Node3D = _tower.card_output_anchor
@@ -297,20 +301,25 @@ func _drop_target(camera: Camera3D, pointer: Vector2) -> Dictionary:
 		if depth > 0 and RADIO_RECT.has_point(Vector2(at.x, at.y)):
 			var distance := camera.global_position.distance_to(radio.to_global(at))
 			var uv := Vector2((at.x - RADIO_RECT.position.x) / RADIO_RECT.size.x, (RADIO_RECT.end.y - at.y) / RADIO_RECT.size.y)
-			uv -= Vector2(_grab.x, -_grab.y) / RADIO_RECT.size
+			uv -= Vector2(_grab.x, -_grab.y) * RADIO_CARD_SCALE / RADIO_RECT.size
 			if obstruction + 0.01 >= distance and (closest.is_empty() or distance < float(closest.distance)):
-				closest = {"mount": "radio", "uv": _clamp_uv(uv, RADIO_RECT.size), "distance": distance}
+				closest = {"mount": "radio", "uv": _clamp_uv(uv, RADIO_RECT.size, RADIO_CARD_SCALE), "distance": distance}
 	return closest
 
 
-func _clamp_uv(uv: Vector2, physical_size: Vector2) -> Vector2:
-	var half := CARD_SIZE / physical_size * 0.5
+func _mount_scale(mount: String) -> float:
+	return RADIO_CARD_SCALE if mount == "radio" else 1.0
+
+
+func _clamp_uv(uv: Vector2, physical_size: Vector2, card_scale: float = 1.0) -> Vector2:
+	var half := CARD_SIZE * card_scale / physical_size * 0.5
 	return uv.clamp(half, Vector2.ONE - half)
 
 
 func _radio_face_depth(at: Vector2) -> float:
 	var z := _radio_plane_z + FACE_GAP
-	var area := Rect2(at - CARD_SIZE * 0.5, CARD_SIZE)
+	var size := CARD_SIZE * RADIO_CARD_SCALE
+	var area := Rect2(at - size * 0.5, size)
 	for node in _radio_meshes:
 		var mesh := node as MeshInstance3D
 		if not mesh.is_visible_in_tree(): continue

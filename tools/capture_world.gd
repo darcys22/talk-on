@@ -165,6 +165,7 @@ func _capture() -> void:
 		await _save("19_binoculars_stowed_room")
 		_main.player.focus_at(Vector3(-4.65, Tower.FLOOR_Y, 1.3), Vector3(-4.65, Tower.FLOOR_Y + 1.1, 2.7))
 		Game.print_reference_card()
+		var field_serial := Game.active_card_serial
 		await _save("20_card_printing_table")
 		Game.take_data_card()
 		Game.attach_data_card("handboard", Vector2(0.5, 0.76))
@@ -184,8 +185,8 @@ func _capture() -> void:
 		await _save("20e_field_and_radio_reference_cards")
 		Game.reference_card_kind = "field"
 		_main._open_tool("handboard")
-		Game.take_data_card()
-		Game.attach_data_card("radio", Vector2(0.23, 0.215))
+		Game.take_data_card(field_serial)
+		Game.attach_data_card("radio", Vector2(0.23, 0.215), field_serial)
 		ReviewPose.at_station(_main, "transmit")
 		_main._open_tool("handboard")
 		await _save("20c_reference_card_on_radio")

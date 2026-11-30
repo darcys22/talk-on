@@ -9,7 +9,6 @@ var selected_post := "post09"
 var selected_mission := "first_light"
 var selected_seed := -1
 var voice_ready := false
-var launch_button: Button
 var _pins: Dictionary = {}
 var _mission_buttons: Array[Button] = []
 var _mission_list: VBoxContainer
@@ -47,11 +46,8 @@ func _build() -> void:
 	_mission_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mission_list.add_theme_constant_override("separation", 12)
 	mission_scroll.add_child(_mission_list)
-	_mission_summary = _wrapped_label(Rect2(820, 547, 397, 42), 14, PAPER)
+	_mission_summary = _wrapped_label(Rect2(820, 547, 397, 54), 14, PAPER)
 	_status = make_text("", Rect2(820, 591, 397, 18), 12, AMBER)
-	launch_button = make_button("START TRAINING", Rect2(818, 614, 401, 40), activate_selected, Color("725933"))
-	launch_button.name = "StartButton"
-	launch_button.add_theme_font_override("font", display_font())
 	_random = make_button("SELECT GENERATED POST", Rect2(963, 684, 256, 43), func() -> void: select_post("random"), Color("405b50"))
 	_random.name = "RandomAssignmentButton"
 	make_button("EXIT", Rect2(38, 771, 85, 31), func() -> void: action_requested.emit("quit"), STEEL, true)
@@ -128,6 +124,7 @@ func _select_mission(index: int) -> void:
 	if index < _missions.size():
 		selected_mission = str(_missions[index].id)
 		_refresh()
+		if Game.campaign.can_launch(selected_post, selected_mission): action_requested.emit("start")
 
 
 func _ensure_mission_buttons(count: int) -> void:
@@ -144,7 +141,7 @@ func _ensure_mission_buttons(count: int) -> void:
 
 
 func _refresh() -> void:
-	if launch_button == null: return
+	if _mission_list == null: return
 	_ensure_mission_buttons(_missions.size())
 	_post_name.text = str(_post.get("title", "POST")) if selected_post == "random" else str(_post.get("title", "POST")) + " / " + str(_post.get("name", ""))
 	_post_summary.text = str(_post.get("summary", ""))
@@ -165,10 +162,8 @@ func _refresh() -> void:
 			button.add_theme_stylebox_override(state, box)
 		if selected:
 			_mission_summary.text = str(mission.summary)
-			launch_button.text = "START TRAINING" if bool(mission.tutorial) else "DEPLOY TO POST"
 	var unlocked := Game.campaign.can_launch(selected_post, selected_mission)
-	launch_button.disabled = not unlocked
-	_status.text = "READY FOR DISPATCH" if unlocked else ("FINISH FIRST LIGHT TO UNLOCK" if not Game.campaign.tutorial_complete() else "COMPLETE THE PRECEDING ASSIGNMENT")
+	_status.text = "CLICK A MISSION TO DEPLOY" if unlocked else ("FINISH FIRST LIGHT TO UNLOCK" if not Game.campaign.tutorial_complete() else "COMPLETE THE PRECEDING ASSIGNMENT")
 	if Game.campaign.profile_error != "": _status.text = "PROGRESS SAVE UNAVAILABLE"
 	_random.disabled = not Game.campaign.tutorial_complete()
 	for post: Dictionary in Game.campaign.catalog():
@@ -237,5 +232,5 @@ func _draw() -> void:
 	legend("RANDOM FIELD ASSIGNMENT", Vector2(59, 701), 23, AMBER)
 	legend("A different tower facing, terrain, wind and target challenge." if Game.campaign.tutorial_complete() else "Complete First light to open generated posts and operational assignments.", Vector2(61, 728), 14, PAPER)
 	legend("KEYS SAVED / CHECK YOUR MICROPHONE IN VOICE SETTINGS" if voice_ready else "SET UP YOUR MICROPHONE AND API KEYS IN VOICE SETTINGS", Vector2(527, 766), 11, AMBER)
-	legend("HOLD T: TALK / X: A-B / N: MANUAL / TAB: NOTES", Vector2(527, 791), 12, PAPER.darkened(0.05))
+	legend("HOLD E: TALK / X: A-B / N: MANUAL / TAB: NOTES", Vector2(527, 791), 12, PAPER.darkened(0.05))
 	for at: Vector2 in [Vector2(17, 17), Vector2(1263, 17), Vector2(17, 803), Vector2(1263, 803)]: screw(at)

@@ -17,7 +17,7 @@ var radio_available := false
 var transmitting := false
 var mouse_transmitting := false
 var transmit_slot := "A"
-var ptt_binding := "T"
+var ptt_binding := "E"
 var ab_binding := "X"
 
 var _error_label: Label

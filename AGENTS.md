@@ -9,7 +9,7 @@ finished implementation for this scope, with duplicated and obsolete paths remov
 ## User requirements that constrain changes
 
 - Keep the pointer visible; hold right mouse and drag to look. Operate machinery
-  on the 3D objects. No E prompts, modal station screens or station teleport buttons.
+  on the 3D objects. No station-entry prompts, modal station screens or station teleport buttons.
 - Visual equipment changes require finished Blender-authored props, imported as
   GLBs with editable source retained. Include construction, materials, fasteners,
   wear and readable details. No single-primitive placeholder props, even for tests.
@@ -70,7 +70,7 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   automatically; no passphrase or unlock prompt. Browser keys use Web Crypto /
   IndexedDB, desktop app-data encryption. No credentials in repo, exports, logs,
   comparison reports or test fixtures. Tests explicitly disable persistence.
-- T is held PTT, X switches A/B by default; settings allow rebinding. Operate only
+- E is held PTT, X switches A/B by default; settings allow rebinding. Operate only
   near the radio. Release/focus loss/pause/device loss must end capture. Late or
   duplicate results cannot act after a cancelled call, pass or session. No global
   battlefield pause for network latency; use the bounded voice approach window.
@@ -85,7 +85,8 @@ finished implementation for this scope, with duplicated and obsolete paths remov
   table angles. Keep the stair rails clear of signs and their mounts; tools stay clear of the vent.
   The elevated windsock points downwind and clears its mast/hood when hanging.
 - The home screen is a country atlas: posts, mission lists, saved unlocks and a
-  generated-assignment section. Complete the three-lesson untimed tutorial first.
+  generated-assignment section. Mission rows launch directly when unlocked; post
+  pins select a dossier, and locked rows remain nonlaunching previews. Complete the three-lesson untimed tutorial first.
   Keep the startup brief to six short workflow steps and a small control footer;
   detailed guidance belongs on the typewriter, wall drill and held radio manual.
   Fixed and generated posts must change the actual environment and orientation,

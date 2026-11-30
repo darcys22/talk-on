@@ -173,7 +173,7 @@ func _process(delta: float) -> void:
 		home.voice_ready = ready
 		home.queue_redraw()
 	var voice_config := voice.settings()
-	hud.ptt_binding = str(voice_config.get("ptt_key", "T"))
+	hud.ptt_binding = str(voice_config.get("ptt_key", "E"))
 	hud.ab_binding = str(voice_config.get("ab_key", "X"))
 	if mode == "walk":
 		if ranging.optics_active:
@@ -196,7 +196,7 @@ func _input(event: InputEvent) -> void:
 	# paper or a Control consumed the original key-down.
 	if event is InputEventKey and not event.pressed and not _ptt_context.is_empty():
 		var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
-		if code == OS.find_keycode_from_string(str(voice.settings().get("ptt_key", "T"))):
+		if code == OS.find_keycode_from_string(str(voice.settings().get("ptt_key", "E"))):
 			_end_ptt()
 			get_viewport().set_input_as_handled()
 			return
@@ -237,7 +237,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if mode == "walk":
 		var config := voice.settings()
-		if key == OS.find_keycode_from_string(str(config.get("ptt_key", "T"))):
+		if key == OS.find_keycode_from_string(str(config.get("ptt_key", "E"))):
 			_begin_ptt()
 			get_viewport().set_input_as_handled()
 			return

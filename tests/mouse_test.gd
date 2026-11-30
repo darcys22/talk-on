@@ -49,8 +49,8 @@ func _run() -> void:
 	_main.voice_persistent = false
 	add_child(_main)
 	await _frames(4)
-	await _click_control(_main.views.title.find_child("StartButton", true, false))
-	if not _check(_main.mode == "walk" and Game.running, "native title button starts the real mission"):
+	await _click_control(_main.views.title.find_child("MissionChoice1", true, false))
+	if not _check(_main.mode == "walk" and Game.running, "clicking the First light mission starts the real mission directly"):
 		return
 	Sound.set_muted(true, false)
 	_main.valley.set_process(false)

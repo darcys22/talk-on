@@ -34,8 +34,9 @@ fixed scenery while preserving moving equipment and identified units/effects.
 
 ## Assignment lifecycle
 
-1. The atlas selects a post and mission. `Main.start_assignment(post, mission,
-   seed)` calls `Game.start_assignment`.
+1. Atlas pins select a post dossier; clicking an unlocked mission row starts it
+   directly. `Main.start_assignment(post, mission, seed)` calls
+   `Game.start_assignment`.
 2. `Campaign.launch` checks the saved prerequisites and creates a bundle. Its
    seeded generator resolves the geography, targets, wind, AIR nets, chart bounds
    and grid origin together. Tutorial followups are already prepared lesson data.
@@ -160,7 +161,9 @@ objective events; the radio log follows its identified text events.
 The two routes share capture format (24 kHz mono PCM16), schema and gameplay rules.
 Cartesia uses manual streaming recognition/finalize plus Sonic speech; OpenAI uses
 live transcription/commit and prepared Realtime speech. HTTP/WebSocket wrappers
-own deadlines, sanitized errors and cancellation. Speech is buffered, bounded and
+own deadlines, sanitized errors and cancellation. Token acquisition precedes socket
+processing and its connection deadline; late tokens after cancellation cannot
+open streams. Speech is buffered, bounded and
 checked before playback, with explicit stop deadlines on both platform backends.
 
 Browser `assets/voice/local_voice.js` supplies getUserMedia, Web Crypto/IndexedDB,
@@ -172,6 +175,13 @@ pause, device loss and session exits cancel capture and discard late results.
 
 Browser credentials are encrypted with a generated non-exportable AES-GCM key,
 with a unique nonce per save and a stable IndexedDB name across versioned URLs.
+Voice settings carry a binding-schema version. Loading unversioned legacy T
+PTT changes it once to E and persists the marker; other bindings are preserved.
+Normal settings saves mark the current version, so an explicit later T rebind
+survives reload. Desktop migration rewrites only the settings file, leaving the
+credential vault and encryption key untouched; browser migration saves through
+the existing encrypted device boundary.
+
 Desktop credentials use automatically generated local encryption in app-data,
 outside the repository. No unlock passphrase, shared API key or server is used.
 `persist_settings=false` is an explicit host option set before constructing test
@@ -197,7 +207,9 @@ rows also carry source/continuation IDs, and their click regions use the visible
 glyph bounds. Notes and free writing share one full-height scroll container.
 Reference cards have independent serials, immutable snapshots, mounts, offsets
 and stacking order; the active-card getters are selection views of this registry.
-There is one card implementation, not a replacement card on every print.
+There is one card implementation, not a replacement card on every print. Radio
+mounts scale the authored card by two in local X/Y; its hit, clamping and collision
+bounds use that same size. Other mounts retain the original 13 × 9 cm size.
 
 `Main` routes visible pointer input by distance and foreground occlusion. Native
 paper controls receive events through `WorldSurface`; authored mechanisms receive
