@@ -2068,7 +2068,9 @@ def add_room_details(parent):
 
 def add_roof_windsock(roof):
     """Swivel, real open cloth shell and articulated stitched fabric sections."""
-    support = group("RoofWindsockMast", roof)
+    # Preserve the tall fixed mast as its own batch. Joining it to the rail
+    # makes the entire skyline look occupied to the optical near-clip test.
+    support = group("RoofWindsockMast", roof, dynamic=True)
     rod(support, "Windsock upper mast bridge", (-5.31,5.98,-2.12), (-5.31,5.98,-1.08), .027, STEEL, 28)
     for z in (-2.12,-1.08):
         rod(support, "Windsock bridge bolted riser", (-5.31,5.75,z), (-5.31,5.99,z), .026, OLIVE, 28)
@@ -2370,86 +2372,351 @@ def roof(parent, width, length, rise, at, palette=IRON):
     return mesh(parent, "Folded standing seam roof", [(x - width / 2, y, z - length / 2), (x + width / 2, y, z - length / 2), (x, y + rise, z - length / 2), (x - width / 2, y, z + length / 2), (x + width / 2, y, z + length / 2), (x, y + rise, z + length / 2)], [(0, 3, 5, 2), (2, 5, 4, 1), (0, 2, 1), (3, 4, 5), (0, 1, 4, 3)], palette, 0.02)
 
 
+# One original, mip-padded material atlas for the three rural compounds.
+ASHLAR, FLINT, LIME, SLATE, PANTILE, OXBLOOD, OAK, VERDIGRIS = range(8)
+MORTAR, IRONWORK, PANES, STAINED, BRICK, STRAW, GOLD, IVORY = range(8, 16)
+RURAL = None
+
+
+def rural_material():
+    global RURAL
+    if RURAL is not None:
+        return RURAL
+    rng = np.random.default_rng(721)
+    palette = [
+        (187, 172, 140), (123, 116, 99), (224, 213, 177), (59, 68, 77),
+        (150, 76, 48), (155, 54, 35), (100, 69, 43), (50, 87, 78),
+        (146, 137, 121), (35, 35, 33), (30, 43, 48), (58, 82, 99),
+        (147, 84, 57), (189, 149, 78), (207, 149, 62), (224, 217, 194),
+    ]
+    atlas = Image.new("RGB", (SIZE, SIZE))
+    for i, colour in enumerate(palette):
+        surface = Image.new("RGB", (TILE, TILE), colour)
+        draw = ImageDraw.Draw(surface)
+
+        def shade(change):
+            return tuple(max(0, min(255, round(c + change))) for c in colour)
+
+        # Irregular joints, staggered slate courses and streaks of lime run-off.
+        if i in (ASHLAR, FLINT, SLATE, PANTILE, BRICK):
+            h = (9 if i == BRICK else 8 if i in (SLATE, PANTILE) else 14)
+            for row in range(TILE // h + 1):
+                y, x = row * h, -int(rng.integers(5, 23))
+                while x < TILE:
+                    w = int(rng.integers(16, 39)) if i in (ASHLAR, FLINT) else 19 if i == BRICK else 12
+                    tone = int(rng.normal(0, 9))
+                    draw.rectangle((x, y, x + w, y + h), fill=shade(tone), outline=shade(tone - 22))
+                    draw.line((x + 1, y + 1, x + w - 1, y + 1), fill=shade(tone + 12))
+                    x += w
+        if i in (OXBLOOD, OAK, VERDIGRIS):
+            for x in range(0, TILE, 8):
+                tone = int(rng.normal(0, 9))
+                draw.rectangle((x, 0, x + 7, TILE), fill=shade(tone))
+                draw.line((x, 0, x, TILE), fill=shade(tone - 36))
+                draw.line((x + 1, 0, x + 1, TILE), fill=shade(tone + 13))
+            for _ in range(340):
+                x, y = rng.integers(TILE, size=2)
+                draw.line((x, y, x, y + rng.integers(4, 50)), fill=shade(rng.normal(0, 17)))
+        if i == STRAW:
+            for _ in range(2700):
+                x, y = rng.integers(TILE, size=2)
+                draw.line((x, y, x + rng.integers(-8, 9), y + rng.integers(2, 17)), fill=shade(rng.normal(0, 28)))
+        if i == STAINED:
+            for y in range(-8, TILE + 8, 8):
+                for x in range((y // 8 % 2) * 8, TILE + 8, 16):
+                    tone = rng.choice([PANES, STAINED, OXBLOOD, GOLD, STAINED, VERDIGRIS])
+                    draw.polygon([(x - 8, y), (x, y - 8), (x + 8, y), (x, y + 8)],
+                                 fill=palette[tone], outline=palette[IRONWORK])
+        mottling = rng.normal(0, 4, (TILE, TILE))
+        for scale, amplitude in [(5, 9), (27, 5), (73, 3)]:
+            noise = Image.fromarray(rng.normal(0, amplitude, (scale, scale)).astype(np.float32))
+            mottling += np.asarray(noise.resize((TILE, TILE), Image.Resampling.BICUBIC))
+        pixels = np.clip(np.asarray(surface) + mottling[:, :, None], 0, 255).astype(np.uint8)
+        atlas.paste(Image.fromarray(pixels), (i % 4 * TILE, i // 4 * TILE))
+    path = TEXTURES / "rural_masonry.png"
+    atlas.save(path, optimize=True)
+    previous = bpy.data.images.get(path.name)
+    if previous:
+        bpy.data.images.remove(previous)
+    RURAL = image_material("Stone, slate and weatherboard", path.name, 0.92)
+    return RURAL
+
+
+class RuralBuilding:
+    """Closed, editable masonry and carpentry sections in one UV-mapped Blender mesh."""
+
+    def __init__(self):
+        self.points, self.faces, self.tiles = [], [], []
+        self.face()
+
+    def face(self, at=(0, 0, 0), quarter_turns=0):
+        # Reuse the actual joinery on gable ends and side elevations.
+        self.origin = Vector(at)
+        self.right = Vector(((1, 0, 0), (0, 0, -1), (-1, 0, 0), (0, 0, 1))[quarter_turns % 4])
+        self.out = self.right.cross(Vector((0, 1, 0)))
+
+    def section(self, a, b, tile):
+        start, count = len(self.points), len(a)
+        for x, y, z in a + b:
+            self.points.append(self.origin + self.right * x + Vector((0, y, 0)) + self.out * z)
+        self.faces.extend([tuple(range(start, start + count)), tuple(range(start + count, start + 2 * count))])
+        for i in range(count):
+            j, k = start + i, start + (i + 1) % count
+            self.faces.append((j, k, k + count, j + count))
+        self.tiles.extend([tile] * (count + 2))
+
+    def profile(self, outline, z, depth, tile):
+        self.section([(x, y, z - depth / 2) for x, y in outline],
+                     [(x, y, z + depth / 2) for x, y in outline], tile)
+
+    def block(self, at, size, tile):
+        x, y, z = at
+        w, h, d = size
+        self.profile([(x + u * w / 2, y + v * h / 2) for u, v in [(-1, -1), (1, -1), (1, 1), (-1, 1)]], z, d, tile)
+
+    def beam(self, a, b, radius, tile, sides=4, end_radius=None):
+        axis = (Vector(b) - Vector(a)).normalized()
+        right = axis.orthogonal().normalized()
+        up = axis.cross(right)
+
+        def ring(centre, r):
+            angles = [(i + 0.5) * math.tau / sides for i in range(sides)]
+            return [Vector(centre) + (right * math.cos(t) + up * math.sin(t)) * r for t in angles]
+
+        self.section(ring(a, radius), ring(b, end_radius if end_radius is not None else radius), tile)
+
+    def roof(self, at, width, depth, rise, tile, trim):
+        x, y, z = at
+        for sign in (-1, 1):
+            end = x + sign * width / 2
+            slope = [(end, y), (x, y + rise), (x, y + rise + .26), (end, y + .26)]
+            self.profile(slope, z, depth, tile)
+            for front in (-1, 1):
+                self.beam((end, y, z + front * depth / 2), (x, y + rise, z + front * depth / 2), .23, trim)
+        self.beam((x, y + rise + .22, z - depth / 2), (x, y + rise + .22, z + depth / 2), .18, tile, 8)
+
+    def finish(self, name):
+        root = group(name)
+        obj = mesh(root, name + " masonry and joinery", self.points, self.faces, 0, 0)
+        obj.data.materials.clear()
+        obj.data.materials.append(rural_material())
+        del obj["atlas_palette"]
+        uv = obj.data.uv_layers.new(name="UVMap")
+        # Follow the vertical grain of the boards and the fall of each slope.
+        # Small details sample part of a tile so mortar never scales to a pinhead.
+        for poly, tile in zip(obj.data.polygons, self.tiles, strict=True):
+            axis = max(range(3), key=lambda i: abs(poly.normal[i]))
+            coords = [obj.data.vertices[i].co for i in poly.vertices]
+            us = [v.y if axis == 0 else v.x for v in coords]
+            vs = [v.y if axis == 2 else v.z for v in coords]
+            if axis == 2 and max(us) - min(us) < max(vs) - min(vs):
+                us, vs = vs, us
+            span = 4 if tile in (STAINED, BRICK, OAK, VERDIGRIS) else 12
+            du, dv = max(span, max(us) - min(us)), max(span, max(vs) - min(vs))
+            for index, u, v in zip(poly.loop_indices, us, vs):
+                uv.data[index].uv = ((tile % 4 + .025 + .95 * (u - min(us)) / du) / 4,
+                                     (3 - tile // 4 + .025 + .95 * (v - min(vs)) / dv) / 4)
+        return root
+
+
+def fence(b, start, end, z):
+    count = math.ceil((end - start) / 3.5)
+    for i in range(count + 1):
+        x = start + (end - start) * i / count
+        b.block((x, .78, z), (.24, 1.56, .24), OAK)
+        for y in (.58, 1.19):
+            b.beam((x, y, z + .16), (x, y, z + .26), .046, IRONWORK, 6)
+    for y in (.58, 1.19):
+        b.block(((start + end) / 2, y, z + .17), (end - start, .18, .09), OAK)
+
+
+def hay_rick(b, x, z):
+    for layer in range(3):
+        for i in range(3 - layer):
+            u, v = x + (i - 1 + layer / 2) * 1.64, .53 + 1.06 * layer
+            b.block((u, v, z), (1.60, 1.06, 2.4), STRAW)
+            for offset in (-.5, .5):
+                b.block((u + offset, v, z), (.055, 1.08, 2.44), OAK)
+
+
 def build_barn():
-    root = group("RedTimberBarn")
-    box(root, "Stone barn plinth", (25, 0.9, 15), (0, 0.45, 0), CONCRETE, 0.2)
-    box(root, "Timber clad barn", (24, 10.9, 14), (0, 6.25, 0), RED, 0.18)
-    roof(root, 26, 16, 4.2, (0, 11.7, 0))
+    b = RuralBuilding()
+    # The flared gambrel sits over a real red-board gable. Leave the centre
+    # sliding doors parted around the shadow of the threshing floor.
+    b.block((0, .42, 0), (24.4, .84, 14.35), FLINT)
+    b.profile([(-12, .8), (-12, 8.7), (-8, 13.8), (0, 16.1), (8, 13.8), (12, 8.7), (12, .8)], 0, 14, OXBLOOD)
     for side in (-1, 1):
-        for i in range(15):
-            box(root, "Barn siding batten", (0.13, 10.6, 0.13), (-11.4 + i * 1.63, 6.2, side * 7.07), WOOD, 0.03)
-    box(root, "Double sliding barn door", (8.4, 7.8, 0.19), (0, 4.7, 7.17), WOOD, 0.08)
-    for side in (-1, 1):
-        rod(root, "Door diagonal brace", (side * 0.2, 1.0, 7.31), (side * 3.9, 8.3, 7.31), 0.10, CREAM, 4)
-        box(root, "White barn corner trim", (0.3, 10.8, 0.3), (side * 11.9, 6.25, 7.08), CREAM, 0.04)
-    box(root, "Door runner", (10.1, 0.28, 0.36), (0, 8.86, 7.2), STEEL, 0.03)
-    box(root, "Hay loft aperture", (3.1, 2.0, 0.15), (0, 11.4, 7.2), BAKELITE, 0.03)
-    for i in range(9):
-        rod(root, "Ridge standing seam", (-12.9 + i * 3.2, 11.75 + (1 - abs(-12.9 + i * 3.2) / 13) * 4.2, -8), (-12.9 + i * 3.2, 11.75 + (1 - abs(-12.9 + i * 3.2) / 13) * 4.2, 8), 0.045, STEEL, 6)
-    for side in (-1, 1):
-        for x in (-9, -6, -3, 3, 6, 9):
-            rod(root, "Barn timber knee brace", (x, 8.3, side * 7.12), (x + (1.4 if x < 0 else -1.4), 10.5, side * 7.12), .10, WOOD, 4)
-        rod(root, "Barn gable tie beam", (-11.8, 11.55, side * 7.15), (11.8, 11.55, side * 7.15), .14, WOOD, 4)
-        rod(root, "Barn exposed gable king post", (0, 11.55, side * 7.15), (0, 15.3, side * 7.15), .12, WOOD, 4)
-        for direction in (-1, 1):
-            rod(root, "Barn exposed roof diagonal", (direction * 8.8, 11.55, side * 7.15), (0, 15.3, side * 7.15), .12, WOOD, 4)
-    for i in range(25):
-        x = -11.5 + i * .96
+        b.profile([(side * 12.7, 8.2), (side * 8, 13.8), (side * 8, 14.2), (side * 12.7, 8.6)], 0, 15.8, SLATE)
+        b.block((side * 12.56, 8.28, 0), (.31, .39, 15.86), IVORY)
+        b.block((side * 8, 14.03, 0), (.26, .26, 15.85), MORTAR)
+        for front in (-1, 1):
+            b.beam((side * 12.7, 8.25, front * 7.94), (side * 8, 13.89, front * 7.94), .26, IVORY)
+            b.block((side * 11.94, 4.68, front * 7.02), (.34, 7.86, .32), IVORY)
+            for x in (1.6, 3.8, 6, 8.2, 10.4):
+                b.block((side * x, 5.12, front * 7.06), (.12, 8.57, .13), OXBLOOD)
+            b.beam((side * 7.4, 9.4, front * 7.17), (0, 15.54, front * 7.17), .19, OAK)
+        for z in (-4.5, 0, 4.5):
+            b.block((side * 12.06, 5.92, z), (.17, 2.08, 3.3), IVORY)
+            b.block((side * 12.18, 5.92, z), (.14, 1.7, 2.94), PANES)
+            b.block((side * 12.25, 5.92, z), (.16, .1, 3), IVORY)
+            for shift in (-.49, .49):
+                b.block((side * 12.26, 5.92, z + shift), (.15, 1.76, .1), IVORY)
+        b.block((0, 9.36, side * 7.18), (22, .28, .24), OAK)
+    b.roof((0, 13.78, 0), 16.34, 15.9, 2.36, SLATE, IVORY)
+    for centre, y, z, w, h in [(0, 4.01, 7.18, 8.1, 7.85), (0, 11.65, 7.30, 4.7, 4)]:
+        b.block((centre, y, z), (w, h, .24), IRONWORK)
         for side in (-1, 1):
-            box(root, "Individually weathered barn siding plank", (.90, 8.3, .055), (x, 5.6, side * 7.10), RED if i % 5 else RUST, .012)
-    return root
+            x = side * (w * .25 + (1.05 if y < 6 else 2.0))
+            b.block((x, y, z + .20), (w / 2, h, .21), OXBLOOD)
+            for sign in (-1, 1):
+                b.block((x + sign * (w / 4 - .1), y, z + .36), (.24, h, .17), IVORY)
+                b.block((x, y + sign * (h / 2 - .13), z + .36), (w * .5 - .28, .25, .17), IVORY)
+                b.beam((x - w * .23, y + sign * h * .46, z + .35),
+                       (x + w * .23, y - sign * h * .46, z + .35), .145, IVORY)
+            for offset in (-.17, .17):
+                b.block((x + w * offset, y + h * .50, z + .49), (.2, .6, .13), IRONWORK)
+        b.block((0, y + h / 2 + .16, z + .36), (w + 4.8, .26, .21), IRONWORK)
+    for x in (-8.4, 8.4):
+        b.block((x, 5.43, 7.17), (3.32, 2.23, .14), IVORY)
+        b.block((x, 5.43, 7.31), (2.96, 1.86, .16), PANES)
+        b.block((x, 5.43, 7.42), (3, .14, .12), IVORY)
+        for offset in (-.5, .5):
+            b.block((x + offset, 5.43, 7.43), (.14, 1.9, .12), IVORY)
+    b.block((0, 15.48, 8.32), (.41, .39, 3.08), OAK)
+    b.beam((-.19, 15.09, 9.31), (.19, 15.09, 9.31), .36, IRONWORK, 12)
+    b.beam((0, 15, 9.58), (0, 10.8, 9.58), .054, OAK, 6)
+    # Louvered roof lantern and a forged weather vane.
+    b.block((0, 17.28, -1.4), (2.72, 3.32, 2.72), IVORY)
+    for k in range(4):
+        b.face((0, 0, -1.4), k)
+        b.block((0, 17.62, 1.40), (2.11, 1.91, .14), IRONWORK)
+        for i in range(5):
+            b.block((0, 16.94 + i * .34, 1.52), (2.1, .13, .21), MORTAR)
+    b.face()
+    b.beam((0, 18.93, -1.4), (0, 20.47, -1.4), 2.61, SLATE, 4, .18)
+    b.beam((0, 20.4, -1.4), (0, 21.95, -1.4), .09, IRONWORK, 8)
+    b.beam((-1.35, 21.53, -1.4), (1.35, 21.53, -1.4), .074, IRONWORK)
+    b.profile([(-1.72, 21.52), (-.95, 21.9), (-.95, 21.14)], -1.4, .09, GOLD)
+    b.block((1.05, 21.53, -1.4), (.67, .66, .09), GOLD)
+    # Lean-to, hay and a split paddock fence.
+    b.profile([(-19.9, 3.65), (-11.88, 5.07), (-11.88, 5.35), (-19.9, 3.93)], 0, 13, SLATE)
+    for z in (-6, 0, 6):
+        b.block((-19.22, 1.92, z), (.34, 3.84, .34), OAK)
+        b.beam((-19.24, 2.51, z), (-17.26, 4.15, z), .18, OAK)
+    hay_rick(b, -15.72, 3.93)
+    hay_rick(b, 8.94, 9.11)
+    fence(b, -22, -6.4, 15)
+    fence(b, 8, 21.5, 15)
+    return b.finish("RedTimberBarn")
 
 
-def arched_nave_window(parent, at, width, height):
-    x, y, z = at
-    profile = [(-width * 0.5, -height * 0.5), (-width * 0.5, height * 0.5 - width * 0.5)]
-    for i in range(13):
-        angle = math.pi - i * math.pi / 12
-        profile.append((math.cos(angle) * width * 0.5, height * 0.5 - width * 0.5 + math.sin(angle) * width * 0.5))
-    profile += [(width * 0.5, -height * 0.5)]
-    vertices = [(x, y + v, z + u) for u, v in profile]
-    mesh(parent, "Arched recessed leaded window", vertices, [tuple(range(len(vertices))), tuple(reversed(range(len(vertices))))], BLUE, 0)
-    for index in range(len(profile)):
-        a, b = profile[index], profile[(index + 1) % len(profile)]
-        rod(parent, "Carved arch stone surround", (x, y + a[1], z + a[0]), (x, y + b[1], z + b[0]), 0.12, CONCRETE, 6)
-    rod(parent, "Window central lead mullion", (x * 1.002, y - height * 0.48, z), (x * 1.002, y + height * 0.40, z), 0.035, IRON, 8)
-    rod(parent, "Window horizontal lead transom", (x * 1.002, y - 0.15, z - width * 0.46), (x * 1.002, y - 0.15, z + width * 0.46), 0.032, IRON, 8)
+def church_arch(b, x, y, z, radius, spring, material):
+    """Round-headed infill, projecting jambs and a ring of cut voussoirs."""
+    crown = y + spring
+    trim = min(.34, radius * .26)
+
+    def arc(i, r):
+        angle = i * math.pi / 12
+        return x + math.cos(angle) * r, crown + math.sin(angle) * r
+
+    outline = [(x - radius, y), (x + radius, y)] + [arc(i, radius) for i in range(13)]
+    b.profile(outline, z + .08, .20, material)
+    for sign in (-1, 1):
+        b.block((x + sign * (radius + trim / 2), y + spring / 2, z + .17), (trim, spring, .42), ASHLAR)
+        b.block((x + sign * (radius + trim / 2), crown, z + .24), (trim * 1.6, trim, .52), IVORY)
+    for i in range(12):
+        r = radius + trim * (1.3 if i in (5, 6) else 1)
+        b.profile([arc(i, radius), arc(i + 1, radius), arc(i + 1, r), arc(i, r)], z + .18, .45,
+                  ASHLAR if i % 3 else MORTAR)
+    b.block((x, y, z + .22), (radius * 2 + trim * 3, .25, .66), ASHLAR)
+    if material == STAINED:
+        b.block((x, y + (spring + radius) / 2, z + .24), (.155, spring + radius, .20), ASHLAR)
+        for h in (crown, y + spring / 2):
+            b.block((x, h, z + .25), (2 * radius, .13, .16), IRONWORK)
+    if material == IRONWORK:
+        for i in range(6):
+            b.block((x, y + (i + .44) * spring / 6, z + .25), (radius * 2, .19, .22), OAK)
 
 
 def build_church():
-    root = group("StoneVillageChurch")
-    box(root, "Church foundation", (17.5, 0.9, 31.5), (0, 0.45, 0), CONCRETE, 0.15)
-    box(root, "Limestone nave", (16, 12, 30), (0, 6.8, 0), CREAM, 0.22)
-    roof(root, 18, 32, 5.7, (0, 12.8, 0))
-    box(root, "Bell tower", (7.7, 31, 7.7), (0, 16, -14), CONCRETE, 0.3)
-    rod(root, "Octagonal spire", (0, 31.5, -14), (0, 44, -14), 5.3, IRON, 8, 0)
-    rod(root, "Spire cross stem", (0, 43.8, -14), (0, 47, -14), 0.14, IRON, 8)
-    rod(root, "Spire cross arm", (-1.0, 45.8, -14), (1.0, 45.8, -14), 0.13, IRON, 8)
+    b = RuralBuilding()
+    b.block((0, .44, 0), (17.6, .88, 31.5), FLINT)
+    b.profile([(-8, .82), (8, .82), (8, 12.26), (0, 18.03), (-8, 12.26)], 0, 30, ASHLAR)
+    b.roof((0, 11.65, 0), 18, 31.76, 6.5, SLATE, MORTAR)
+    # Stone nave with stepped buttresses and inset leadlights.
     for side in (-1, 1):
-        for z in (-10, -3, 4, 11):
-            box(root, "Stone buttress", (0.9, 9.2, 1.15), (side * 8.15, 4.9, z), CONCRETE, 0.10)
-            arched_nave_window(root, (side * 8.10, 8.5, z + 2.1), 1.55, 3.6)
-        box(root, "Belfry louver opening", (0.07, 4.6, 2.7), (side * 3.88, 26.0, -14), BAKELITE, 0.02)
-        for y in range(24, 29):
-            box(root, "Belfry louver", (0.10, 0.18, 2.8), (side * 3.94, y, -14), WOOD, 0.02)
-    box(root, "Recessed oak church door", (3.2, 5.6, 0.14), (0, 3.4, 15.08), WOOD, 0.10)
-    for i in range(6):
-        box(root, "Door strap ironwork", (2.9, 0.09, 0.04), (0, 1.0 + i * 0.83, 15.18), IRON, 0.02)
-    box(root, "Church steps", (5.2, 0.4, 2.4), (0, 0.2, 16.1), CONCRETE, 0.10)
-    for y in (1.8, 3.4, 5.0, 6.6, 8.2, 9.8, 11.4):
-        for side in (-1, 1):
-            box(root, "Limestone nave masonry course", (.11, .09, 29.5), (side * 8.04, y, 0), CONCRETE, .012)
-        box(root, "Church front dressed stone course", (15.9, .09, .12), (0, y, 15.06), CONCRETE, .012)
-    for y in range(2, 31, 2):
-        for side in (-1, 1):
-            box(root, "Bell tower ashlar horizontal course", (.10, .10, 7.7), (side * 3.88, y, -14), CREAM, .012)
-            box(root, "Bell tower front ashlar course", (7.7, .10, .10), (0, y, -14 + side * 3.88), CREAM, .012)
+        b.face((side * 8, 0, 0), side)
+        b.block((0, 11.72, .16), (30.6, .46, .7), MORTAR)
+        for i in range(5):
+            x = -14.4 + 7.2 * i
+            b.block((x, 5.46, .48), (1.28, 10.9, 1.06), FLINT)
+            b.block((x, 2.9, 1.14), (1.5, 5.8, 1.04), FLINT)
+            for y, depth in [(5.9, 1.76), (10.98, 1.13)]:
+                b.block((x, y, depth / 2), (1.62, .35, depth), ASHLAR)
+            if i != 4:
+                church_arch(b, x + 3.6, 3.24, 0, 1.44, 5.53, STAINED)
+    b.face()
+    # Front rose, deeply layered tympanum, porch and wrought strap hinges.
+    for z, r, tile in [(15.2, 3.05, FLINT), (15.45, 2.78, IVORY), (15.61, 2.46, STAINED)]:
+        b.beam((0, 11.32, 14.96), (0, 11.32, z), r, tile, 32)
+    for i in range(12):
+        t = i * math.tau / 12
+        end = (math.cos(t) * 2.55, 11.32 + math.sin(t) * 2.55, 15.65)
+        b.beam((0, 11.32, 15.65), end, .115, ASHLAR, 6)
+    b.beam((0, 11.32, 15.59), (0, 11.32, 15.86), .68, IVORY, 16)
+    b.beam((0, 11.32, 15.83), (0, 11.32, 15.93), .47, STAINED, 16)
+    b.block((0, 3.47, 16.14), (7.52, 5.54, 2.5), FLINT)
+    b.profile([(-3.76, 6.22), (3.76, 6.22), (0, 7.92)], 16.14, 2.5, ASHLAR)
+    b.roof((0, 6.08, 16.39), 8.33, 3.13, 1.98, SLATE, IVORY)
+    church_arch(b, 0, .96, 17.39, 1.79, 3.24, OAK)
+    b.block((0, 3.43, 17.66), (.11, 5.05, .18), IRONWORK)
+    for step in range(5):
+        b.block((0, (step + 1) * .096, 19.2 - step * .24), (6.88 - step * .29, (step + 1) * .192, 3.4 - step * .48), MORTAR)
     for side in (-1, 1):
-        box(root, "Stone nave eaves cornice", (.55, .28, 30.4), (side * 8.10, 12.56, 0), CONCRETE, .04)
-    for z in (-14.8, 14.8):
-        rod(root, "Gable roof rake flashing", (-8.6, 12.9, z), (0, 18.4, z), .08, STEEL, 6)
-        rod(root, "Gable roof rake flashing", (0, 18.4, z), (8.6, 12.9, z), .08, STEEL, 6)
-    return root
+        b.block((side * 6.95, 5.78, 15.53), (1.39, 11.56, 1.12), FLINT)
+        for y in (1, 5.8, 11.55):
+            b.block((side * 6.95, y, 15.53), (1.63, .35, 1.41), ASHLAR)
+        for y in (1.65, 3.6):
+            b.block((side * 1.09, y, 17.71), (1.51, .14, .16), IRONWORK)
+            for x in (.54, 1.45):
+                b.beam((side * x, y, 17.74), (side * x, y, 17.86), .06, GOLD, 8)
+    # Paired bell openings under an octagonal slate spire with a flared base.
+    b.block((0, 15.21, -14), (8.5, 30.42, 8.5), ASHLAR)
+    for y, width, tile in [(19, 9, MORTAR), (22.9, 9.1, FLINT), (29.66, 9.12, MORTAR), (30.38, 9.44, IVORY)]:
+        b.block((0, y, -14), (width, .54, width), tile)
+    for side in range(4):
+        b.face((0, 0, -14), side)
+        for x in (-1.57, 1.57):
+            church_arch(b, x, 23.63, 4.25, 1.06, 4.07, IRONWORK)
+        b.block((0, 20.9, 4.33), (.74, 2.23, .2), PANES)
+        b.block((3.9, 24.64, 3.9), (1.08, 12.7, 1.08), FLINT)
+        b.block((3.9, 31.1, 3.9), (1.32, .46, 1.32), ASHLAR)
+        b.beam((3.9, 31.33, 3.9), (3.9, 34.21, 3.9), 1.07, SLATE, 4, .10)
+    b.face()
+    b.beam((0, 30.61, -14), (0, 32.82, -14), 5.26, SLATE, 8, 3.51)
+    b.beam((0, 32.82, -14), (0, 44.22, -14), 3.51, SLATE, 8, .22)
+    for i in range(8):
+        t = (i + .5) * math.tau / 8
+        b.beam((3.51 * math.cos(t), 32.82, -14 + 3.51 * math.sin(t)), (0, 44.45, -14), .094, MORTAR)
+    b.beam((0, 44.05, -14), (0, 44.81, -14), .39, GOLD, 12, .24)
+    b.beam((0, 44.54, -14), (0, 47, -14), .155, IRONWORK, 8)
+    b.beam((-1.05, 46, -14), (1.05, 46, -14), .143, IRONWORK, 8)
+    # Low capped wall with a break in front of the porch and memorial stones.
+    for side in (-1, 1):
+        b.block((side * 10.63, .61, 23), (14.74, 1.22, .63), FLINT)
+        b.block((side * 10.63, 1.29, 23), (14.74, .22, .79), ASHLAR)
+        b.block((side * 18, .61, .15), (.63, 1.22, 46.3), FLINT)
+        b.block((side * 18, 1.29, .15), (.79, .22, 46.3), ASHLAR)
+        for x in (3.35, 18):
+            b.block((side * x, 1.15, 23), (1, 2.3, 1), FLINT)
+            b.block((side * x, 2.34, 23), (1.27, .25, 1.27), ASHLAR)
+        for i in range(7):
+            x, z = side * (12.4 + 2.4 * (i % 2)), -9 + i * 4.5
+            b.block((x, .17, z), (1.36, .34, .76), FLINT)
+            b.profile([(x - .48, .3), (x + .48, .3), (x + .48, 1.56), (x, 1.83), (x - .48, 1.56)], z, .33, MORTAR)
+    b.block((0, .61, -22.7), (35.7, 1.22, .63), FLINT)
+    b.block((0, 1.29, -22.7), (35.7, .22, .79), ASHLAR)
+    return b.finish("StoneVillageChurch")
 
 
 def build_bridge():
@@ -2507,19 +2774,82 @@ def build_factory():
     return root
 
 
-def build_farm():
-    root = group("WhiteFarmstead")
-    box(root, "White plaster house", (20, 8, 12), (0, 4, 0), CREAM, 0.16)
-    roof(root, 22, 14, 4.2, (0, 8, 0), RUST)
-    box(root, "House chimney", (1.5, 5, 1.8), (6, 10.5, 0), RUST, 0.08)
-    for x in (-6, 6):
-        box(root, "Blue shuttered window", (2, 2.5, 0.1), (x, 4.8, 6.1), BLUE, 0.04)
+def farmhouse_window(b, x, y, z, shutters=True):
+    b.block((x, y, z + .1), (1.87, 2.47, .24), IVORY)
+    b.block((x, y, z + .23), (1.58, 2.11, .16), PANES)
+    b.block((x, y, z + .33), (.11, 2.2, .14), IVORY)
+    b.block((x, y + .41, z + .33), (1.66, .1, .14), IVORY)
+    b.block((x, y - 1.23, z + .23), (2.08, .21, .59), MORTAR)
+    if shutters:
         for side in (-1, 1):
-            box(root, "Timber shutter", (0.8, 2.7, 0.12), (x + side * 1.5, 4.8, 6.15), OLIVE, 0.05)
-    box(root, "Oak farmhouse door", (2, 3.4, 0.14), (0, 1.7, 6.1), WOOD, 0.07)
-    box(root, "Outbuilding walls", (10, 5.5, 10), (23, 2.75, 6), WOOD, 0.1)
-    roof(root, 12, 12, 2.8, (23, 5.5, 6), IRON)
-    return root
+            b.block((x + side * 1.41, y, z + .12), (.84, 2.37, .16), VERDIGRIS)
+            for h in (-.74, .74):
+                b.block((x + side * 1.41, y + h, z + .25), (.82, .12, .11), OAK)
+
+
+def build_farm():
+    b = RuralBuilding()
+    b.block((0, .52, 0), (20.41, 1.04, 12.46), FLINT)
+    # Long tiled ridge, dormers and paired chimney pots over a limewashed house.
+    for side in (-1, 1):
+        b.face((0, 0, 0), side)
+        for x in (-3.25, 3.25):
+            for y in (2.54, 6.17):
+                farmhouse_window(b, x, y, 10)
+        farmhouse_window(b, 0, 9.11, 10, False)
+    b.profile([(-6, .97), (6, .97), (6, 7.88), (0, 11.95), (-6, 7.88)], 0, 20, LIME)
+    b.roof((0, 7.54, 0), 13.6, 21.6, 4.58, PANTILE, IVORY)
+    b.face()
+    for side in (-1, 1):
+        for x in (-7.26, -3.64, 0, 3.64, 7.26):
+            for y in (2.54, 6.17):
+                if x == 0 and y < 4:
+                    continue
+                b.face((0, 0, 0), 0 if side == 1 else 2)
+                farmhouse_window(b, x, y, 6)
+        b.face()
+        x = side * 7.48
+        b.block((x, 11.81, 0), (1.55, 4.78, 1.22), BRICK)
+        b.block((x, 14.16, 0), (1.94, .39, 1.53), FLINT)
+        for shift in (-.41, .41):
+            b.beam((x + shift, 14.27, 0), (x + shift, 15.24, 0), .31, BRICK, 10, .26)
+            b.beam((x + shift, 15.14, 0), (x + shift, 15.35, 0), .33, FLINT, 10)
+        x = side * 3.98
+        b.profile([(x - 1.31, 8.2), (x + 1.31, 8.2), (x + 1.31, 10.46), (x, 11.45), (x - 1.31, 10.46)], 4.03, 3.3, OAK)
+        b.roof((x, 10.29, 3.64), 3.29, 4.88, 1.31, SLATE, IVORY)
+        farmhouse_window(b, x, 9.39, 5.69, False)
+        b.block((side * 9.72, 4.34, 6.05), (.57, 6.66, .23), MORTAR)
+        b.block((side * 2.19, 1.96, 8.42), (.28, 3.92, .28), OAK)
+        b.beam((side * 2.19, 2.64, 8.42), (side * 1.09, 3.69, 8.42), .15, OAK)
+    b.block((0, 1.74, 6.19), (2.02, 3.48, .28), VERDIGRIS)
+    b.block((0, 2.57, 6.37), (1.42, .99, .13), PANES)
+    b.block((0, .23, 7.47), (5.2, .46, 3.16), FLINT)
+    b.roof((0, 3.49, 7.52), 5.64, 3.34, 1.2, PANTILE, OAK)
+    # Open-front service shed and drying yard.
+    b.profile([(17.5, 0), (28.5, 0), (28.5, 4.65), (23, 7.82), (17.5, 4.65)], 4.5, 8.98, OAK)
+    b.roof((23, 4.41, 6.1), 12.36, 13.98, 3.54, SLATE, OAK)
+    b.profile([(17.5, 4.65), (28.5, 4.65), (23, 7.82)], 10.74, 3.5, OAK)
+    b.block((23, 4.43, 12.41), (11.44, .49, .43), FLINT)
+    for x in (17.62, 23, 28.38):
+        b.block((x, 2.16, 12.41), (.33, 4.32, .33), OAK)
+        if x != 23:
+            b.beam((x, 2.88, 12.41), (x + (1.38 if x < 23 else -1.38), 4.28, 12.41), .22, OAK)
+    hay_rick(b, 20.28, 10.5)
+    hay_rick(b, 25.69, 10.4)
+    # Round stone draw-well, coping, timber windlass and a tiled rain hood.
+    b.beam((-13, 0, 10), (-13, 1.35, 10), 1.72, FLINT, 16)
+    b.beam((-13, 1.35, 10), (-13, 1.67, 10), 1.87, ASHLAR, 16)
+    b.beam((-13, 1.65, 10), (-13, 1.69, 10), 1.36, IRONWORK, 16)
+    for x in (-14.5, -11.5):
+        b.block((x, 2.7, 10), (.24, 2.78, .27), OAK)
+    b.beam((-14.84, 2.79, 10), (-11.08, 2.79, 10), .21, OAK, 10)
+    b.beam((-13, 1.66, 10.21), (-13, 2.79, 10.21), .044, STRAW, 6)
+    b.roof((-13, 3.64, 10), 4.54, 3.96, 1.22, PANTILE, OAK)
+    fence(b, -17.7, -3.5, 17.7)
+    fence(b, 5.4, 30.9, 17.7)
+    b.face((-17.7, 0, 0), 1)
+    fence(b, -17.7, 11, 0)
+    return b.finish("WhiteFarmstead")
 
 
 def wheel(parent, x, y, z, radius=0.51):
@@ -2919,7 +3249,11 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--refresh-radio" in sys.argv:
+    if "--refresh-rural" in sys.argv:
+        refresh_equipment_art({"barn": build_barn, "church": build_church, "farm": build_farm})
+    elif "--refresh-room" in sys.argv:
+        refresh_equipment_art({"tower_room": build_room})
+    elif "--refresh-radio" in sys.argv:
         refresh_equipment_art({"radio":build_radio})
     elif "--refresh-manual" in sys.argv:
         refresh_equipment_art({"radio_manual":build_radio_manual},{"radio_manual":"RadioManual"})

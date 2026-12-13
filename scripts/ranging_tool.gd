@@ -13,6 +13,7 @@ const RANGEFINDER_FOV_MAX := 12.0
 const RANGEFINDER_ZOOM_STEP := 0.88
 const RANGEFINDER_MAX_RANGE := 9000.0
 const RANGE_SAMPLE_INTERVAL := 0.10
+const LENS_NEAR := .025
 
 var player: Player
 var equipped := ""
@@ -68,7 +69,7 @@ func setup(owner_player: Player) -> void:
 	_pan = tripod.find_child("PanPivot", true, false)
 	_elevation = tripod.find_child("ElevationPivot", true, false)
 	view_camera = Camera3D.new()
-	view_camera.near = 0.025
+	view_camera.near = LENS_NEAR
 	view_camera.far = RANGEFINDER_MAX_RANGE
 	view_camera.cull_mask = 1
 	add_child(view_camera)
@@ -412,6 +413,27 @@ func _update_camera() -> void:
 		view_camera.global_transform = player.camera.get_camera_transform()
 		_sync_held_aim()
 	view_camera.fov = Player.FOV_BINOCULARS if equipped == "binoculars" else rangefinder_fov
+	if optics_active and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		view_camera.near = _optical_clip_distance()
+
+
+## WebGL depth precision can lose a window or a roof trim at a kilometre.
+## Discard only a demonstrably empty volume. If even a corner could contain
+## a nearby surface, keep the original close clip. The ray always starts at
+## the lens, including while the sight is stowed or the view changes.
+func _optical_clip_distance() -> float:
+	if _range_geometry_dirty: _refresh_range_geometry()
+	var depth := 2.5
+	var h := depth * tan(deg_to_rad(view_camera.fov * .5))
+	var w := h * view_camera.get_viewport().get_visible_rect().size.aspect()
+	var bounds := view_camera.global_transform * AABB(Vector3(-w, -h, -depth), Vector3(2 * w, 2 * h, depth))
+	for part in _range_geometry:
+		if not is_instance_valid(part): continue
+		if not part.is_visible_in_tree() or part.layers & view_camera.cull_mask == 0: continue
+		if absf(part.global_basis.determinant()) < .000001: continue
+		var local := part.global_transform.affine_inverse() * bounds
+		if local.intersects(part.get_aabb()): return LENS_NEAR
+	return depth
 
 
 func hit_test(camera: Camera3D, pointer: Vector2, allow_outside: bool = false) -> Dictionary:
@@ -537,6 +559,7 @@ func _refresh_range_geometry() -> void:
 	for mesh: Mesh in _triangle_cache.keys():
 		if not live_meshes.has(mesh): _triangle_cache.erase(mesh)
 	_range_geometry_dirty = false
+	_range_sample_age = RANGE_SAMPLE_INTERVAL
 
 
 func _collect_range_geometry(node: Node) -> void:
@@ -560,7 +583,7 @@ func _refresh_live_range(force: bool = false) -> void:
 	_range_sample_age = 0.0
 	var origin := pose.origin
 	var direction := -pose.basis.z.normalized()
-	var begin := origin + direction * view_camera.near
+	var begin := origin + direction * LENS_NEAR
 	var end := origin + direction * RANGEFINDER_MAX_RANGE
 	var closest := RANGEFINDER_MAX_RANGE
 	for candidate in _range_geometry:

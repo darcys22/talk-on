@@ -167,6 +167,7 @@ func _rangefinder_readings() -> void:
 	tool._process(.11)
 	var close := tool.measurement_snapshot()
 	_check(close.has_return and float(close.slant_range) < .25, "a real near-objective obstruction is measured instead of being skipped by a forward camera offset")
+	_check(close.has_return and tool.view_camera.near < float(close.slant_range), "the optical camera keeps the nearby fabric visible")
 	var clear_glass := StandardMaterial3D.new()
 	clear_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	clear_glass.albedo_color = Color(1,1,1,.1)
@@ -176,15 +177,14 @@ func _rangefinder_readings() -> void:
 	panel.free()
 	truck.free()
 
-	var grove := ValleyAssets.wood()
-	_main.add_child(grove)
-	var forest := grove.get_child(0) as MultiMeshInstance3D
+	var forest := ValleyAssets.instances("woodland_oak", [Transform3D.IDENTITY])
+	_main.add_child(forest)
 	_check(forest != null, "the range fixture uses the game's real authored MultiMesh grove")
 	if forest != null:
 		forest.multimesh.visible_instance_count = 1
 		var authored: Array = forest.multimesh.get_meta("instance_transforms")
 		var local_centre: Vector3 = (authored[0] as Transform3D) * forest.multimesh.mesh.get_aabb().get_center()
-		grove.global_position = Vector3(500,10,50) - local_centre
+		forest.global_position = Vector3(500,10,50) - local_centre
 		var tree_point := forest.global_transform * local_centre
 		_aim_at(tool, tree_point)
 		var tree_reading := tool.measurement_snapshot()
@@ -193,7 +193,7 @@ func _rangefinder_readings() -> void:
 		tool._process(.11)
 		var no_tree := tool.measurement_snapshot()
 		_check(no_tree.has_return and float(no_tree.range) > float(tree_reading.range) + 20.0, "MultiMesh visible-instance count hides its range surfaces too")
-	grove.free()
+	forest.free()
 
 	# A flat patch tests the actual StaticBatch terrain and a pose change that
 	# is recorded in the same frame, before the normal ten-Hz refresh.

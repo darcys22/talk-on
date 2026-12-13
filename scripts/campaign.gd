@@ -144,6 +144,7 @@ func build_assignment(post_id: String, mission_id: String, seed: int = -1) -> Di
 	mission.wind.speed = float(descriptor.get("wind_speed", mission.wind.speed))
 	var valley := _base_valley.duplicate(true)
 	if random_assignment: _randomize_layout(mission, valley, rng, int(descriptor.get("difficulty", 1)))
+	valley.clearings = _landscape_clearings(post, mission, random_assignment)
 	_transform_assignment(post, mission, valley)
 	mission.air_nets = Radio.randomized_air_nets(mission.get("air_nets", []), rng)
 	if not mission.air_nets.is_empty():
@@ -232,6 +233,26 @@ func _point(point: Vector2, post: Dictionary) -> Vector2:
 	var heading := deg_to_rad(float(post.heading_degrees))
 	var shifted := point * float(post.get("scale", 1.0)) + Vector2(float(post.offset[0]), float(post.offset[1]))
 	return Vector2(shifted.x * cos(heading) + shifted.y * sin(heading), -shifted.x * sin(heading) + shifted.y * cos(heading))
+
+
+## Reserve whole meadows, including later assignments, so a fixed post has
+## one layout regardless of which mission the player visits first.
+func _landscape_clearings(post: Dictionary, mission: Dictionary, generated: bool) -> Array[Vector3]:
+	var clearings: Array[Vector3] = []
+	var layouts: Array = [mission] if generated else []
+	if not generated:
+		for entry: Dictionary in post.missions:
+			layouts.append(_templates[entry.template])
+	for layout: Dictionary in layouts:
+		for group: Array in [layout.targets, layout.friendlies]:
+			if group.is_empty(): continue
+			var centre := _centre(group)
+			var radius := 0.0
+			for item: Dictionary in group:
+				radius = maxf(radius, centre.distance_to(Vector2(item.x, item.n)))
+			var en := _point(centre, post)
+			clearings.append(Vector3(en.x, en.y, radius * float(post.scale)))
+	return clearings
 
 
 func _transform_assignment(post: Dictionary, mission: Dictionary, valley: Dictionary) -> void:

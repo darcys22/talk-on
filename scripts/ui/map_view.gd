@@ -668,7 +668,7 @@ func _draw_map_grid() -> void:
 	var river_to: Array = Game.valley.get("river_to", [_east_max, river_n])
 	var river_a := _to_map(Vector2(float(river_from[0]), float(river_from[1])))
 	var river_b := _to_map(Vector2(float(river_to[0]), float(river_to[1])))
-	var river_width := maxf(3.0, float(Game.valley.get("river_width", 38.0)) * _map_scale())
+	var river_width := maxf(3.0, float(Game.valley.get("terrain", {}).get("river_width", 40.0)) * _map_scale())
 	_chart_stroke(river_a, river_b, Color("6d8e94"), river_width)
 	_chart_stroke(river_a, river_b, Color("a0b2ae"), maxf(1, river_width * 0.35))
 	for road: Dictionary in Game.valley.get("roads", []):

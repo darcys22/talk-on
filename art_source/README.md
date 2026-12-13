@@ -1,14 +1,18 @@
 # Editable TALK-ON art
 
 The runtime uses the committed GLB scenes in `assets/models/`. The compressed
-[`talk_on_workshop.blend`](talk_on_workshop.blend) contains their editable
-geometry and packed materials. Rebuild the original art with:
+[`talk_on_workshop.blend`](talk_on_workshop.blend) contains the room, equipment,
+landmarks and vehicles. Separate galleries hold the streets, trees and lane
+furniture. Rebuild the art from the project root.
 
 ```sh
 uv run tools/build_assets.py
+uv run tools/build_town.py
+uv run tools/build_woodland.py
+uv run tools/build_fieldwork.py
 ```
 
-Run this from the project root. The script's inline dependency metadata installs
+Each script's inline dependency metadata installs
 the Blender authoring runtime and image tools through uv. Playing, importing
 the committed GLBs and exporting the game require no Blender installation.
 `.gdignore` keeps this source gallery outside Godot's import pipeline.
@@ -19,6 +23,29 @@ PNG maps live in `assets/textures/`; keep their relative paths when moving a
 GLB. Images are packed into the editable Blender source as well. Small props
 are arranged as a spaced gallery; the kilometre-scale valley ridge sits far
 to one side so it does not cover the equipment.
+
+## Valley models
+
+The barn, church and farm roots sit at survey level. Their timber boards,
+stone courses, roof details and windows use `rural_masonry.png`. To update
+just these three models and their workshop entries, run
+`uv run tools/build_assets.py --refresh-rural`.
+
+- [Town](town.blend) holds eight `town_*` modules. Street frontages face
+  Godot +Z and fit 24 × 14 m plots on 26 m centres. The market, weavers,
+  inn and gables alternate along the streets. The hall, mill, cottage and
+  cart shed have their own footprints. They share `town_masonry.png`.
+- [Woodland](woodland.blend) holds the oak, fir, poplar, copse and hedge.
+  Retain their ground origins, opaque surfaces, vertex pigment and
+  `woodland_leaves.png` when editing the crowns.
+- [Fieldwork](fieldwork.blend) includes a 10 m fence repeat along +X, a
+  hayrick group, a telephone pole and a 40 m wire span. The wires start at
+  the first pole and end on the next pole's insulators. This generator also
+  bakes the seamless `valley_noise.png` shared by ground, ridges and sky.
+
+Each repeated GLB has one mesh. Keep its local transform intact so the
+instanced mesh, bounds and optical surface coincide. The scene review uses
+the same imported models as the game.
 
 ## Current room and equipment
 
@@ -45,6 +72,11 @@ saddle clamps and mounting brackets along the full walking lane.
 X−0.10–2.15/Z−3.95–−2.40; roof slabs, ceiling ribs and deck plates stop around
 that opening. The continuous traction-plate surface avoids overlapping seam
 planes. Perimeter guards reach Y4.65, below the observer's roof eye height.
+Keep the `RoofWindsockMast` support separate from the lower roof rails at
+export. Combining their bounds would hide the empty space above the railing
+from the optical camera's near-plane check. Rebuild just the room with
+`uv run tools/build_assets.py --refresh-room`.
+
 `RoofWeatherInstrumentMast` has twin bolted posts, braces, mounting brackets
 and a rain hood outside the western walking edge. Its `WindInstrumentMount`
 is `(-5.20, 5.45, -1.60)`, with +Z facing inward along world +X.
@@ -317,5 +349,9 @@ at position Y2.85 and scale 1.25 its mounting plates meet the 3.4m ceiling.
 
 After import, `tools/capture_art.tscn` renders room/equipment/landmark views;
 `tools/capture_world.tscn` checks the actual player view and controls at two
-window sizes. Review the final rendered geometry and readable paper in-game
-before accepting a source-only change.
+window sizes. `tools/capture_valley.tscn` records the window, roof, binoculars
+and eyepiece at 1440 × 900 and 960 × 600. It includes the three posts and a
+repeatable generated assignment. Run it with both the desktop renderer and
+`--rendering-method gl_compatibility` to check distant trim and foreground
+occlusion. The [project README](../README.md#source-and-authored-assets)
+gives the capture commands.

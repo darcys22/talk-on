@@ -4,9 +4,20 @@ extends RefCounted
 
 
 static func landmark(kind: String) -> Node3D:
-	if kind == "crossroads":
+	if kind in ["crossroads", "wood"]:
 		return Node3D.new()
-	return ImportedAssets.make("factory" if kind == "chimney" else kind)
+	var node := ImportedAssets.make("factory" if kind == "chimney" else kind)
+	if kind in ["barn", "church", "farm"]:
+		_masonry(ImportedAssets.first_mesh(node).mesh)
+	return node
+
+
+# Compatibility lights in sRGB. Keep pale plaster and whitewashed boards
+# below clipping in that renderer, particularly on the sun-facing gables.
+static func _masonry(mesh: Mesh) -> void:
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		var plaster := mesh.surface_get_material(0) as BaseMaterial3D
+		plaster.albedo_color = Color(.72, .74, .78)
 
 
 static func unit(kind: String, _color: Color, friendly: bool) -> Node3D:
@@ -22,38 +33,39 @@ static func aircraft() -> Node3D:
 	return ImportedAssets.make("aircraft")
 
 
-static func wood() -> Node3D:
-	var root := Node3D.new()
-	root.name = "AuthoredBroadleafGrove"
-	var prototype := ImportedAssets.make("tree")
+## Batch one single-mesh GLB per neighbourhood. The same local transforms and
+## bounds feed both visibility culling and the live optical ray.
+static func instances(model: String, placements: Array) -> MultiMeshInstance3D:
+	var prototype := ImportedAssets.make(model)
 	var source := ImportedAssets.first_mesh(prototype)
-	if source == null:
-		prototype.free()
-		return root
+	assert(source != null and prototype.find_children("*", "MeshInstance3D", true, false).size() == 1)
 	var local := ImportedAssets.relative_transform(source, prototype)
-	var forest := MultiMeshInstance3D.new()
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = source.mesh
-	multi.instance_count = 48
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 923
-	var transforms: Array[Transform3D] = []
+	multi.use_colors = (multi.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR) != 0
+	multi.instance_count = placements.size()
 	var bounds := AABB()
-	for index in multi.instance_count:
-		var size := rng.randf_range(0.8, 1.35)
-		var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size)
-		var position := Vector3(rng.randf_range(-90, 90), 0, rng.randf_range(-70, 70))
-		var transform := Transform3D(basis, position) * local
+	var transforms: Array[Transform3D] = []
+	for index in placements.size():
+		var transform: Transform3D = placements[index] * local
 		multi.set_instance_transform(index, transform)
+		if multi.use_colors:
+			var sunlight := .5 + .5 * sin(transform.origin.x * 7 + transform.origin.z * 3)
+			multi.set_instance_color(index, Color(.61, .77, .88).lerp(Color(1, .98, .76), sunlight))
 		transforms.append(transform)
-		var instance_bounds: AABB = transform * source.mesh.get_aabb()
+		var instance_bounds := transform * source.mesh.get_aabb()
 		bounds = instance_bounds if index == 0 else bounds.merge(instance_bounds)
-	# Keep the same authored transforms available for CPU geometry queries,
-	# avoiding a rendering-server readback (and the dummy renderer's empty data).
+	multi.custom_aabb = bounds
 	multi.set_meta("instance_transforms", transforms)
 	multi.set_meta("instance_aabb", bounds)
-	forest.multimesh = multi
-	root.add_child(forest)
+	var batch := MultiMeshInstance3D.new()
+	batch.name = model
+	batch.multimesh = multi
+	if model.begins_with("town_"): _masonry(multi.mesh)
+	if multi.use_colors:
+		# Godot imports the Blender pigment channel but leaves it disabled.
+		var foliage := multi.mesh.surface_get_material(0) as BaseMaterial3D
+		foliage.vertex_color_use_as_albedo = true
 	prototype.free()
-	return root
+	return batch

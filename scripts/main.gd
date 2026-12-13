@@ -826,12 +826,14 @@ func _after_debrief() -> void:
 
 
 func _build_environment() -> void:
-	var haze := Color("9faeae")
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("324e62")
-	sky_material.sky_horizon_color = haze
-	sky_material.ground_horizon_color = haze
-	sky_material.ground_bottom_color = Color("343c31")
+	var haze := Color("b0bfcb")
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = preload("res://scripts/art/valley_sky.gdshader")
+	sky_material.set_shader_parameter("noise_map", preload("res://assets/textures/valley_noise.png"))
+	sky_material.set_shader_parameter("horizon", haze)
+	sky_material.set_shader_parameter("zenith", Color("2d6286"))
+	sky_material.set_shader_parameter("cloud_base", Color("8496a5"))
+	sky_material.set_shader_parameter("cloud_top", Color("ffefd5"))
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
@@ -846,7 +848,8 @@ func _build_environment() -> void:
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_light_color = haze
-	env.fog_density = 0.000085
+	env.fog_sky_affect = .05
+	env.fog_density = .000105 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else .000068
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)

@@ -80,7 +80,22 @@ the roof at Y33.6; authored model Y0 is placed on that floor.
 continuous ground in the terrain profile's basis and places roads, river,
 landmarks and units from the same definition. A definition hash controls scenery
 rebuilds, so a new random seed rebuilds even when the category ID stays `random`.
-The map uses that definition's chart bounds, river endpoints and global landmarks.
+The map uses that definition's chart bounds, river endpoints, water width and global landmarks.
+
+`Campaign` reserves meadow clearings across all assignments at each fixed post
+and for the chosen layout at a generated post. Each entry in `valley.clearings`
+holds global east, north and radius in metres. `ValleyLandscape` converts the
+landmarks and clearings into the post frame, seeds its own generator from the
+landmarks and leaves the road, water and window views open. It groups repeated
+models by asset and 520 m cell. `ValleyAssets` applies the GLB mesh transform
+once per instance and retains the resulting transforms and bounds on each
+MultiMesh. The landscape parent carries the post rotation.
+
+The continuous ground mesh stores local metres in UVs and a field tint per
+parcel. Its shader combines roads, riverbanks, water and crop rows with a
+two-channel map of ground shadows and gravel lanes. Live contact shadows update
+separately from that map. The four surrounding ridge meshes stay separate from
+the ground batch so their bounds leave the space around the observer clear.
 
 Every assignment has a grid origin. Post 09 retains its original origin for the
 introductory chart; rotated/generated sectors choose an origin below their chart
@@ -108,7 +123,11 @@ default FOV; leaving or picking up the instrument preserves it.
 Ranging queries actual visible scene meshes with cached native triangle BVHs,
 including multimesh instances. Groves retain CPU copies of their exact rendered
 instance transforms, avoiding renderer readback for queries. Camera and measurement share the authored optical
-origin. No mission truth supplies a correct distance. A no-return reading is
+origin. The compatibility renderer moves the optical near plane to 2.5 m only
+when a conservative box around the near view is clear. This preserves depth
+precision on distant trim. A nearby object restores the 25 mm clip, and the
+measurement ray always starts 25 mm from the optical origin.
+No mission truth supplies a correct distance. A no-return reading is
 explicit and cannot be copied as an old range. Placement keeps the observer's
 camera active until a separate eyepiece/R interaction enters the sight.
 

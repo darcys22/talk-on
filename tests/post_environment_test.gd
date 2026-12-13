@@ -17,6 +17,7 @@ func _ready() -> void:
 	for entry: Array in [["post09", "first_light"], ["post14", "quarry_supply"], ["post22", "estuary_supply"]]:
 		if not await _launch(str(entry[0]), str(entry[1]), 3509): continue
 		_check_post_geometry()
+		_check_landscape()
 		_check_navigation_and_tools()
 		colors.append(_main.valley._terrain_color(Vector2(-5500, 0)))
 	_check(colors.size() == 3 and colors[0] != colors[1] and colors[1] != colors[2], "the three posts render genuinely different ground palettes")
@@ -85,6 +86,53 @@ func _check_post_geometry() -> void:
 	var midpoint := (Vector2(float(river_a[0]), float(river_a[1])) + Vector2(float(river_b[0]), float(river_b[1]))) * 0.5
 	var local_river := midpoint.rotated(deg_to_rad(float(Game.valley.terrain.heading_degrees)))
 	_check(absf(local_river.y - float(_main.valley.get("_river_n"))) < 0.001, "continuous terrain water and printed survey share the same rotated river")
+
+
+func _check_landscape() -> void:
+	var landscape: Node3D = _main.valley.get_node("PostScenery/Landscape")
+	var forest := 0
+	var streets := 0
+	var endpoints: Array[Vector3] = []
+	var missions: Array = [Game.mission]
+	if Game.assignment.post_id != Campaign.RANDOM_POST:
+		missions.clear()
+		for entry in Game.campaign.missions_for(Game.assignment.post_id):
+			missions.append(Game.campaign.build_assignment(Game.assignment.post_id, entry.id, 3509).mission)
+	for mission: Dictionary in missions:
+		for item: Dictionary in mission.targets + mission.friendlies:
+			endpoints.append(Game.world_of(Vector2(item.x, item.n), 1.0))
+	# Test actual mesh silhouettes. A post can be looking diagonally across
+	# the world, and later lessons have to work without resampling the scenery.
+	var origin := Vector3.UP * (Tower.FLOOR_Y + Player.EYE_HEIGHT)
+	var triangles := {}
+	for batch: MultiMeshInstance3D in landscape.find_children("*", "MultiMeshInstance3D", true, false):
+		var multi := batch.multimesh
+		var mesh := multi.mesh
+		if batch.name.begins_with("woodland_"):
+			forest += multi.instance_count
+			var foliage := mesh.surface_get_material(0) as BaseMaterial3D
+			_check(foliage.vertex_color_use_as_albedo, "the renderer uses the leaf and bark pigments")
+		if batch.name.begins_with("town_"): streets += multi.instance_count
+		for point in endpoints:
+			var box := batch.global_transform * multi.custom_aabb
+			if box.intersects_segment(origin, point) == null: continue
+			for local: Transform3D in multi.get_meta("instance_transforms"):
+				var inverse := (batch.global_transform * local).affine_inverse()
+				var a := inverse * origin
+				var b := inverse * point
+				if mesh.get_aabb().intersects_segment(a, b) == null: continue
+				if not triangles.has(mesh): triangles[mesh] = mesh.generate_triangle_mesh()
+				var hit: Dictionary = triangles[mesh].intersect_segment(a, b)
+				_check(hit.is_empty(), "scenery obscures the field at %s behind %s" % [point, batch.name])
+	_check(forest > 0 and streets > 0, "both tree cover and street frontages survive the rotated layout")
+
+
+func _landscape_signature() -> int:
+	var content := []
+	var root: Node3D = _main.valley.get_node("PostScenery/Landscape")
+	for batch: MultiMeshInstance3D in root.find_children("*", "MultiMeshInstance3D", true, false):
+		content.append([batch.name, batch.global_transform, batch.multimesh.get_meta("instance_transforms")])
+	return hash(content)
 
 
 func _walk_local_to(target: Vector2, label: String) -> bool:
@@ -158,9 +206,14 @@ func _check_seeded_rebuild() -> void:
 	if not await _launch("random", "random", 8195): return
 	var signature := hash([Game.valley, Game.landmarks])
 	var revision: int = _main.valley.environment_revision
+	var layout := _landscape_signature()
+	_check_landscape()
 	if not await _launch("random", "random", 8196): return
+	_check_landscape()
+	_check(layout != _landscape_signature(), "generated posts have distinct woodland and town layouts")
 	_check(hash([Game.valley, Game.landmarks]) != signature and _main.valley.environment_revision > revision, "a new random seed rebuilds geography even when the menu selection remains Random")
 	if not await _launch("random", "random", 8195): return
+	_check(layout == _landscape_signature(), "returning to a seed reproduces every rendered instance")
 	_check(hash([Game.valley, Game.landmarks]) == signature, "restarting the same assignment seed reproduces the exact world survey")
 	_check_post_geometry()
 

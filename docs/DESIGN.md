@@ -70,6 +70,22 @@ The operator's guide remains available on the atlas. It explains the whole
 workflow. The wall radio drill is deliberately narrower: it explains that
 machine's power, selection, tuning, target entry and transmission sequence.
 
+## Landscape
+
+The room and roof are the walkable space. From the windows the nearest
+features are a farm lane, a cottage and cart shed, fences and telephone lines.
+Beyond them, gaps in orchard rows and hedgerows reveal the town, church,
+barn and river crossing. Broad oaks, tall poplars along the banks and darker
+stands of fir give the woods distinct edges at a distance. The ridges wrap
+around the post so there is a horizon behind the stairs as well.
+
+The skyline and the ground tell the same story through binoculars. Shopfronts
+face a street, mills sit on the edges of town, and paths join the yards to
+the fields. Ripples, gravel, crop rows and soft shadows share the ground
+surface. Buildings and trees have real depth and can obscure one another.
+The same post keeps its settlements and trees between assignments. Generated
+posts reproduce their layout when restarted with the same seed.
+
 ## Continuous observation post
 
 The imported room is 11×8 metres. Its floor is 30 metres above valley datum; the

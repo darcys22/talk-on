@@ -9,7 +9,7 @@ part of the job; aircraft act only on the instructions you give them.
 [Windows/Linux builds](https://github.com/darcys22/talk-on/actions) ·
 [Game design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md)
 
-![The dual-watch voice radio](docs/images/voice-radio.png)
+![The river valley seen from the roof at Post 09](docs/images/valley-roof.png)
 
 ## Start at Post 09
 
@@ -34,6 +34,14 @@ Success opens the next assignment at that post. Posts have different physical
 orientations, geography, wind and mission conditions. The map, compass and
 printed grid use the actual world's north throughout.
 
+From the roof at Post 09, look left across the orchard to the
+[market town](docs/images/valley-town.png). The
+[stone church](docs/images/valley-church.png) stands above a row of houses.
+Across the river approach, the [red barn](docs/images/valley-barn.png)
+marks the edge of the fields. The same streets, [woods](docs/images/valley-woodland.png)
+and hedges stay in place
+as you progress through a post's assignments.
+
 **RANDOM FIELD ASSIGNMENT** creates a seeded post with a new facing direction,
 landmark layout, target formation, wind and flight channels. Restarting repeats
 the same assignment seed. Leaving a post returns to the atlas without awarding
@@ -41,6 +49,8 @@ completion. Progress is stored locally in `user://campaign.cfg`; browser progres
 belongs to that browser's site storage.
 
 ## Set up voice
+
+![The dual-watch voice radio](docs/images/voice-radio.png)
 
 Open **VOICE SETTINGS** on the atlas or pause menu. Enter your own OpenAI API key
 and choose **APPLY & SAVE**. OpenAI handles speech recognition, command
@@ -150,7 +160,7 @@ a broad optical aperture, etched circular reticle and a magnification indicator.
 
 ![Rangefinder sight](docs/images/rangefinder-sight.png)
 
-[Matching exterior readout bank](docs/images/rangefinder-exterior.png)
+[Exterior readout bank](docs/images/rangefinder-exterior.png)
 
 The lower 5.6 × 2.5-metre drafting deck sits along the front-left wall and holds
 a wide 5.2 × 2.25-metre map sheet. Drag either side clamp
@@ -255,12 +265,16 @@ visual direction and the remaining scope.
 
 Equipment is original Blender-authored geometry with independently moving
 parts, housings, fasteners, wear and readable details. Editable models and packed
-materials live in `art_source/talk_on_workshop.blend`; the runtime imports GLBs.
+materials live in the workshop, town, woodland and fieldwork Blender files
+under `art_source/`. The runtime imports GLBs.
 The country atlas is an editable SVG. [Art source notes](art_source/README.md)
 record the model anchors and authoring contracts.
 
 ```sh
 uv run tools/build_assets.py
+uv run tools/build_town.py
+uv run tools/build_woodland.py
+uv run tools/build_fieldwork.py
 uv run tools/build_audio.py
 ```
 
@@ -270,6 +284,7 @@ scene views with:
 ```sh
 godot --path . --rendering-method gl_compatibility res://tools/capture_world.tscn -- \
   --output-dir=/tmp/talk-on-review
+godot --path . res://tools/capture_valley.tscn -- --output-dir=/tmp/talk-on-valley
 ```
 
 The project uses fictional analog radio machinery. Its five-radio complement

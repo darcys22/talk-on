@@ -1,12 +1,11 @@
 class_name Valley
 extends Node3D
 ## Everything outside the glass: ground, river, landmarks, units and the
-## effects of strikes. Scenery is assembled from reusable low-poly assets.
+## effects of strikes. Scenery is assembled once per installed survey.
 
 const GROUND := Color(0.36, 0.42, 0.28)
 const ENEMY := Color(0.2, 0.2, 0.17)
 const FRIEND := Color(0.42, 0.45, 0.32)
-const PANEL := Color(0.95, 0.85, 0.15)
 const SMOKE_LIFETIME := 10.0
 
 var _units: Node3D
@@ -24,10 +23,11 @@ var _river_n := 1200.0
 var _river_half_width := 20.0
 var _palette: Array[Color] = []
 var _environment_signature := 0
+var _ground_material: ShaderMaterial
 
 
 func _ready() -> void:
-	rebuild_environment()
+	if not Game.valley.get("terrain", {}).is_empty(): rebuild_environment()
 	_units = Node3D.new()
 	add_child(_units)
 	_effects = Node3D.new()
@@ -73,10 +73,13 @@ func rebuild_environment() -> void:
 	for color: String in _terrain.get("palette", ["66704a", "75754f", "5c6947", "7d734f", "546347"]):
 		_palette.append(Color(color))
 	if _palette.is_empty(): _palette.append(GROUND)
-	_build_ground()
+	var mask := ValleyLandscape.new().populate(_scenery, _roads, _river_half_width, deg_to_rad(_terrain_heading))
+	_build_ground(mask)
 	_build_landmarks()
 	# Rebuild fixed scenery only; never bake units, aircraft or strike effects.
 	StaticBatch.merge(_scenery)
+	# Keep opposite slopes independently cullable at high magnification.
+	_build_ridges()
 	environment_revision += 1
 
 
@@ -96,122 +99,64 @@ func _process(delta: float) -> void:
 
 # --- Scenery ---------------------------------------------------------------
 
-func _build_ground() -> void:
-	# Field, furrow, river and road colours share ONE continuous surface.
-	# At kilometre distances centimetre-separated overlays collapse into the
-	# same depth value, producing the old yellow flicker on the valley floor.
-	var east_lines: Array[float] = [-6000.0, 6000.0]
-	var north_lines: Array[float] = [-6000.0, 6000.0]
-	for col in 7:
-		var east := -1800.0 + col * 590.0
-		east_lines.append_array([east - 282.5, east + 282.5])
-	for row in 5:
-		var north := 350.0 + row * 530.0
-		north_lines.append_array([north - 245.0, north + 245.0])
-		for stripe in 3:
-			var line := north - 170.0 + stripe * 165.0
-			north_lines.append_array([line - 0.75, line + 0.75])
-	if _river_half_width > 0.0:
-		for edge: float in [-_river_half_width - 10.0, -_river_half_width - 0.5, -_river_half_width, -_river_half_width + 1.0, -_river_half_width + 2.5, _river_half_width - 2.5, _river_half_width - 1.0, _river_half_width, _river_half_width + 0.5, _river_half_width + 10.0]:
-			north_lines.append(_river_n + edge)
-		for stripe in 5:
-			var line := _river_n + lerpf(-_river_half_width * 0.75, _river_half_width * 0.75, stripe / 4.0)
-			north_lines.append_array([line - 0.25, line + 0.25])
-	for road: Dictionary in _roads:
-		var a := Vector2(float(road.from[0]), float(road.from[1]))
-		var b := Vector2(float(road.to[0]), float(road.to[1]))
-		if absf(a.x - b.x) < 0.01:
-			north_lines.append_array([minf(a.y, b.y), maxf(a.y, b.y)])
-			for offset: float in [-6.0, -4.0, -2.375, -1.925, 1.925, 2.375, 4.0, 6.0]:
-				east_lines.append(a.x + offset)
-		elif absf(a.y - b.y) < 0.01:
-			east_lines.append_array([minf(a.x, b.x), maxf(a.x, b.x)])
-			for offset: float in [-6.0, -4.0, -2.375, -1.925, 1.925, 2.375, 4.0, 6.0]:
-				north_lines.append(a.y + offset)
-	east_lines.sort()
-	north_lines.sort()
+func _build_ground(mask: Texture2D) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ix in east_lines.size() - 1:
-		var x0 := east_lines[ix]
-		var x1 := east_lines[ix + 1]
-		if x1 - x0 < 0.001:
-			continue
-		for iz in north_lines.size() - 1:
-			var n0 := north_lines[iz]
-			var n1 := north_lines[iz + 1]
-			if n1 - n0 < 0.001:
-				continue
-			var tint := _terrain_color(Vector2((x0 + x1) * 0.5, (n0 + n1) * 0.5))
-			# Godot's front faces use clockwise winding viewed from above.
-			for point: Vector2 in [Vector2(x0, n0), Vector2(x0, n1), Vector2(x1, n1), Vector2(x0, n0), Vector2(x1, n1), Vector2(x1, n0)]:
+	# The long edges of the parcels carry the field hedges. The material
+	# supplies smaller details continuously across these boundaries.
+	for row in range(-24, 24):
+		for col in range(-21, 21):
+			var corner := ValleyLandscape.FIELD_ORIGIN + Vector2(col, row) * ValleyLandscape.FIELD_SIZE
+			var tint := _terrain_color(corner)
+			for uv: Vector2 in [Vector2.ZERO, Vector2.DOWN, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.RIGHT]:
+				var p := corner + uv * ValleyLandscape.FIELD_SIZE
 				surface.set_normal(Vector3.UP)
+				surface.set_uv(p)
 				surface.set_color(tint)
-				surface.add_vertex(_terrain_world(point))
+				surface.add_vertex(_terrain_world(p))
 	var terrain := MeshInstance3D.new()
 	terrain.name = "ContiguousValleyTerrain"
 	terrain.mesh = surface.commit()
-	var ground_material := StandardMaterial3D.new()
-	ground_material.vertex_color_use_as_albedo = true
-	ground_material.roughness = 1.0
-	terrain.material_override = ground_material
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/art/valley_ground.gdshader")
+	material.set_shader_parameter("noise_map", preload("res://assets/textures/valley_noise.png"))
+	material.set_shader_parameter("land_use", mask)
+	material.set_shader_parameter("mask_origin", ValleyLandscape.MASK_ORIGIN)
+	material.set_shader_parameter("mask_span", ValleyLandscape.MASK_SPAN)
+	material.set_shader_parameter("water_color", Color(_terrain.water_color))
+	material.set_shader_parameter("bank_color", Color(_terrain.bank_color))
+	material.set_shader_parameter("cropland", bool(_terrain.fields))
+	material.set_shader_parameter("river", Vector2(_river_n, _river_half_width))
+	for index in _roads.size():
+		var road := _roads[index]
+		material.set_shader_parameter("through_road" if index == 0 else "cross_road",
+			Vector4(road.from.x, road.from.y, road.to.x, road.to.y))
+	_ground_material = material
+	terrain.material_override = material
 	_scenery.add_child(terrain)
-	# Finished Blender-authored folded terrain is beyond every mission target.
-	var ridge := ImportedAssets.make("valley_ridge")
-	ridge.name = "AuthoredOuterValleyRidge"
-	ridge.position = _terrain_world(Vector2(0, float(_terrain.get("ridge_n", 3400.0))))
-	ridge.rotation.y = -deg_to_rad(_terrain_heading)
-	var ridge_scale: Array = _terrain.get("ridge_scale", [1.0, 1.0, 1.0])
-	ridge.scale = Vector3(float(ridge_scale[0]), float(ridge_scale[1]), float(ridge_scale[2]))
-	_scenery.add_child(ridge)
+
+
+func _build_ridges() -> void:
+	var scale_values: Array = _terrain.get("ridge_scale", [1.0, 1.0, 1.0])
+	var profile := Vector3(scale_values[0], scale_values[1], scale_values[2])
+	var rock := ShaderMaterial.new()
+	rock.shader = preload("res://scripts/art/valley_ridge.gdshader")
+	rock.set_shader_parameter("noise_map", preload("res://assets/textures/valley_noise.png"))
+	for side in 4:
+		var ridge := ImportedAssets.make("valley_ridge")
+		ImportedAssets.first_mesh(ridge).material_override = rock
+		var angle := side * PI * .5
+		ridge.position = _terrain_world(Vector2(side * 347, 2770 + side * 113).rotated(angle))
+		ridge.rotation.y = angle - deg_to_rad(_terrain_heading)
+		ridge.scale = profile * Vector3(1.08, [1.18, .73, 1.32, .95][side], 1)
+		_scenery.add_child(ridge)
 
 
 func _terrain_color(at: Vector2) -> Color:
-	var tint := Color(str(_terrain.get("ground_color", "5c6b47")))
-	for row in 5:
-		if not bool(_terrain.get("fields", true)): break
-		var north := 350.0 + row * 530.0
-		if absf(at.y - north) > 245.0:
-			continue
-		for col in 7:
-			var east := -1800.0 + col * 590.0
-			if absf(at.x - east) > 282.5:
-				continue
-			tint = _palette[(row * 3 + col) % _palette.size()]
-			for stripe in 3:
-				if absf(at.y - (north - 170.0 + stripe * 165.0)) <= 0.75:
-					tint = tint.darkened(0.07)
-					break
-			break
-		break
-	var bank_distance := absf(at.y - _river_n)
-	if _river_half_width > 0.0 and bank_distance >= _river_half_width and bank_distance <= _river_half_width + 10.0:
-		tint = Color(str(_terrain.get("bank_color", "6e6b4f")))
-	if _river_half_width > 0.0 and bank_distance <= _river_half_width - 1.0:
-		tint = Color(str(_terrain.get("water_color", "3d616b")))
-		for stripe in 5:
-			var line := _river_n + lerpf(-_river_half_width * 0.75, _river_half_width * 0.75, stripe / 4.0)
-			if absf(at.y - line) <= 0.25: tint = tint.lightened(0.12)
-	if _river_half_width > 0.0 and bank_distance >= _river_half_width - 2.5 and bank_distance <= _river_half_width + 0.5:
-		tint = Color(str(_terrain.get("bank_color", "475747")))
-	for road: Dictionary in _roads:
-		var a := Vector2(float(road.from[0]), float(road.from[1]))
-		var b := Vector2(float(road.to[0]), float(road.to[1]))
-		var direction := b - a
-		var length_squared := direction.length_squared()
-		if length_squared < 0.01:
-			continue
-		var along := (at - a).dot(direction) / length_squared
-		if along < 0.0 or along > 1.0:
-			continue
-		var distance := at.distance_to(a + direction * along)
-		if distance <= 6.0:
-			tint = Color(0.42, 0.41, 0.31)
-		if distance <= 4.0:
-			tint = Color(0.58, 0.55, 0.44)
-		if absf(distance - 2.15) <= 0.225:
-			tint = Color(0.47, 0.45, 0.35)
-	return tint
+	var base := Color(_terrain.ground_color)
+	if not _terrain.fields or at.length() > 2650: return base
+	var cell := Vector2i(((at - ValleyLandscape.FIELD_ORIGIN) / ValleyLandscape.FIELD_SIZE).round())
+	return _palette[posmod(hash(cell), _palette.size())]
 
 
 func _build_landmarks() -> void:
@@ -220,25 +165,13 @@ func _build_landmarks() -> void:
 	_scenery.add_child(landmarks)
 	for lm: Dictionary in Game.landmarks:
 		var en := Vector2(float(lm.x), float(lm.n))
-		var node: Node3D
-		if str(lm.type) == "wood":
-			node = ValleyAssets.wood()
-		else:
-			node = ValleyAssets.landmark(str(lm.type))
+		var node := ValleyAssets.landmark(str(lm.type))
 		if str(lm.type) == "bridge":
 			node.scale.z = maxf((_river_half_width * 2.0 + 16.0) / 56.0, 1.0)
 		node.position = Game.world_of(en)
 		node.rotation.y = -deg_to_rad(float(lm.get("heading_degrees", _terrain_heading)))
 		node.set_meta("landmark_name", str(lm.name))
 		landmarks.add_child(node)
-	# Authored oak gates and mossy boundary stones add foreground parallax.
-	# Their 1.7m height at230/370m cannot hide distant mission targets.
-	for side: float in [-1.0, 1.0]:
-		for north: float in [230.0, 370.0]:
-			var gate := ImportedAssets.make("field_gate")
-			gate.position = _terrain_world(Vector2(side * 10.0, north))
-			gate.rotation.y = PI * 0.5 - deg_to_rad(_terrain_heading)
-			landmarks.add_child(gate)
 
 
 # --- Units -----------------------------------------------------------------
@@ -260,6 +193,22 @@ func _refresh_units() -> void:
 		node.position = Game.world_of(unit.en)
 		_units.add_child(node)
 		_unit_nodes[unit.id] = node
+	_update_contact_shadows()
+
+
+func _update_contact_shadows() -> void:
+	# Soft grounding for the small cast beyond the room shadow cascades.
+	# Replacing a lesson removes its old silhouettes in the same frame.
+	var footprints := PackedVector4Array()
+	for node: Node3D in _unit_nodes.values():
+		if not node.visible: continue
+		var at := Vector2(node.position.x, -node.position.z).rotated(deg_to_rad(_terrain_heading))
+		var model := ImportedAssets.first_mesh(node)
+		var bounds := ImportedAssets.relative_transform(model, node) * model.get_aabb()
+		footprints.append(Vector4(at.x, at.y, bounds.size.x * .8, bounds.size.z * .8))
+	_ground_material.set_shader_parameter("footprint_count", footprints.size())
+	footprints.resize(16)
+	_ground_material.set_shader_parameter("footprints", footprints)
 
 
 func _clear_effects(container: Node3D) -> void:
@@ -278,6 +227,7 @@ func _on_unit_destroyed(unit: Dictionary) -> void:
 	if node == null:
 		return
 	node.visible = false
+	_update_contact_shadows()
 	var at := Game.world_of(unit.en)
 	var wreck := _box(Vector3(4, 1.2, 5), at + Vector3(0, 0.6, 0), Color(0.06, 0.06, 0.06), _ground_marks)
 	wreck.name = "GroundWreck"
