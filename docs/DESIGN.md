@@ -86,6 +86,11 @@ surface. Buildings and trees have real depth and can obscure one another.
 The same post keeps its settlements and trees between assignments. Generated
 posts reproduce their layout when restarted with the same seed.
 
+Trucks and tanks park at varied angles relative to the post. The canvas
+folds, tailboards, road wheels and luggage are part of the 3D models.
+Scorched vehicles retain their shape and position after the smoke clears
+and remain visible through lesson changes until the assignment resets.
+
 ## Continuous observation post
 
 The imported room is 11×8 metres. Its floor is 30 metres above valley datum; the

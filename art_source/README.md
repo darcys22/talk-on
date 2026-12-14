@@ -26,6 +26,18 @@ to one side so it does not cover the equipment.
 
 ## Valley models
 
+Run `uv run tools/build_assets.py --refresh-vehicles` to rebuild the truck
+and tank, their shared maps and both entries in the workshop. The shapes
+live in `tools/field_truck.py` and `tools/field_tank.py`. Their ground
+origins sit between the wheels, with the front facing Godot −Z. Select
+named vertex groups in the gallery to edit individual pieces.
+
+`tools/vehicle_art.py` packs paint and surface finishes into the two
+`vehicle_paint` and `vehicle_orm` atlases. Keep the Patina vertex colours
+when exporting. The terrain uses `vehicle_ground.png`, with 16 directions
+per vehicle projected from its finished mesh at the 25° sun elevation.
+The first two rows belong to the truck and the last two to the tank.
+
 The barn, church and farm roots sit at survey level. Their timber boards,
 stone courses, roof details and windows use `rural_masonry.png`. To update
 just these three models and their workshop entries, run
@@ -353,5 +365,7 @@ window sizes. `tools/capture_valley.tscn` records the window, roof, binoculars
 and eyepiece at 1440 × 900 and 960 × 600. It includes the three posts and a
 repeatable generated assignment. Run it with both the desktop renderer and
 `--rendering-method gl_compatibility` to check distant trim and foreground
-occlusion. The [project README](../README.md#source-and-authored-assets)
+occlusion. Add `--vehicles-only` after the argument separator to capture
+the truck and tank groups at full optical zoom plus close-up art views
+from a separate review camera. The [project README](../README.md#source-and-authored-assets)
 gives the capture commands.

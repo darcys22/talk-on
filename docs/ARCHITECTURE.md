@@ -97,6 +97,13 @@ two-channel map of ground shadows and gravel lanes. Live contact shadows update
 separately from that map. The four surrounding ridge meshes stay separate from
 the ground batch so their bounds leave the space around the observer clear.
 
+`Valley` rotates parked vehicles in the post frame. The ground shader
+combines their baked contact masks with a world-aligned sun projection
+outside the live shadow distance. These masks add no geometry to the
+optical query. A damaged vehicle moves to the persistent ground marks
+with its transform intact. Its material override leaves the other instances
+of the same GLB untouched.
+
 Every assignment has a grid origin. Post 09 retains its original origin for the
 introductory chart; rotated/generated sectors choose an origin below their chart
 bounds. Grid conversion and printed chart labels use `Game.grid_origin`, keeping

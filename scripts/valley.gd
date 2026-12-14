@@ -4,8 +4,8 @@ extends Node3D
 ## effects of strikes. Scenery is assembled once per installed survey.
 
 const GROUND := Color(0.36, 0.42, 0.28)
-const ENEMY := Color(0.2, 0.2, 0.17)
-const FRIEND := Color(0.42, 0.45, 0.32)
+const SUN_ROTATION := Vector3(-25.0, -48.0, 0.0)
+const PARKED_YAW := {"truck": [100, 73, 119, 37], "tank": [122, 93, 63]}
 const SMOKE_LIFETIME := 10.0
 
 var _units: Node3D
@@ -121,6 +121,7 @@ func _build_ground(mask: Texture2D) -> void:
 	material.shader = preload("res://scripts/art/valley_ground.gdshader")
 	material.set_shader_parameter("noise_map", preload("res://assets/textures/valley_noise.png"))
 	material.set_shader_parameter("land_use", mask)
+	material.set_shader_parameter("vehicle_ground", preload("res://assets/textures/vehicle_ground.png"))
 	material.set_shader_parameter("mask_origin", ValleyLandscape.MASK_ORIGIN)
 	material.set_shader_parameter("mask_span", ValleyLandscape.MASK_SPAN)
 	material.set_shader_parameter("water_color", Color(_terrain.water_color))
@@ -183,13 +184,18 @@ func _on_mission_started(_assignment: Dictionary) -> void:
 
 
 func _refresh_units() -> void:
-	for child in _units.get_children():
-		child.queue_free()
+	_clear_effects(_units)
 	_clear_effects(_airborne_effects)
 	_unit_nodes.clear()
 	_clear_planes()
-	for unit: Dictionary in Game.targets + Game.friendlies:
-		var node := _make_unit(unit)
+	var units := Game.targets + Game.friendlies
+	for index in units.size():
+		var unit: Dictionary = units[index]
+		var node := ValleyAssets.unit(unit.type, unit.friendly)
+		if unit.type in PARKED_YAW:
+			node.set_meta("vehicle", unit.type)
+			var angles: Array = PARKED_YAW[unit.type]
+			node.rotation.y = deg_to_rad(angles[index % angles.size()] - _terrain_heading)
 		node.position = Game.world_of(unit.en)
 		_units.add_child(node)
 		_unit_nodes[unit.id] = node
@@ -200,15 +206,30 @@ func _update_contact_shadows() -> void:
 	# Soft grounding for the small cast beyond the room shadow cascades.
 	# Replacing a lesson removes its old silhouettes in the same frame.
 	var footprints := PackedVector4Array()
-	for node: Node3D in _unit_nodes.values():
+	var projections := PackedVector4Array()
+	for node: Node3D in _units.get_children() + _ground_marks.get_children():
 		if not node.visible: continue
+		if node.get_parent() == _ground_marks and not node.has_meta("vehicle"): continue
 		var at := Vector2(node.position.x, -node.position.z).rotated(deg_to_rad(_terrain_heading))
-		var model := ImportedAssets.first_mesh(node)
-		var bounds := ImportedAssets.relative_transform(model, node) * model.get_aabb()
-		footprints.append(Vector4(at.x, at.y, bounds.size.x * .8, bounds.size.z * .8))
+		if node.has_meta("vehicle"):
+			# Each model has two rows of eight projections in its local frame.
+			# Select sunlight in world space, then rotate the stamp with the post.
+			var local_yaw := node.rotation.y + deg_to_rad(_terrain_heading)
+			var shadow_angle := deg_to_rad(90 + SUN_ROTATION.y) - node.rotation.y
+			var tile := posmod(roundi(shadow_angle * 16 / TAU), 16)
+			if node.get_meta("vehicle") == "tank": tile += 16
+			projections.append(Vector4(cos(local_yaw), sin(local_yaw), tile % 8, floori(tile / 8.0)))
+			footprints.append(Vector4(at.x, at.y, 0, 0))
+		else:
+			var model := ImportedAssets.first_mesh(node)
+			var bounds := ImportedAssets.relative_transform(model, node) * model.get_aabb()
+			projections.append(Vector4.ZERO)
+			footprints.append(Vector4(at.x, at.y, bounds.size.x * .8, bounds.size.z * .8))
 	_ground_material.set_shader_parameter("footprint_count", footprints.size())
 	footprints.resize(16)
+	projections.resize(16)
 	_ground_material.set_shader_parameter("footprints", footprints)
+	_ground_material.set_shader_parameter("projections", projections)
 
 
 func _clear_effects(container: Node3D) -> void:
@@ -217,20 +238,20 @@ func _clear_effects(container: Node3D) -> void:
 		child.queue_free()
 
 
-func _make_unit(unit: Dictionary) -> Node3D:
-	var color := FRIEND if unit.friendly else ENEMY
-	return ValleyAssets.unit(str(unit.type), color, bool(unit.friendly))
-
-
 func _on_unit_destroyed(unit: Dictionary) -> void:
 	var node: Node3D = _unit_nodes.get(unit.id)
-	if node == null:
+	if node == null or not node.visible or node.get_parent() != _units:
 		return
-	node.visible = false
-	_update_contact_shadows()
 	var at := Game.world_of(unit.en)
-	var wreck := _box(Vector3(4, 1.2, 5), at + Vector3(0, 0.6, 0), Color(0.06, 0.06, 0.06), _ground_marks)
-	wreck.name = "GroundWreck"
+	if node.has_meta("vehicle"):
+		ValleyAssets.scorch(node)
+		node.reparent(_ground_marks)
+		node.name = "GroundWreck"
+	else:
+		node.visible = false
+		var wreck := _box(Vector3(4, 1.2, 5), at + Vector3(0, 0.6, 0), Color(0.06, 0.06, 0.06), _ground_marks)
+		wreck.name = "GroundWreck"
+	_update_contact_shadows()
 	var column := _cylinder(3.0, 60.0, at + Vector3(0, 30, 0), Color(0.1, 0.1, 0.1, 0.55), 5.0, _airborne_effects)
 	column.name = "WreckSmoke"
 	column.rotation_degrees.z = 8.0

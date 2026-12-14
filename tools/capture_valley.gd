@@ -11,6 +11,7 @@ func _ready() -> void:
 
 
 func _capture() -> void:
+	var vehicles_only := OS.get_cmdline_user_args().has("--vehicles-only")
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--output-dir="): _output = argument.trim_prefix("--output-dir=")
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
@@ -28,8 +29,14 @@ func _capture() -> void:
 		get_window().size = size
 		get_window().content_scale_size = size
 		_suffix = "_%dx%d.png" % [size.x, size.y]
+		for mission in [0, 1]:
+			if not await _vehicle_views(mission):
+				get_tree().quit(1)
+				return
+		if vehicles_only:
+			Game.leave_assignment()
+			continue
 		TestSession.start(0, _main)
-		Sound.set_muted(true, false)
 		player.global_position = Vector3(-2.3, Tower.FLOOR_Y, -2.3)
 		player.look_heading(0, -4)
 		await _save("window")
@@ -47,18 +54,9 @@ func _capture() -> void:
 		for view: Array in [["barn", 16.8, -1.45, 3.0], ["river", 26.5, -1.6, 4.0], ["bridge", 0, -1.4, 4.0],
 				["crossroads", 1.2, -2.15, 6.0, 1], ["church", -21.8, -0.85, 3.0, 2]]:
 			if view.size() == 5: TestSession.start(view[4], _main)
-			_roof(view[1], view[2])
-			_main._open_tool("rangefinder")
-			if not tool.deploy():
-				push_error(tool.status)
+			if not _open_sight(view[1], view[2], view[3]):
 				get_tree().quit(1)
 				return
-			tool.toggle_optics()
-			tool.yaw = view[1]
-			tool.pitch = view[2]
-			tool.rangefinder_fov = view[3]
-			tool._sync_tripod()
-			tool._process(0)
 			await _save(view[0] + "_sight")
 			tool.pick_up()
 			tool.stow()
@@ -84,6 +82,66 @@ func _capture() -> void:
 func _roof(bearing: float, elevation: float) -> void:
 	_main.player.global_position = _main.tower.post_to_world(Vector3(-2.3, Tower.ROOF_Y, -2.5))
 	_main.player.look_heading(Game.post_heading + bearing, elevation)
+
+
+func _open_sight(bearing: float, elevation: float, fov: float) -> bool:
+	_roof(bearing, elevation)
+	_main._open_tool("rangefinder")
+	var tool: RangingTool = _main.ranging
+	if not tool.deploy():
+		push_error(tool.status)
+		return false
+	tool.toggle_optics()
+	tool.rangefinder_fov = fov
+	tool._process(0)
+	return true
+
+
+func _vehicle_views(mission: int) -> bool:
+	if not TestSession.start(mission, _main): return false
+	Sound.set_muted(true, false)
+	if not _open_sight(0, -2, RangingTool.RANGEFINDER_FOV_MIN): return false
+	var tool: RangingTool = _main.ranging
+	var lens := tool.body.find_child("OpticalOrigin", true, false) as Node3D
+	for index in Game.targets.size():
+		var item: Dictionary = Game.targets[index]
+		var model: Node3D = _main.valley._unit_nodes[item.id]
+		var focus := model.global_position + Vector3.UP * 1.55
+		# The lens travels slightly around the tripod as the head turns.
+		for iteration in 3:
+			var offset := focus - lens.global_position
+			tool.yaw = fposmod(rad_to_deg(atan2(offset.x, -offset.z)), 360)
+			tool.pitch = rad_to_deg(atan2(offset.y, Vector2(offset.x, offset.z).length()))
+			tool._sync_tripod()
+		await _save("%s_%d_sight" % [item.type, index + 1])
+	tool.pick_up()
+	tool.stow()
+
+	# Separate art close-ups use the same placed model. Only this review
+	# camera moves, leaving the player and gameplay projection untouched.
+	var first: Dictionary = Game.targets.front()
+	var subject: Node3D = _main.valley._unit_nodes[first.id]
+	var centre := Vector3(0, 1.8, -.7) if first.type == "tank" else Vector3(0, 1.55, 0)
+	var camera := Camera3D.new()
+	camera.fov = 35 if first.type == "tank" else 33
+	camera.far = tool.view_camera.far
+	camera.cull_mask = 1
+	add_child(camera)
+	camera.make_current()
+	_main.hud.hide()
+	for view in [["front", Vector3(-7.7, 2.5, -8)], ["side", Vector3(-11.0, 1.3, 0)], ["rear", Vector3(7.7, 2.2, 8)]]:
+		camera.global_position = subject.to_global(centre + view[1])
+		camera.look_at(subject.to_global(centre))
+		await _save("%s_%s_detail" % [first.type, view[0]])
+	first.alive = false
+	Game.unit_destroyed.emit(first)
+	camera.global_position = subject.to_global(centre + Vector3(-7.7, 1.8, -8))
+	camera.look_at(subject.to_global(centre))
+	await _save("%s_wreck_detail" % first.type)
+	_main.player.camera.make_current()
+	_main.hud.show()
+	camera.queue_free()
+	return true
 
 
 func _save(label: String) -> void:

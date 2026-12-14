@@ -20,13 +20,29 @@ static func _masonry(mesh: Mesh) -> void:
 		plaster.albedo_color = Color(.72, .74, .78)
 
 
-static func unit(kind: String, _color: Color, friendly: bool) -> Node3D:
+static func unit(kind: String, friendly: bool) -> Node3D:
 	var node := ImportedAssets.make(kind if kind in ["truck", "tank", "bunker"] else "infantry")
+	if kind in ["truck", "tank"]:
+		var paint := ImportedAssets.first_mesh(node).mesh.surface_get_material(0) as BaseMaterial3D
+		paint.vertex_color_use_as_albedo = true
+		if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+			paint.albedo_color = Color(.81, .83, .87)
 	if friendly:
 		var panel := ImportedAssets.make("recognition_panel")
 		panel.position = Vector3(0, 0.05, 5)
 		node.add_child(panel)
 	return node
+
+
+static func scorch(node: Node3D) -> void:
+	# Keep the authored silhouette and its exact range surface. Only this
+	# instance darkens, even when every vehicle shares the imported material.
+	var body := ImportedAssets.first_mesh(node)
+	var finish := body.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+	finish.albedo_color = Color(.34, .27, .23)
+	finish.roughness = 1.0
+	finish.metallic = 0.0
+	body.material_override = finish
 
 
 static func aircraft() -> Node3D:

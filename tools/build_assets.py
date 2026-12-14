@@ -26,6 +26,10 @@ import numpy as np
 from mathutils import Vector
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from field_tank import build_tank
+from field_truck import build_truck
+from vehicle_art import bake_ground
+
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "assets/models"
 TEXTURES = ROOT / "assets/textures"
@@ -2852,70 +2856,6 @@ def build_farm():
     return b.finish("WhiteFarmstead")
 
 
-def wheel(parent, x, y, z, radius=0.51):
-    rod(parent, "Tyre", (x - 0.17, y, z), (x + 0.17, y, z), radius, RUBBER, 32)
-    rod(parent, "Pressed wheel hub", (x - 0.18, y, z), (x + 0.18, y, z), radius * 0.64, IRON, 24)
-    for i in range(6):
-        a = i * math.tau / 6
-        rod(parent, "Wheel hub bolt", (x - 0.19, y + math.sin(a) * radius * 0.38, z + math.cos(a) * radius * 0.38), (x + 0.19, y + math.sin(a) * radius * 0.38, z + math.cos(a) * radius * 0.38), 0.025, STEEL, 6)
-
-
-def build_truck():
-    root = group("SixWheelFieldTruck")
-    box(root, "Ladder chassis", (2.18, 0.24, 6.4), (0, 0.72, 0), IRON, 0.04)
-    box(root, "Cargo bed", (2.55, 0.27, 3.9), (0, 1.13, 1.1), WOOD, 0.04)
-    # Chamfered hood/cab with sloped windshield, not stacked cube silhouettes.
-    box(root, "Truck engine bonnet", (1.82, 0.62, 1.50), (0, 1.42, -2.39), OLIVE, 0.14)
-    mesh(root, "Chamfered steel driving cab", [(-1.16, 1.05, -2.0), (1.16, 1.05, -2.0), (-1.12, 2.64, -1.8), (1.12, 2.64, -1.8), (-1.12, 2.72, -0.56), (1.12, 2.72, -0.56), (-1.16, 1.05, -0.5), (1.16, 1.05, -0.5)], [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 7, 6), (0, 2, 4, 6), (1, 7, 5, 3), (0, 6, 7, 1)], OLIVE, 0.055)
-    box(root, "Sloping windscreen", (1.97, 0.59, 0.035), (0, 2.25, -1.88), BLUE, 0.015, (0.13, 0, 0))
-    box(root, "Windscreen central bar", (0.065, 0.65, 0.06), (0, 2.25, -1.91), IRON, 0.008)
-    for side in (-1, 1):
-        box(root, "Cab side window", (0.022, 0.67, 0.92), (side * 1.14, 2.22, -1.12), BLUE, 0.009)
-        box(root, "Cab door seam", (0.03, 0.65, 0.025), (side * 1.18, 1.52, -0.61), IRON, 0.003)
-        rod(root, "Door handle", (side * 1.20, 1.91, -0.92), (side * 1.20, 1.91, -0.71), 0.025, STEEL)
-        for z in (-2.12, 1.17, 2.41):
-            wheel(root, side * 1.17, 0.55, z)
-        box(root, "Front mudguard", (0.36, 0.14, 1.56), (side * 1.16, 1.15, -2.12), OLIVE, 0.06)
-        box(root, "Cab step", (0.42, 0.12, 0.86), (side * 1.2, 0.80, -0.89), IRON, 0.025)
-    box(root, "Radiator grille recess", (1.34, 0.54, 0.04), (0, 1.43, -3.16), IRON, 0.025)
-    for i in range(10):
-        box(root, "Radiator grille bar", (0.035, 0.48, 0.05), (-0.58 + i * 0.13, 1.43, -3.20), STEEL, 0.007)
-    for x in (-0.84, 0.84):
-        rod(root, "Headlight pod", (x, 1.54, -3.0), (x, 1.54, -3.20), 0.17, IRON, 32)
-        rod(root, "Headlamp lens", (x, 1.54, -3.21), (x, 1.54, -3.22), 0.139, CREAM, 32)
-    box(root, "Steel front bumper", (2.55, 0.20, 0.20), (0, 0.87, -3.28), STEEL, 0.035)
-    # Loafted canvas canopy, with visible sewn ribs and rolled rear flap.
-    profile = [(-1.25, 1.25), (-1.25, 2.12), (-0.88, 2.88), (0, 3.15), (0.88, 2.88), (1.25, 2.12), (1.25, 1.25)]
-    verts = [(x, y, z) for z in (-0.45, 3.05) for x, y in profile]
-    faces = [(i, i + 1, i + 8, i + 7) for i in range(6)] + [tuple(range(6, -1, -1)), tuple(range(7, 14)), (6, 13, 7, 0)]
-    mesh(root, "Sewn canvas cargo tilt", verts, faces, CANVAS, 0.025)
-    for z in (-0.42, 0.44, 1.30, 2.16, 3.0):
-        tube(root, "Canvas stitched hoop", [(x * 1.005, y + 0.012, z) for x, y in profile], 0.018, LEATHER)
-    return root
-
-
-def build_tank():
-    root = group("RivetedMediumTank")
-    box(root, "Sloped lower hull", (3.0, 0.92, 5.9), (0, 1.04, 0), OLIVE, 0.22)
-    mesh(root, "Sloped glacis and hull shoulders", [(-1.75, 0.95, -3.2), (1.75, 0.95, -3.2), (-1.30, 1.82, -2.38), (1.30, 1.82, -2.38), (-1.30, 1.82, 2.35), (1.30, 1.82, 2.35), (-1.75, 0.95, 3.0), (1.75, 0.95, 3.0)], [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 7, 6), (0, 2, 4, 6), (1, 7, 5, 3), (0, 6, 7, 1)], OLIVE, 0.07)
-    for side in (-1, 1):
-        box(root, "Track run", (0.66, 1.10, 6.35), (side * 1.59, 0.73, 0), RUBBER, 0.20)
-        for z in (-2.45, -1.47, -0.49, 0.49, 1.47, 2.45):
-            wheel(root, side * 1.77, 0.72, z, 0.45)
-        for i in range(28):
-            z = -3.01 + i * 0.224
-            box(root, "Cast track shoe", (0.73, 0.07, 0.13), (side * 1.59, 1.30, z), IRON, 0.014)
-        box(root, "Track guard", (0.78, 0.13, 6.52), (side * 1.58, 1.45, 0), OLIVE, 0.035)
-    rod(root, "Turret race", (0, 1.74, -0.10), (0, 1.94, -0.10), 1.18, IRON, 40)
-    ball(root, "Cast turret shell", (0, 2.19, -0.10), (1.15, 0.61, 1.52), OLIVE, 32)
-    rod(root, "Commander's hatch", (0.22, 2.65, 0.12), (0.22, 2.85, 0.12), 0.38, OLIVE, 32)
-    rod(root, "Gun mantlet", (0, 2.21, -1.15), (0, 2.21, -1.76), 0.34, IRON, 32)
-    rod(root, "Tapered cannon tube", (0, 2.21, -1.60), (0, 2.21, -5.3), 0.12, OLIVE, 24, 0.075)
-    rod(root, "Muzzle collar", (0, 2.21, -5.2), (0, 2.21, -5.42), 0.105, IRON, 24)
-    rod(root, "Radio whip antenna", (0.68, 2.55, 0.83), (0.68, 4.5, 0.83), 0.011, IRON, 8)
-    return root
-
-
 def build_bunker():
     root = group("ConcretePillbox")
     box(root, "Heavy concrete bunker", (8, 2.7, 8), (0, 1.35, 0), CONCRETE, 0.28)
@@ -3170,6 +3110,7 @@ def export_model(name: str, builder, root_name: str | None = None):
     bpy.ops.export_scene.gltf(filepath=str(filepath), export_format="GLB", use_selection=True,
                               export_apply=True, export_texcoords=True, export_normals=True,
                               export_yup=True, export_extras=False, export_cameras=False,
+                              export_vertex_color="ACTIVE" if name in {"truck", "tank"} else "MATERIAL",
                               export_lights=False, export_animations=False)
     share_glb_textures(filepath)
     print("AUTHORED MODEL:", filepath.name, filepath.stat().st_size)
@@ -3202,6 +3143,8 @@ def refresh_equipment_art(builders, root_names=None):
     for name,builder in builders.items():
         export_model(name,builder,root_names.get(name))
         ROOTS[-1].location=positions[name]
+    if "truck" in builders:
+        bake_ground(ROOTS)
     for image in bpy.data.images:
         if image.filepath and image.source=="FILE": image.pack()
     bpy.context.preferences.filepaths.save_version=0
@@ -3231,6 +3174,7 @@ def main():
     }
     for name, builder in builders.items():
         export_model(name, builder, "Wristwatch" if name == "wristwatch" else "RadioManual" if name == "radio_manual" else None)
+    bake_ground(ROOTS)
     # Save the actual editable workshop as a tidy collection gallery.
     for index, root in enumerate(ROOTS):
         root.location += Vector((12000.0, 0, 0)) if root.name == "valley_ridge" else Vector(((index % 6) * 75.0, (index // 6) * 85.0, 0))
@@ -3249,7 +3193,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--refresh-rural" in sys.argv:
+    if "--refresh-vehicles" in sys.argv:
+        refresh_equipment_art({"truck": build_truck, "tank": build_tank})
+    elif "--refresh-rural" in sys.argv:
         refresh_equipment_art({"barn": build_barn, "church": build_church, "farm": build_farm})
     elif "--refresh-room" in sys.argv:
         refresh_equipment_art({"tower_room": build_room})

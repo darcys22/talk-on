@@ -5,6 +5,7 @@ render_mode specular_disabled;
 // share one depth surface even in a two-degree eyepiece.
 uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D land_use : repeat_disable, filter_linear_mipmap;
+uniform sampler2D vehicle_ground : repeat_disable, filter_linear_mipmap;
 uniform vec3 water_color : source_color;
 uniform vec3 bank_color : source_color;
 uniform vec2 river; // north, half width
@@ -15,6 +16,7 @@ uniform vec2 mask_origin;
 uniform float mask_span;
 uniform int footprint_count;
 uniform vec4 footprints[16];
+uniform vec4 projections[16]; // local east unit vector, atlas column and row
 
 float road_distance(vec2 p, vec4 ends) {
 	vec2 axis = ends.zw - ends.xy;
@@ -59,8 +61,21 @@ void fragment() {
 	ground = mix(ground, stream, wet);
 	float shade = min(1.0, use_map.r * (1.13 + detail.r * .4));
 	for (int i = 0; i < min(footprint_count, 16); i++) {
-		vec2 delta = (p - footprints[i].xy) / max(footprints[i].zw, vec2(.5));
-		shade = max(shade, 1.0 - smoothstep(.3, 1.35, dot(delta, delta)));
+		vec2 delta = p - footprints[i].xy;
+		if (footprints[i].z > 0.0) {
+			delta /= max(footprints[i].zw, vec2(.5));
+			shade = max(shade, 1.0 - smoothstep(.3, 1.35, dot(delta, delta)));
+		} else if (dot(delta, delta) < 144.0) {
+			vec2 axis = projections[i].xy;
+			vec2 offset = vec2(dot(axis, delta), dot(vec2(-axis.y, axis.x), delta));
+			vec2 tile = projections[i].zw + .5 + offset / 24.0;
+			vec3 shadow = textureLod(vehicle_ground, tile / vec2(8., 4.), .6).rgb;
+			// Retain the live sun shadows at close range. At the post the
+			// projected silhouette extends beyond the directional light cascades.
+			float cast = shadow.b * .72 * smoothstep(120., 160., length(VERTEX));
+			float contact = min(1.0, .78 * shadow.r + .65 * shadow.g);
+			shade = max(shade, contact + cast * (1.0 - contact));
+		}
 	}
 	ALBEDO = ground * mix(vec3(1.0), vec3(.27, .34, .43), shade);
 	ROUGHNESS = 1.0;

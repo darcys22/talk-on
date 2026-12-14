@@ -160,6 +160,10 @@ a broad optical aperture, etched circular reticle and a magnification indicator.
 
 ![Rangefinder sight](docs/images/rangefinder-sight.png)
 
+At full zoom you can see the tie-downs and timber sides of the
+[canvas trucks](docs/images/truck-sight.png) and the individual wheels and
+stowed gear on the [tracked vehicles](docs/images/tank-sight.png).
+
 [Exterior readout bank](docs/images/rangefinder-exterior.png)
 
 The lower 5.6 × 2.5-metre drafting deck sits along the front-left wall and holds
